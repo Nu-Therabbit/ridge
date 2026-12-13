@@ -823,23 +823,31 @@ pub(crate) fn put(window: &WebviewWindow, wanted: Option<&str>, c: &Config, line
         .and_then(|name| named_monitors(window).into_iter().find(|(n, _)| n == name).map(|(_, m)| m))
         .or(window.primary_monitor()?);
     let Some(monitor) = monitor else { return Ok(()) };
-    // Set twice: when moving to a monitor with different scaling, the window size
-    // only updates after the first move.
-    for _ in 0..2 {
-        let mut size = window.outer_size()?;
-        // Only resized when the orientation, the zoom or the closed notch's length changes, so the top edge at 100 % keeps its window as it was.
-        let (lw, lh) = (if side { SIDE_DEPTH } else { along } * zoom, if side { along } else { DEPTH } * zoom);
-        let dpi = window.scale_factor()?;
-        if (size.width as f64 - lw * dpi).abs() > 2.0 || (size.height as f64 - lh * dpi).abs() > 2.0 {
-            window.set_size(LogicalSize::new(lw, lh))?;
-            size = window.outer_size()?;
-        }
-        let monitor_px = (monitor.size().width as i32, monitor.size().height as i32);
-        let at = Placement { edge, offset, y, line, keep: kept_along(along), scale: monitor.scale_factor() * zoom };
-        let (x, top) = at.position(monitor_px, (size.width as i32, size.height as i32));
-        window.set_position(PhysicalPosition::new(monitor.position().x + x, monitor.position().y + top))?;
+    let logical = if side { (SIDE_DEPTH * zoom, along * zoom) } else { (along * zoom, DEPTH * zoom) };
+    let monitor_px = (monitor.size().width as i32, monitor.size().height as i32);
+    let at = Placement { edge, offset, y, line, keep: kept_along(along), scale: monitor.scale_factor() * zoom };
+    let move_to = |size| {
+        let (x, top) = at.position(monitor_px, size);
+        window.set_position(PhysicalPosition::new(monitor.position().x + x, monitor.position().y + top))
+    };
+    // The first move changes the window's DPI. Centre it for the size it will have there, not for its old monitor:
+    // otherwise the notch (and the mirror moving the other way) can jump out from under the pointer before the next pass.
+    if (window.scale_factor()? - monitor.scale_factor()).abs() > 0.001 {
+        move_to(physical_size(logical, monitor.scale_factor()))?;
     }
+    // Check the actual size after the DPI change. Windows can resize the window itself during that move.
+    let mut size = window.outer_size()?;
+    let (w, h) = physical_size(logical, window.scale_factor()?);
+    if (size.width as i32 - w).abs() > 2 || (size.height as i32 - h).abs() > 2 {
+        window.set_size(LogicalSize::new(logical.0, logical.1))?;
+        size = window.outer_size()?;
+    }
+    move_to((size.width as i32, size.height as i32))?;
     Ok(())
+}
+
+fn physical_size((w, h): (f64, f64), dpi: f64) -> (i32, i32) {
+    ((w * dpi).round() as i32, (h * dpi).round() as i32)
 }
 
 /// The widest panel along its edge in CSS px (panelSize.ts MAX_SIZE), kept on the monitor when the notch is moved.
@@ -1387,6 +1395,18 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_first_move_centres_the_destination_size_when_the_notch_and_mirror_swap_dpi() {
+        let logical = (ALONG * 1.5, DEPTH * 1.5);
+        for (monitor, dpi, expected) in [((1920, 1080), 1.0, (390, 0)), ((3840, 2160), 1.5, (1065, 0))] {
+            let at = Placement { edge: "top", offset: 0.0, y: 0.0, line: 0.0, keep: kept_along(ALONG), scale: dpi * 1.5 };
+            let size = physical_size(logical, dpi);
+            let pos = at.position(monitor, size);
+            assert_eq!(pos, expected);
+            assert_eq!(pos.0 + size.0 / 2, monitor.0 / 2);
         }
     }
 
