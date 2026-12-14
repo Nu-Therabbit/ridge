@@ -76,6 +76,20 @@ test("average cost: a coin swap moves the cost basis", () => {
   near(r.realized, 0);
 });
 
+test("average cost: a swap of more coins than the known position carries only that share", () => {
+  // 0.5 BTC bought for 10,000, 0.5 more arrived by deposit, then 1 BTC swapped for 20 ETH: trades explain 10 of the 20 ETH.
+  const trades = [trade(1, ["EUR", -10_000], ["BTC", 0.5]), trade(2, ["BTC", -1], ["ETH", 20])];
+  const r = averageCost(trades, rates);
+  near(r.basis.ETH.cost, 10_000);
+  near(r.basis.ETH.quantity, 10);
+  near(r.basis.BTC.quantity, 0);
+  // Worth 40,000; the explained half (20,000) against its cost of 10,000, the rest without a cost.
+  const s = summarize(account({ holdings: [holding({ symbol: "ETH", quantity: 20 })], trades }), rates);
+  near(s.lines[0].pnl, 10_000);
+  assert.equal(s.lines[0].approx, true);
+  near(s.noCost, 20_000);
+});
+
 test("average cost: sells without a buy and unknown currencies are skipped", () => {
   const r = averageCost([trade(1, ["BTC", -1], ["EUR", 50_000]), trade(2, ["CHF", -100], ["BTC", 0.01]), trade(3, ["EUR", -100], ["USD", 125])], rates);
   assert.equal(r.skipped, 2);

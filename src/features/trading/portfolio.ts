@@ -130,7 +130,8 @@ export interface Basis {
  *   removes the average cost of the coins sold and realizes proceeds minus that cost.
  * - Two coin legs (one down, one up): the cost basis moves from the sold coin to the bought one.
  * - Sells of coins no trade bought, and trades in a currency without a rate, are skipped and counted.
- *   A sell larger than the known position realizes only the share of the proceeds that position explains.
+ *   A sell larger than the known position realizes only the share of the proceeds that position explains;
+ *   a swap larger than it carries over only the share of the bought coins that position explains.
  */
 export function averageCost(trades: Trade[], rates: Rates): { basis: Record<string, Basis>; realized: number; skipped: number } {
   const basis: Record<string, Basis> = {};
@@ -179,13 +180,15 @@ export function averageCost(trades: Trade[], rates: Rates): { basis: Record<stri
       const sold = coins.find((l) => l.net < 0);
       const bought = coins.find((l) => l.net > 0);
       if (!sold || !bought) continue;
+      const known = basis[sold.asset]?.quantity ?? 0;
       const moved = take(sold.asset, -sold.net);
       if (moved === null) {
         skipped++;
         continue;
       }
+      // Coins that arrived without a trade (deposits) have no cost: only the share of the bought coins they explain carries it.
       const p = pos(bought.asset);
-      p.quantity += bought.net;
+      p.quantity += bought.net * Math.min(1, known / -sold.net);
       p.cost += moved;
     }
     // Fiat-only trades (currency exchange) change no coin position.
