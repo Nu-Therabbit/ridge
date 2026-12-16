@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "再生中はジャケットと現在の行だけを表示し、ノッチが各行に合わせて伸縮します",
  "Mit der Songtext-Taste": "歌詞ボタンに合わせる",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "音楽の歌詞ボタンがオンの間だけ、閉じたノッチに歌詞を表示します",
+ "Beim Abspielen nur Cover und Songtext": "再生中はカバーと歌詞のみ表示",
+ "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "再生中は時計や天気など音楽以外の要素を隠し、一時停止または停止時に元に戻します",
  "Zeigt, was gerade spielt": "再生中の曲を表示",
  "Zufallswiedergabe": "シャッフル",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "ほかのアプリが再生中でも {app} をノッチに表示",

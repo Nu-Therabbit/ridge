@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "Во время воспроизведения показывает только обложку и текущую строку, вырез подстраивается под каждую строку",
  "Mit der Songtext-Taste": "Следовать кнопке текста песни",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "Закрытый вырез показывает текст песни, только пока кнопка текста в «Музыке» включена",
+ "Beim Abspielen nur Cover und Songtext": "Только обложка и текст при воспроизведении",
+ "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "Скрывает часы, погоду и другие немузыкальные элементы во время воспроизведения и возвращает их на паузе или при остановке",
  "Zeigt, was gerade spielt": "Показывает, что сейчас играет",
  "Zufallswiedergabe": "Перемешать",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} остаётся в вырезе, даже когда играет другое приложение",

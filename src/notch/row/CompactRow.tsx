@@ -13,7 +13,7 @@ import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
-import { besideLyric, lyricsButtonAllows, partTool, trackCaption } from "./parts";
+import { besideLyric, lyricsButtonAllows, partTool, shownWhileMusicOnly, trackCaption } from "./parts";
 import { useRowVisible } from "./visibility";
 import { fontEpoch, measureText } from "./measure";
 import { Carousel } from "./Carousel";
@@ -111,12 +111,14 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   // Lyrics in the closed notch: while a line is sung, cover and line (with a running timer, a Discord call or gaming mode's readings) replace the row,
   // which grows and shrinks with each line.
   const lyricOnly = lyricsOn && music.notchLyrics && lyric && np?.isPlaying ? lyric : null;
+  // Only cover and lyrics while playing: hides non-music parts for the whole playback, even between lyric lines, and restores them when paused or stopped (#208).
+  const musicOnly = !!np?.isPlaying && music.closedMusicOnly;
 
   const parts: { item: RowItem; draw: (p: PlacedPart) => ReactNode }[] = [];
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
   if (np) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
-  // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line takes the row alone.
-  if (closed.eyes && !lyricOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
+  // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line or music-only mode takes the row alone.
+  if (closed.eyes && !lyricOnly && !musicOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
   if (lyricOnly) {
     const text = measureText(lyricOnly);
     fixed("lyric", Math.min(text, LIVE_LYRIC_MAX), () => <LiveLyric text={lyricOnly} textWidth={text} width={Math.min(text, LIVE_LYRIC_MAX)} paused={hovered || covered} />);
@@ -125,6 +127,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     if (!closed.parts[id] && id !== "readings") continue;
     // A running timer, a Discord call and gaming mode's readings stay next to the line; they only show while active anyway.
     if (lyricOnly && !besideLyric(id, gaming)) continue;
+    if (!lyricOnly && musicOnly && !shownWhileMusicOnly(id, gaming, !!titleLyric)) continue;
     if (id === "timer" && running) fixed(id, timerWidth(timer.get().duration), () => <TimerPart paused={covered} />);
     else if (id === "discord" && call) fixed(id, DISCORD_WIDTH, () => <DiscordPart call={call} paused={covered} />);
     else if (id === "equalizer" && np && playing) fixed(id, 16, () => <Equalizer playing={np.isPlaying && !covered} />);
@@ -159,7 +162,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
       });
     }
   }
-  if (awakeOn) fixed("awake", 13, () => <Coffee size={13} weight="fill" className="text-label-2" aria-label={t("PC bleibt wach")} />);
+  if (awakeOn && !musicOnly) fixed("awake", 13, () => <Coffee size={13} weight="fill" className="text-label-2" aria-label={t("PC bleibt wach")} />);
   if (dots.length) fixed("privacy", dotsWidth(dots.length), () => <Dots dots={dots} />);
 
   const items = parts.map((p) => p.item);

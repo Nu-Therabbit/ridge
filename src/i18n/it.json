@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "In riproduzione mostra solo copertina e riga attuale; il notch si adatta a ogni riga",
  "Mit der Songtext-Taste": "Segue il tasto del testo",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "Il notch chiuso mostra il testo solo mentre il tasto del testo in Musica è attivo",
+ "Beim Abspielen nur Cover und Songtext": "Solo copertina e testo in riproduzione",
+ "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "Nasconde orologio, meteo e altri elementi non musicali durante la riproduzione e li ripristina in pausa o allo stop",
  "Zeigt, was gerade spielt": "Mostra cosa è in riproduzione",
  "Zufallswiedergabe": "Riproduzione casuale",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} resta nel notch anche mentre un'altra app riproduce",
