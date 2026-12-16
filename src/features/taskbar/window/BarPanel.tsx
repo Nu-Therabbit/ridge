@@ -55,7 +55,12 @@ const QuickPanel = lazy(() => import("./QuickPanel"));
  * and the open folder come drawn from the bar (`apps`, `widgets` with their widths, `folder` with its name), which holds what their
  * clicks do.
  */
-export function BarPanel(props: {
+export function BarPanel({
+  ready = true,
+  ...props
+}: {
+  /** False while the bar's window has not yet made room for the panel (useBarRoom). */
+  ready?: boolean;
   bar: RefObject<HTMLElement | null>;
   onPlace: (box: HitRect | null) => void;
   apps: { count: number; grid: ReactNode };
@@ -64,7 +69,7 @@ export function BarPanel(props: {
   surface?: PanelSurface;
 }) {
   const open = panel.use();
-  return <AnimatePresence>{open && <Panel key="panel" open={open} {...props} />}</AnimatePresence>;
+  return <AnimatePresence>{open && ready && <Panel key="panel" open={open} {...props} />}</AnimatePresence>;
 }
 
 /**

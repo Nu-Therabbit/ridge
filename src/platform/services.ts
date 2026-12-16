@@ -1637,7 +1637,7 @@ export const taskbar = {
     return () => void off.then((f) => f());
   },
   /** Where the page draws (the bar, an open menu) in its CSS px; clicks pass through the rest of the window. */
-  hitRects: (rects: { x: number; y: number; w: number; h: number }[]): Promise<void> => (isNative ? invoke("taskbar_hit_rects", { rects }) : Promise.resolve()),
+  hitRects: (rects: { x: number; y: number; w: number; h: number }[], height: number): Promise<void> => (isNative ? invoke("taskbar_hit_rects", { rects, height }) : Promise.resolve()),
   /** Tells the notch the tool the bar's panel shows, or null once it closes or shows the tray, the apps or the quick panel. */
   panel: (open: string | null): Promise<void> => (isNative ? invoke("taskbar_panel", { open }) : Promise.resolve()),
   /** "Hide when a window touches it" on or off; only while it is on does Rust send each bar the window in front of its monitor. The notch only. */
@@ -1652,6 +1652,8 @@ export const taskbar = {
   trayOn: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_tray_on", { on }) : Promise.resolve()),
   /** This bar slid off the screen (useAutoHide) or back up: Rust tells this bar that it is hidden while down (onShown), and the notch the primary's slide (onBarSeen). */
   slid: (down: boolean): Promise<void> => (isNative ? invoke("taskbar_slid", { down }) : Promise.resolve()),
+  /** This bar's page has a menu, a panel or a preview to draw above the bar, or no longer has: the height the page is getting, CSS px, or null while the smaller bar window (bar.rs, a developer switch) is off. */
+  room: (full: boolean): Promise<number | null> => (isNative ? invoke<number | null>("taskbar_room", { full }) : Promise.resolve(null)),
   /** The frame of the window in front of this bar's monitor, in the page's CSS px, as Rust last sent it: null without one and while the option is off. */
   front: (): Promise<Rect | null> => (isNative ? invoke<Rect | null>("taskbar_front") : Promise.resolve(null)),
   /** That frame each time it changes, while the option is on; Rust sends each bar its own. */
