@@ -66,7 +66,6 @@ import { Tray, TrayDrop, trayLeave } from "./Tray";
 import { openUnread } from "./UnreadFaces";
 import { useAppFit } from "./useAppFit";
 import { useAutoHide } from "./useAutoHide";
-import { useBarRoom } from "./useBarRoom";
 import { WidgetItem } from "./Widget";
 import { WidgetMenu } from "./WidgetMenu";
 
@@ -168,7 +167,6 @@ export function TaskbarWindow() {
   );
   const closeMenu = useCallback(() => setMenu(null), [setMenu]);
   const open = panel.use();
-  const { ready: roomy, resizing: roomResizing } = useBarRoom(menu !== null || open !== null || preview !== null);
   useEffect(() => {
     if (!open) return;
     setMenu(null);
@@ -211,7 +209,7 @@ export function TaskbarWindow() {
     if (paused) setCard(null);
   }, [paused, setCard]);
   useEffect(() => {
-    const close = () => roomResizing.current || setCard(null);
+    const close = () => setCard(null);
     window.addEventListener("resize", close);
     const moved = isNative ? getCurrentWebviewWindow().onMoved(close) : null;
     return () => {
@@ -220,7 +218,7 @@ export function TaskbarWindow() {
       window.clearTimeout(cardTimer.current);
       void taskbar.preview([]).catch(() => {});
     };
-  }, [setCard, roomResizing]);
+  }, [setCard]);
   useEffect(() => {
     if (!error) return;
     const id = window.setTimeout(() => setError(null), 3000);
@@ -1121,7 +1119,7 @@ export function TaskbarWindow() {
         <PinDrop bar={bar} size={appIcon} gap={between} icons={icons} />
         <AnimatePresence>
           {/* Gone in the very commit the panel opens in, so its zone is cleared before the panel's box goes in, never after. */}
-          {menu && !open && roomy && (
+          {menu && !open && (
             <BarMenu
               key={`${menu.kind}@${menu.x}`}
               title={
@@ -1182,7 +1180,7 @@ export function TaskbarWindow() {
         </AnimatePresence>
         {/* In the bar's ink as the menus, so Liquid Glass +'s dark ink reaches it too; never over a menu or the panel. */}
         <AnimatePresence>
-          {preview && cardButton && !menu && !open && roomy && (
+          {preview && cardButton && !menu && !open && (
             <PreviewCard
               key={preview.key}
               b={cardButton}
@@ -1205,7 +1203,6 @@ export function TaskbarWindow() {
           background, as the notch's open panel has, and under Liquid Glass + the bar's ink and a rim light (useBarSurface). */}
       <BarPanel
         bar={bar}
-        ready={roomy}
         surface={look.panel}
         onPlace={placeMenuZone}
         widgets={{
@@ -1368,7 +1365,7 @@ function useHitZone(
     const groups = shape === "tiles" && layer ? [...layer.children].map((zone) => [...zone.querySelectorAll("[data-tile]")].map(tile)) : [[rest]];
     const bands = hitBoxes(groupBoxes(groups), window.innerHeight, edge);
     const open = [...(menu.current ? [menu.current] : []), ...(preview.current ? [preview.current] : []), ...(drag.current ? [{ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }] : [])];
-    void taskbar.hitRects(hitZones({ bands, open, ...now.current, edge, width: window.innerWidth, height: window.innerHeight }), window.innerHeight);
+    void taskbar.hitRects(hitZones({ bands, open, ...now.current, edge, width: window.innerWidth, height: window.innerHeight }));
     const next = groups.flat();
     setBoxes((b) => (JSON.stringify(b) === JSON.stringify(next) ? b : next));
   }, [ref, shape, edge, setBoxes]);

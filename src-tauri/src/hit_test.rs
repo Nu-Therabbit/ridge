@@ -90,9 +90,6 @@ struct Zoned {
     hwnd: isize,
     /// In the page's CSS px; see sanitize.
     zones: Vec<HitRect>,
-    /// The page's height when it measured the zones, CSS px, for a window that grows and shrinks upwards under them
-    /// (taskbar/bar.rs `taskbar_room`): see measured_y. None for a window whose top stays put.
-    measured: Option<f64>,
 }
 
 #[derive(Default)]
@@ -211,7 +208,7 @@ pub fn set_pinned(pinned: bool, window: WebviewWindow, state: State<'_, HitState
 pub(crate) fn track(state: &HitState, label: &str, hwnd: isize) {
     let mut zoned = state.zoned.lock().unwrap();
     zoned.retain(|z| z.label != label);
-    zoned.push(Zoned { label: label.to_owned(), hwnd, zones: Vec::new(), measured: None });
+    zoned.push(Zoned { label: label.to_owned(), hwnd, zones: Vec::new() });
 }
 
 #[cfg(windows)]
@@ -222,27 +219,11 @@ pub(crate) fn untrack(state: &HitState, label: &str) {
 /// The zones `label`'s page reports, and how many of them it keeps (see sanitize); 0, and ignored, for a window not tracked
 /// (a page still reporting as it closes).
 #[cfg(windows)]
-pub(crate) fn set_zones(state: &HitState, label: &str, rects: Vec<HitRect>, measured: Option<f64>) -> usize {
+pub(crate) fn set_zones(state: &HitState, label: &str, rects: Vec<HitRect>) -> usize {
     let mut zoned = state.zoned.lock().unwrap();
     let Some(z) = zoned.iter_mut().find(|z| z.label == label) else { return 0 };
     z.zones = sanitize(rects);
-    z.measured = measured;
     z.zones.len()
-}
-
-/// The pointer's `y` in the coordinates of zones measured at a page height of `measured`, now that the page is `now` tall, CSS
-/// px: the window keeps its bottom edge, so what it draws moved down by what it grew, before the page reports again.
-#[cfg(windows)]
-fn measured_y(y: f64, measured: f64, now: f64) -> f64 {
-    y - (now - measured)
-}
-
-#[cfg(windows)]
-fn client_height(hwnd: isize) -> Option<f64> {
-    use windows::Win32::Foundation::{HWND, RECT};
-    let mut rect = RECT::default();
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(HWND(hwnd as _), &mut rect) }.ok()?;
-    Some(f64::from(rect.bottom - rect.top))
 }
 
 /// A page's report as the poll uses it: at most 8 zones, each with finite values and a positive size.
@@ -435,11 +416,7 @@ fn poll_zoned(app: &AppHandle, state: &HitState, last: &mut HashMap<isize, bool>
         }
         let Some((dx, dy, scale)) = geometry(z.hwnd) else { continue };
         // The bars' pages are drawn at Windows' Text size too: without it a bottom bar took no click above 100 %.
-        let text = crate::text_scale::get();
-        let (x, mut y) = to_page(dx, dy, scale, 1.0, text);
-        if let Some((measured, now)) = z.measured.and_then(|m| Some((m, client_height(z.hwnd)? / (scale * text)))) {
-            y = measured_y(y, measured, now);
-        }
+        let (x, y) = to_page(dx, dy, scale, 1.0, crate::text_scale::get());
         let (inside, distance) = over(&z.zones, x, y);
         near = near.min(distance);
         let was = last.get(&z.hwnd).copied();
@@ -614,19 +591,6 @@ mod tests {
 
     const R: HitRect = HitRect { x: 10.0, y: 0.0, w: 100.0, h: 30.0 };
 
-
-    #[cfg(windows)]
-    #[test]
-    fn zones_hold_while_a_bottom_bars_window_grows_or_shrinks_under_them() {
-        // The band at the bottom of a 187 px window, the pointer on it: at the same place on the screen once the window is 632.
-        let band = HitRect { x: 0.0, y: 123.0, w: 500.0, h: 64.0 };
-        assert!(band.contains(10.0, measured_y(600.0, 187.0, 632.0)));
-        assert!(!band.contains(10.0, measured_y(300.0, 187.0, 632.0)));
-        // And back: measured in the tall window, asked in the short one.
-        let tall = HitRect { x: 0.0, y: 568.0, w: 500.0, h: 64.0 };
-        assert!(tall.contains(10.0, measured_y(155.0, 632.0, 187.0)));
-    }
-
     #[test]
     fn the_leaving_clicks_take_the_double_click_time() {
         // Clicks 480 ms apart enter focus mode under Windows' default 500 ms, so they must leave it too.
@@ -708,14 +672,14 @@ mod tests {
     fn only_a_tracked_window_keeps_its_zones() {
         let state = HitState::default();
         let bar = HitRect { x: 0.0, y: 0.0, w: 100.0, h: 40.0 };
-        assert_eq!(set_zones(&state, "taskbar", vec![bar], None), 0);
+        assert_eq!(set_zones(&state, "taskbar", vec![bar]), 0);
         track(&state, "taskbar", 1);
         track(&state, "taskbar", 2); // a new window under the same label replaces the old one
-        assert_eq!(set_zones(&state, "taskbar", vec![HitRect::default()], None), 0); // nothing drawn: not the bar's first draw
-        assert_eq!(set_zones(&state, "taskbar", vec![bar, HitRect::default()], None), 1);
+        assert_eq!(set_zones(&state, "taskbar", vec![HitRect::default()]), 0); // nothing drawn: not the bar's first draw
+        assert_eq!(set_zones(&state, "taskbar", vec![bar, HitRect::default()]), 1);
         let zoned = state.zoned.lock().unwrap().clone();
         assert!(zoned.len() == 1 && zoned[0].hwnd == 2 && zoned[0].zones.len() == 1);
         untrack(&state, "taskbar");
-        assert_eq!(set_zones(&state, "taskbar", vec![bar], None), 0); // a late report from a page that closed
+        assert_eq!(set_zones(&state, "taskbar", vec![bar]), 0); // a late report from a page that closed
     }
 }
