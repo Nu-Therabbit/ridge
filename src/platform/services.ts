@@ -541,6 +541,7 @@ export const display = {
   apply: (config: {
     monitor: string | null;
     mode?: string;
+    monitorBehavior?: string;
     spots?: { monitor: string; line: number; y: number }[];
     offset: number;
     y?: number;

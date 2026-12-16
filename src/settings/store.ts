@@ -18,7 +18,7 @@ import { normalizeFavorites, normalizeIconSize, type Favorite, type LauncherIcon
 import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../features/notices/rules";
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
 import { DOCK_DEFAULTS, dockBesideBar, normalizeDock, type Dock } from "../notch/edge";
-import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
+import { normalizeMonitorBehavior, normalizeMonitorMode, type MonitorBehavior, type MonitorMode } from "../notch/follow";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
@@ -68,6 +68,8 @@ export interface Settings {
     monitor: string | null;
     /** "chosen": on `monitor`; "follow": where the pointer is while closed; "all": a closed copy on every other monitor (src/notch/monitor.ts). */
     monitorMode: MonitorMode;
+    /** With "all": whether each monitor follows its own window rules ("independent") or mirrors the active notch's behavior ("same"). */
+    monitorBehavior: MonitorBehavior;
     offset: number;
     /** Focus mode look: half transparent (as before) or shrunk to a thin line at the edge. */
     focusStyle: "dim" | "line";
@@ -239,7 +241,7 @@ const defaults: Settings = {
   },
   weather: null,
   rainRadius: 15,
-  display: { visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
+  display: { visibility: "always", monitor: null, monitorMode: "chosen", monitorBehavior: "independent", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
   closed: CLOSED_DEFAULTS,
   closedSize: CLOSED_SIZE_DEFAULTS,
   gaming: { mode: "off" },
@@ -385,7 +387,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       bounce: s.display?.bounce !== false,
       brightnessAll: s.display?.brightnessAll === true,
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
-      y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode) },
+      y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode), monitorBehavior: normalizeMonitorBehavior(s.display?.monitorBehavior) },
     gaming: { ...defaults.gaming, ...s.gaming },
     discord: { ...defaults.discord, ...s.discord },
     alarm: { ...defaults.alarm, ...s.alarm },

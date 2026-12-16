@@ -1296,6 +1296,25 @@ function Display() {
           />
         </Row>
       )}
+      {!noWinApis && d.monitorMode === "all" && monitors.length > 1 && (
+        <Row
+          icon="desktop_windows"
+          label={t("Verhalten pro Monitor")}
+          hint={t("Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme")}
+        >
+          <Segmented
+            id="monitor-behavior"
+            label={t("Verhalten pro Monitor")}
+            size="sm"
+            value={d.monitorBehavior}
+            onChange={(monitorBehavior) => updateSettings((cur) => ({ display: { ...cur.display, monitorBehavior } }))}
+            options={[
+              { value: "independent", label: t("Unabhängig") },
+              { value: "same", label: t("Gleich") },
+            ]}
+          />
+        </Row>
+      )}
       {/* Linux has no brightness backend (brightness.rs, macos/brightness.rs). With one screen the switch shows only while on, so it can go off. */}
       {!isLinux && (monitors.length > 1 || d.brightnessAll) && (
         <Row icon="brightness_5" label={t("Gleiche Helligkeit auf allen Bildschirmen")} hint={noWinApis ? undefined : t("Der Helligkeitsregler stellt jeden Bildschirm ein: externe Monitore über DDC/CI, den Laptop-Bildschirm über Windows")}>

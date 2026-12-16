@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followTarget, normalizeMonitorMode, spotFor, type Metrics } from "./follow.ts";
+import { followTarget, normalizeMonitorBehavior, normalizeMonitorMode, spotFor, type Metrics } from "./follow.ts";
 
 const present = ["A", "B"];
 
@@ -64,4 +64,11 @@ test("the capsule keeps its saved top, held on each monitor", () => {
   // Right after a scale change the metrics are still in the old scale's px (drag.ts applyDisplay).
   assert.equal(spotFor({ ...a, height: 1080 * 1.5 }, dock, "capsule", 300, 30, 1.5).y, (300 * 1.5 - 6) / 1.5);
   assert.ok(Number.isFinite(spotFor(a, dock, "capsule", Number.NaN, 30).y));
+});
+
+test("monitor behavior normalizes to independent unless explicitly same", () => {
+  assert.equal(normalizeMonitorBehavior("same"), "same");
+  assert.equal(normalizeMonitorBehavior("independent"), "independent");
+  assert.equal(normalizeMonitorBehavior(undefined), "independent");
+  assert.equal(normalizeMonitorBehavior("bogus"), "independent");
 });
