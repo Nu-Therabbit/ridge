@@ -346,6 +346,8 @@ fn bring_forward(id: &str, apps: Vec<App>) -> bool {
 /// Runs `file` with `params` and `verb` through the shell, on `monitor` when one is given. Errors: cancelled (a declined
 /// administrator prompt), failed.
 pub(crate) fn execute(file: &str, params: Option<&str>, verb: Option<&str>, monitor: Option<isize>) -> Result<(), String> {
+    // Refresh Crest's environment block so launched apps see user/system variable changes made after Crest started (#222).
+    crate::terminal::refresh_process_environment();
     let (file, params, verb) = (HSTRING::from(file), params.map(HSTRING::from), verb.map(HSTRING::from));
     let ok = on_sta(move || unsafe {
         // Lets an already running single-instance app (which only gets a message) take the foreground.
