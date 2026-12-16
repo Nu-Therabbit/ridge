@@ -20,8 +20,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use super::{bar, tasks};
@@ -172,8 +172,13 @@ pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>) -> Result<Vec<Op
     Ok(answers)
 }
 
-/// A popup over the bar (`owner`) with `source`'s thumbnail registered in it, or None, with no popup left, when any step fails:
-/// no thumbnail ever shows that captures would see.
+/// Display affinity for preview popups: excluded from capture only when "Hide Crest from screen sharing and recordings" is on (#221).
+/// Unconditionally applying `WDA_EXCLUDEFROMCAPTURE` triggers NVIDIA ShadowPlay / Instant Replay's DRM block on every hover.
+fn preview_affinity(hide_from_capture: bool) -> WINDOW_DISPLAY_AFFINITY {
+    if hide_from_capture { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }
+}
+
+/// A popup over the bar (`owner`) with `source`'s thumbnail registered in it, or None, with no popup left, when any step fails.
 fn make(owner: HWND, source: HWND) -> Option<Thumb> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
@@ -181,11 +186,14 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS, ..Default::default() });
         });
         let hwnd = CreateWindowExW(POPUP_EX, CLASS, w!("Crest preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(instance.into()), None).ok()?;
-        let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA).and_then(|_| SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)).and_then(|_| {
-            let corner = DWMWCP_ROUNDSMALL;
-            let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
-            DwmRegisterThumbnail(hwnd, source)
-        });
+        let hidden = crate::sharing::hidden();
+        let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)
+            .and_then(|_| if hidden { SetWindowDisplayAffinity(hwnd, preview_affinity(true)) } else { Ok(()) })
+            .and_then(|_| {
+                let corner = DWMWCP_ROUNDSMALL;
+                let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
+                DwmRegisterThumbnail(hwnd, source)
+            });
         match thumb {
             Ok(thumb) => Some(Thumb { hwnd: hwnd.0 as isize, thumb }),
             Err(_) => {
@@ -262,6 +270,16 @@ fn drop_thumb(t: Thumb) -> Option<Shown> {
 pub(crate) fn clear(label: &str) {
     for t in SHOWN.with_borrow_mut(|m| m.remove(label)).into_iter().flat_map(HashMap::into_values) {
         drop_thumb(t);
+    }
+}
+
+/// Updates display affinity of any currently visible preview popups when "Hide Crest from screen sharing and recordings" changes (#221).
+/// Main thread only, where the popups live.
+pub(crate) fn set_hidden(on: bool) {
+    let hwnds: Vec<isize> = SHOWN.with_borrow(|m| m.values().flat_map(|t| t.values().map(|x| x.hwnd)).collect());
+    let affinity = preview_affinity(on);
+    for hwnd in hwnds {
+        let _ = unsafe { SetWindowDisplayAffinity(HWND(hwnd as _), affinity) };
     }
 }
 
@@ -346,5 +364,11 @@ mod tests {
         let body = &code[code.find("pub fn taskbar_preview").unwrap()..];
         let first = body[body.find('{').unwrap() + 1..].trim_start();
         assert!(first.starts_with("bar::from_bar(&window)?;"), "{}", &first[..first.len().min(60)]);
+    }
+
+    #[test]
+    fn preview_popups_only_exclude_from_capture_when_sharing_hide_is_on() {
+        assert_eq!(preview_affinity(false), WDA_NONE);
+        assert_eq!(preview_affinity(true), WDA_EXCLUDEFROMCAPTURE);
     }
 }
