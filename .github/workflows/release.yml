@@ -6,9 +6,9 @@ name: Release
 # The release stays a prerelease, which the updater's releases/latest skips, until SHA256SUMS is up; a run that fails
 # before that leaves the previous version as the latest, and the next push builds this one again.
 # Pushes without a version bump only run the check and stop.
+# Manual runs only for now: until Ridge has its own name, updater feed and signing key, a push to main must not publish a
+# release under Crest's name. Put `push: branches: [main]` back when that is done.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

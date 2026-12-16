@@ -3,10 +3,8 @@ name: Site
 # Builds and tests the website (site/) and the in-browser demo of the app, and publishes them on Cloudflare Pages
 # (crestisland.app) once two repository secrets exist: CLOUDFLARE_API_TOKEN (a token with Cloudflare Pages: Edit only) and
 # CLOUDFLARE_ACCOUNT_ID. Without them the site is checked here and published from a PC with the same wrangler command.
+# Manual runs only: this is Crest's website, which Ridge does not publish.
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", "src/**", "src-tauri/src/plugins/sdk.js", "examples/plugins/**", "public/**", "index.html", "timer.html", "mirror.html", "PRIVACY.md", "assets/logo/**", "docs/media/features/**", "package.json", "package-lock.json", "tsconfig*.json", "vite.config.ts", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
