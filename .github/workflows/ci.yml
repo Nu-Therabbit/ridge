@@ -19,9 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # windows-11-arm runs the ARM64 build and macos-latest the Apple silicon one, which the release only compiles.
-        # ubuntu-latest is the Linux port (experimental, community-maintained, see CONTRIBUTING.md); it is not released from here.
-        os: [windows-latest, windows-11-arm, macos-latest, ubuntu-latest]
+        # Ridge ships for Windows only: windows-latest runs the x64 build and windows-11-arm the ARM64 one.
+        os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -34,23 +33,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
-          targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
-      # What the Linux build links against (CONTRIBUTING.md, Build from source).
-      - name: Linux build libraries
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libasound2-dev libudev-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run i18n
+      # --bins too, so the command-line tool's own tests run.
       - name: Rust tests
         working-directory: src-tauri
-        run: cargo test --lib
-      # Intel Macs run the release's x86_64 build, which runs here under Rosetta.
-      - name: Rust tests for Intel Macs
-        if: runner.os == 'macOS'
-        working-directory: src-tauri
-        run: cargo test --lib --target x86_64-apple-darwin
+        run: cargo test --lib --bins

@@ -34,7 +34,6 @@ body:
         - Microsoft Store
         - Installer from GitHub Releases
         - Portable zip
-        - macOS disk image (.dmg)
         - Built from source
     validations:
       required: true

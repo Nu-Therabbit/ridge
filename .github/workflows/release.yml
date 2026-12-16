@@ -1,14 +1,14 @@
 name: Release
 
 # Pushing a new version (src-tauri/tauri.conf.json) to main publishes a release: signed installers and portable zips for
-# Windows x64 and arm64, disk images for Macs with Apple silicon and Intel, their .sig files, latest.json for the in-app
-# updater and, uploaded last, SHA256SUMS over all of them.
+# Windows x64 and arm64, their .sig files, latest.json for the in-app updater and, uploaded last, SHA256SUMS over all of
+# them.
 # The release stays a prerelease, which the updater's releases/latest skips, until SHA256SUMS is up; a run that fails
 # before that leaves the previous version as the latest, and the next push builds this one again.
 # Pushes without a version bump only run the check and stop.
+# Manual runs only for now: until Ridge has its own name, updater feed and signing key, a push to main must not publish a
+# release under Crest's name. Put `push: branches: [main]` back when that is done.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -71,16 +71,15 @@ jobs:
     if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
     env:
-      # Every tauri-action run (these two and the Mac job's) passes the same body: the release keeps the one it was created
-      # with, and latest.json takes its notes from the run that writes it last.
+      # Both tauri-action runs pass the same body: the release keeps the one it was created with, and latest.json takes its
+      # notes from the run that writes it last.
       # Short, so the downloads are close: the hand-written notes, how to install, and a link to every change instead of the list.
-      RELEASE_BODY: &release_body |
+      RELEASE_BODY: |
         ${{ needs.check.outputs.highlights }}
 
         **Install**
         - Windows: `Crest_${{ needs.check.outputs.version }}_x64-setup.exe`, or `_arm64-setup.exe` on ARM. Already installed? **Settings → General → Updates**. If SmartScreen warns: **More info → Run anyway**.
         - Portable: `Crest-${{ needs.check.outputs.version }}-Portable-x64.zip` (or `-arm64.zip`), unzip and run Crest.exe; its data stays in the `data` folder beside it.
-        - Mac: `Crest_${{ needs.check.outputs.version }}_aarch64.dmg` (Apple silicon) or `_x64.dmg` (Intel). Not notarized yet: **System Settings → Privacy & Security → Open Anyway**.
         - `SHA256SUMS` has the checksum of every file.
 
         All changes: [${{ needs.check.outputs.previous }}...v${{ needs.check.outputs.version }}](https://github.com/${{ github.repository }}/compare/${{ needs.check.outputs.previous }}...v${{ needs.check.outputs.version }})
@@ -106,7 +105,7 @@ jobs:
           npm test
           if ($LASTEXITCODE) { exit 1 }
           cd src-tauri
-          cargo test --lib
+          cargo test --lib --bins
           if ($LASTEXITCODE) { exit 1 }
       # crest-notify ships in the portable zips (scripts/portable-package.ps1): a missing exe must stop the run before
       # tauri-action publishes anything. Building it for arm64 here also compiles the app's library and every dependency
@@ -176,64 +175,9 @@ jobs:
           gh release upload $tag latest.json --clobber
           if ($LASTEXITCODE) { exit 1 }
 
-  # The Mac version, after the Windows one so the two never write latest.json at the same time: a .dmg and the updater's
-  # .app.tar.gz for Apple silicon, then for Intel (cross-compiled on the arm64 runner). Not signed or notarized yet.
-  macos:
-    needs: [check, build]
-    if: needs.check.outputs.release == 'true'
-    runs-on: macos-latest
-    env:
-      RELEASE_BODY: *release_body
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
-      # The Mac code (src-tauri/src/macos/) only compiles here; its tests run before anything is published.
-      - name: Test
-        working-directory: src-tauri
-        run: cargo test --lib
-      - name: Disk image Apple silicon
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        with:
-          args: --target aarch64-apple-darwin
-          tagName: v__VERSION__
-          releaseName: Crest v__VERSION__
-          releaseDraft: false
-          prerelease: true
-          releaseBody: ${{ env.RELEASE_BODY }}
-      - name: Disk image Intel
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        with:
-          args: --target x86_64-apple-darwin
-          tagName: v__VERSION__
-          releaseName: Crest v__VERSION__
-          releaseDraft: false
-          prerelease: true
-          releaseBody: ${{ env.RELEASE_BODY }}
-
   # Last, once every other asset is in place: SHA256SUMS over all of them, in the format `sha256sum -c` reads.
   checksums:
-    needs: [check, build, macos]
+    needs: [check, build]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -250,10 +194,7 @@ jobs:
           for f in "Crest_${VERSION}_x64-setup.exe" "Crest_${VERSION}_arm64-setup.exe" "Crest-${VERSION}-Portable-x64.zip" "Crest-${VERSION}-Portable-arm64.zip"; do
             if [ ! -s "$f" ] || [ ! -s "$f.sig" ]; then echo "::error::$f or $f.sig is missing from the release"; exit 1; fi
           done
-          for f in "Crest_${VERSION}_aarch64.dmg" "Crest_${VERSION}_x64.dmg"; do
-            if [ ! -s "$f" ]; then echo "::error::$f is missing from the release"; exit 1; fi
-          done
-          for k in windows-x86_64 windows-x86_64-nsis windows-x86_64-portable windows-aarch64 windows-aarch64-nsis windows-aarch64-portable darwin-aarch64 darwin-x86_64; do
+          for k in windows-x86_64 windows-x86_64-nsis windows-x86_64-portable windows-aarch64 windows-aarch64-nsis windows-aarch64-portable; do
             jq -e --arg k "$k" '.platforms[$k].url and .platforms[$k].signature' latest.json >/dev/null || { echo "::error::latest.json has no $k entry"; exit 1; }
           done
           sha256sum -- * > ../SHA256SUMS
