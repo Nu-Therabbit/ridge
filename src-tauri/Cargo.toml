@@ -38,6 +38,8 @@ flate2 = "1"
 pinyin = { version = "0.11", default-features = false, features = ["with_tone"] }
 sha1 = "0.10"
 sha2 = "0.10"
+# Custom providers run their scripts in QuickJS (src/custom/engine.rs).
+rquickjs = { version = "0.11", default-features = false, features = ["std"] }
 rqrr = { version = "0.10", default-features = false }
 # QR codes for sending shelf files to a phone (phone_share.rs); no dependencies of its own.
 qrcodegen = "1.8"

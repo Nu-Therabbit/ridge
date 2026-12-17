@@ -11,7 +11,7 @@ import { openOn } from "../nav";
 import { card as cardIn, content, fade, pulse, springs } from "../../design/motion";
 import { hueVar } from "../../features/themes/hues";
 import { useNowPlaying } from "../../platform/media";
-import type { UsageId } from "../../platform/services";
+import type { ProviderId } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { ringing, timer, timerActions, useSecondTick } from "../../features/timer/store";
 import { usage } from "../../features/usage/store";
@@ -25,7 +25,7 @@ import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
 import { useWhatsNew } from "../../features/whatsnew/store";
 import { whatsNewNotice } from "../../features/whatsnew/WhatsNewNotice";
-import { brandName } from "../../ui/brands";
+import { providerName } from "../../features/usage/custom/look";
 import { formatIn } from "../../lib/format";
 import { t } from "../../i18n";
 import { QUOTA, SAVED, TRACK, armTrack, detectRise, newQuotaTracker, observeTrack, topNotice, type QuotaRise, type TrackGate } from "./notices";
@@ -290,7 +290,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     ({ width, height, key, body } = noticePop(pop, max));
   } else if (kind === "quota" && rise) {
     const used = Math.round(Math.min(100, Math.max(0, rise.used)));
-    const name = brandName[rise.provider as UsageId] ?? rise.provider;
+    const name = providerName(rise.provider as ProviderId);
     const w = windowLabel(rise.kind);
     const text = rise.reset ? t("{w} zurückgesetzt", { w }) : [t("{w} {p}% genutzt", { w, p: used }), rise.resetsAt !== null ? formatIn(rise.resetsAt - Date.now()) : ""].filter(Boolean).join(" · ");
     const nameW = Math.min(NAME_MAX, measureText(name)), textW = measureText(text), room = max - QUOTA_RING - nameW - 2 * GAP;
@@ -298,7 +298,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     key = `quota:${rise.provider}:${rise.kind}:${used}`;
     body = (
       <span className="pointer-events-auto flex h-full items-center" style={{ gap: GAP }} data-open="usage">
-        <Ring id={rise.provider as UsageId} value={used} size={QUOTA_RING} />
+        <Ring id={rise.provider as ProviderId} value={used} size={QUOTA_RING} />
         <span className="truncate text-footnote font-medium text-label" style={{ width: nameW }}>{name}</span>
         <Marquee text={text} textWidth={textW} width={Math.min(textW, room)} paused={false} once />
       </span>

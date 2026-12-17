@@ -1,3 +1,4 @@
+import { normalizeCustomProviders } from "../features/usage/custom/model.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyPendingRestore, BACKUP_FORMAT, collectBackup, PENDING_KEY, readBackup, scheduleRestore, type StorageLike } from "./backup.ts";
@@ -482,4 +483,15 @@ test("a backup from before the base currency left the Depot's settings keeps the
   assert.deepEqual(old.currency, { base: "USD" });
   assert.equal("trading" in old, false);
   assert.deepEqual(read({ trading: { base: "USD" }, currency: { base: "GBP" } }).currency, { base: "GBP" });
+});
+
+test("a backup carrying a Custom provider's script brings the script and nothing that would let it run", () => {
+  const saved = ({ customProviders: [{ id: "abc", name: "Mine", script: "function fetchUsage() {}", site: "https://api.example.com", hosts: [], allowLocal: false, approved: true, confirmedHash: "x", memory: { token: "t" } }] });
+  const read = readBackup(JSON.stringify({ app: "Ridge", format: BACKUP_FORMAT, data: { "notch:settings": saved, "notch:script-approvals": { abc: true }, "notch:script-memory": { abc: { token: "t" } } } }));
+  assert.ok("backup" in read);
+  const settings = read.backup.data["notch:settings"] as { customProviders: unknown };
+  const [provider] = normalizeCustomProviders(settings.customProviders);
+  // Whether it may run is asked of Credential Manager on this PC (src-tauri/src/custom/mod.rs), never read from the file.
+  assert.deepEqual(provider, { id: "abc", name: "Mine", script: "function fetchUsage() {}", site: "https://api.example.com", hosts: [], allowLocal: false });
+  assert.deepEqual(Object.keys(read.backup.data), ["notch:settings"]);
 });

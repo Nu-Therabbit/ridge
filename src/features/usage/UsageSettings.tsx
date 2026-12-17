@@ -10,6 +10,7 @@ import { t } from "../../i18n";
 import { SecretRow } from "../settings/SettingsView";
 import { NAME_MAX } from "./cards";
 import { ForecastSettings } from "./ForecastSettings";
+import { CustomSettings } from "./custom/CustomSettings";
 import { refreshUsage } from "./store";
 
 const hints: Record<UsageId, string> = {
@@ -158,6 +159,7 @@ export function UsageSettings() {
           ))}
         </Group>
       )}
+      <CustomSettings />
       <ForecastSettings />
     </>
   );

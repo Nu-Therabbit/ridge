@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { normalizeCustomProviders } from "../usage/custom/model";
 import { collectBackup, readBackup, scheduleRestore, type Backup, type BackupError } from "../../lib/backup";
 import { restored as lastRestore } from "./window/shared";
 import { holdOpen } from "../../notch/useNotchState";
 import { isNative } from "../../platform/native";
-import { backupFiles, revealFile, updater } from "../../platform/services";
+import { backupFiles, customUsage, revealFile, updater } from "../../platform/services";
 import { Button, Group, Row } from "../../ui/controls";
 import { locale, t } from "../../i18n";
 
@@ -83,6 +84,9 @@ export function BackupSettings() {
     try {
       // The data it replaces goes into a file first, so picking the wrong backup loses nothing.
       await backupFiles.save(await currentData(), true);
+      // A script from a backup waits for the user, also under an id that was allowed to run here before.
+      const brought = normalizeCustomProviders((backup.data["notch:settings"] as { customProviders?: unknown } | null | undefined)?.customProviders);
+      await customUsage.revoke(brought.map((p) => p.id));
       scheduleRestore(localStorage, backup);
     } catch (e) {
       setPending(null);

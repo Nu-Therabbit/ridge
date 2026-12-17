@@ -8,6 +8,7 @@ import { BRIGHTNESS_STEP_DEFAULT, normalizeBrightnessStep, type BrightnessStep }
 import { normalizeOverviewPowerButtons, type OverviewPowerButton } from "../features/overview/powerActions";
 import { OVERVIEW_PARTS_DEFAULT, normalizeOverviewParts, type OverviewParts } from "../features/overview/parts";
 import { normalizeCards, USAGE_CARDS_DEFAULTS, type UsageCards } from "../features/usage/cards";
+import { normalizeCustomProviders, type CustomProvider } from "../features/usage/custom/model.ts";
 import { THEME_DEFAULTS, legacyIconColors, normalizeThemeSettings, type ThemeSettings } from "../features/themes/themes";
 import type { ColorScheme } from "../features/system/levels";
 import { normalizeInterval, normalizeRowInterval, type Interval, type RowInterval } from "../features/system/interval";
@@ -40,6 +41,8 @@ export interface Settings {
   usage: { claude: boolean; codex: boolean; gemini: boolean; cursor: boolean; openrouter: boolean; deepseek: boolean; zai: boolean };
   /** AI usage cards: order, names typed by the user, model prices set by hand. */
   aiUsage: UsageCards;
+  /** Quota sources the user wrote a script for. */
+  customProviders: CustomProvider[];
   /** `auto` = detected via IP (again on every start); a picked location stays. */
   weather: { name: string; detail?: string; lat: number; lon: number; auto?: boolean } | null;
   /** How far Weather's rain map reaches from the place, in km (its own picker, RainMap.tsx). */
@@ -192,6 +195,7 @@ const defaults: Settings = {
   currency: { base: "" },
   usage: { claude: true, codex: true, gemini: true, cursor: false, openrouter: false, deepseek: false, zai: false },
   aiUsage: USAGE_CARDS_DEFAULTS,
+  customProviders: [],
   weather: null,
   rainRadius: 15,
   display: { visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
@@ -336,6 +340,7 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
     currency: { base: normalizeBase(s.currency ? s.currency.base : trading?.base) },
     usage: { ...defaults.usage, ...s.usage },
     aiUsage: normalizeCards(s.aiUsage),
+    customProviders: normalizeCustomProviders(s.customProviders),
     // A saved y that is not a finite number (null, a string) would place the capsule nowhere.
     display: {
       ...defaults.display,

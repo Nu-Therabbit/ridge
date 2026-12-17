@@ -21,8 +21,49 @@ fn calendar_name(name: &str) -> bool {
     name.strip_prefix("calendar.").is_some_and(|id| !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
+fn custom_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// A Custom provider keeps its key as `usage.custom.<id>` (src-tauri/src/custom/mod.rs).
+fn custom_name(name: &str) -> bool {
+    name.strip_prefix("usage.custom.").is_some_and(custom_id)
+}
+
+/// Where the confirmation of a Custom provider's script is kept. Not a name `target_name` knows, so `secret_set` cannot write one.
+fn confirmation_target(id: &str) -> Option<String> {
+    custom_id(id).then(|| format!("{PREFIX}usage.custom-confirmed.{id}"))
+}
+
+pub(crate) fn custom_key(id: &str) -> Option<String> {
+    read(&format!("usage.custom.{id}"))
+}
+
+pub(crate) fn custom_confirmation(id: &str) -> Option<String> {
+    read_target(&confirmation_target(id)?)
+}
+
+#[cfg(windows)]
+pub(crate) fn custom_confirm(id: &str, fingerprint: &str) -> Result<(), String> {
+    write_target(&confirmation_target(id).ok_or("Unknown provider")?, fingerprint)
+}
+
+#[cfg(windows)]
+pub(crate) fn custom_revoke(id: &str) {
+    if let Some(target) = confirmation_target(id) {
+        delete_target(&target);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn custom_forget(id: &str) {
+    let Some(target) = confirmation_target(id) else { return };
+    delete_target(&target);
+    let _ = secret_delete(format!("usage.custom.{id}"));
+}
+
 fn target_name(name: &str) -> Result<String, String> {
-    if !ALLOWED.contains(&name) && !calendar_name(name) {
+    if !ALLOWED.contains(&name) && !calendar_name(name) && !custom_name(name) {
         return Err(format!("Unknown key: {name}"));
     }
     Ok(format!("{PREFIX}{name}"))
@@ -97,6 +138,15 @@ mod tests {
         assert_eq!(target_name("ai.openrouter").unwrap(), "Ridge/ai.openrouter");
         assert_eq!(target_name("usage.zai").unwrap(), "Ridge/usage.zai");
         assert_eq!(target_name("calendar.k3x9a").unwrap(), "Ridge/calendar.k3x9a");
+    }
+
+    #[test]
+    fn a_custom_providers_key_can_be_set_and_its_confirmation_cannot() {
+        assert_eq!(target_name("usage.custom.k3x9a").unwrap(), "Ridge/usage.custom.k3x9a");
+        assert_eq!(confirmation_target("k3x9a").unwrap(), "Ridge/usage.custom-confirmed.k3x9a");
+        assert!(target_name("usage.custom-confirmed.k3x9a").is_err());
+        assert!(target_name("usage.custom.").is_err() && target_name("usage.custom.a.b").is_err());
+        assert!(confirmation_target("").is_none() && confirmation_target("../x").is_none());
     }
 
     #[test]
