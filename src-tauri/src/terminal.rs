@@ -311,10 +311,16 @@ fn env_diff<'a>(
     let mut next_keys = HashSet::with_capacity(fresh.len());
     let mut to_set = Vec::new();
     for (k, v) in fresh {
-        next_keys.insert(k.to_string_lossy().to_ascii_lowercase());
+        let name = k.to_string_lossy().to_ascii_lowercase();
+        // WebView2 reads these as a Crest window opens: changed while Crest runs, they would give the next window options the
+        // running ones lack, which WebView2 refuses. They take effect at Crest's next start.
+        if name.starts_with("webview2_") {
+            continue;
+        }
         if current(k).as_ref() != Some(v) {
             to_set.push((k, v));
         }
+        next_keys.insert(name);
     }
     let mut to_remove: Vec<String> = tracked.iter().filter(|old| !next_keys.contains(*old)).cloned().collect();
     to_remove.sort();
@@ -524,5 +530,18 @@ mod tests {
         );
         assert_eq!(to_remove, vec!["removed".to_owned()]);
         assert_eq!(next_keys, ["keep", "update", "added"].into_iter().map(String::from).collect());
+    }
+
+    #[test]
+    fn env_diff_leaves_webview2_variables_alone() {
+        let fresh = vec![
+            (OsString::from("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"), OsString::from("--disable-gpu")),
+            (OsString::from("WebView2_User_Data_Folder"), OsString::from(r"D:\wv")),
+            (OsString::from("Path"), OsString::from(r"C:\bin")),
+        ];
+        let (to_set, to_remove, next_keys) = env_diff(&HashSet::new(), &fresh, |_| None);
+        assert_eq!(to_set, vec![(&OsString::from("Path"), &OsString::from(r"C:\bin"))]);
+        assert!(to_remove.is_empty());
+        assert_eq!(next_keys, ["path"].into_iter().map(String::from).collect());
     }
 }
