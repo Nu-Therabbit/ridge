@@ -4,7 +4,6 @@ import { MotionConfig } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "../../../styles/global.css";
 import { settings } from "../../../settings/store";
-import { language, startLanguage } from "../../../i18n";
 import { receiveLive, restartLive, startGlassLive } from "../../../notch/glass/live";
 import { isNative, onSharedBuffer } from "../../../platform/native";
 import { startThemes } from "../../themes/store";
@@ -67,9 +66,7 @@ if (isNative) {
   void getCurrentWindow().onMoved(restartLive);
 }
 
-/** Re-renders on a language change, as the notch's root does. */
 function App() {
-  language.use();
   return (
     <MotionConfig reducedMotion="user">
       <TaskbarWindow />
@@ -77,10 +74,8 @@ function App() {
   );
 }
 
-void startLanguage(settings).then(() =>
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  ),
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
 );

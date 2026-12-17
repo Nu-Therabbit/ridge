@@ -2,9 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import "../../../styles/global.css";
-import { settings } from "../../../settings/store";
 import { TimerWindow } from "./TimerWindow";
-import { language, startLanguage } from "../../../i18n";
 import { startThemes } from "../../themes/store";
 
 /*
@@ -28,9 +26,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "F5" || e.key === "F7" || e.key === "F12" || (e.ctrlKey && ["r", "p", "f", "j", "u", "s"].includes(e.key.toLowerCase()))) e.preventDefault();
 });
 
-/** Re-renders on a language change, as the notch's root does. */
 function App() {
-  language.use();
   return (
     <MotionConfig reducedMotion="user">
       <TimerWindow />
@@ -38,10 +34,8 @@ function App() {
   );
 }
 
-void startLanguage(settings).then(() =>
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  ),
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
 );

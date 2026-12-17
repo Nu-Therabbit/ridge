@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { createStore } from "../lib/store";
-import { language, t } from "../i18n";
+import { t } from "../i18n";
 import { activeTool } from "../notch/header";
 import { demoSettingsWindow, nav } from "../notch/nav";
 import { SettingsWindow } from "../features/settings/window/SettingsWindow";
@@ -241,7 +241,6 @@ const settingsShown = createStore(false);
 
 /** The app's settings window (SettingsWindow, with the Notch and Taskbar switch) on the demo's desktop, centred and kept inside it. */
 function DemoSettings() {
-  language.use();
   const shown = settingsShown.use();
   useEffect(() => {
     if (!shown) return;
@@ -273,7 +272,6 @@ function DemoSettings() {
 }
 
 function DemoBar() {
-  language.use();
   const on = settings.use().taskbar.enabled;
   const key = epoch.use();
   return (

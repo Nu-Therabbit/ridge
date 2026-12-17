@@ -7,12 +7,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
-    // The in-browser demo (see src/dev/demo.ts) is a page of its own: English, named, and kept out of search results.
+    // The in-browser demo (see src/dev/demo.ts) is a page of its own: named, and kept out of search results.
     {
       name: "demo-html",
       apply: () => mode === "demo",
       transformIndexHtml: (html: string) =>
-        html.replace('lang="de"', 'lang="en"').replace("<title>Ridge</title>", '<title>Ridge demo</title>\n    <meta name="robots" content="noindex" />'),
+        html.replace("<title>Ridge</title>", '<title>Ridge demo</title>\n    <meta name="robots" content="noindex" />'),
     },
   ],
   clearScreen: false,

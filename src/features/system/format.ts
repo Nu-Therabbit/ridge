@@ -2,14 +2,13 @@
 // Number formatting for the Hardware tool and the closed row's readings, and the check of the public IP the tool asks for. Numbers and units come apart because the
 // tool draws units smaller and lighter than their numbers. Pure, so it is tested without the app.
 
-import { isLanguage, localeFor } from "../../i18n/core.ts";
+import { localeFor } from "../../i18n/core.ts";
 
 export interface Quantity { n: string; unit: string }
 
-/** Fixed decimals with the app language's separator ("12,4" in Italian); the language is on <html lang>. */
+/** Fixed decimals as the interface's locale writes them. */
 function fixed(v: number, digits: number): string {
-  const lang = typeof document === "undefined" ? "" : document.documentElement.lang;
-  const tag = isLanguage(lang) ? localeFor(lang, typeof navigator === "undefined" ? undefined : navigator.language) : "en-GB";
+  const tag = localeFor(typeof navigator === "undefined" ? undefined : navigator.language);
   return v.toLocaleString(tag, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 }
 

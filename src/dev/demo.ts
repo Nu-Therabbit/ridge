@@ -6,8 +6,7 @@ import { settings, updateSettings, type Settings } from "../settings/store";
 import { nav, navigate } from "../notch/nav";
 import { pinned } from "../notch/useNotchState";
 import { findTab, pageTabs, tabs, type NotchTab } from "../notch/tabs";
-import { isLanguage, type Language } from "../i18n/core";
-import { language, t } from "../i18n";
+import { t } from "../i18n";
 import { answerAsk, asks, dismissPop, history } from "../features/notices/store";
 import { saved } from "../features/capture/store";
 import { dueTasks } from "../features/todos/store";
@@ -35,7 +34,7 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  *
  * Contract with the host page (all messages carry `crest: "demo"`):
  *
- * URL: ?tool=<id> opens on a tool, ?lang=<code> (default en), ?open starts open, ?bare drops the fake desktop (transparent page,
+ * URL: ?tool=<id> opens on a tool, ?open starts open, ?bare drops the fake desktop (transparent page,
  * for the host page's stage). Bare, the notch opens on a click and stays open until a click outside it or a "close" command (the
  * mouse leaving the frame must not empty the stage); otherwise hover opens it, as in the app. Touch always works like bare.
  * ?hover keeps bare's transparent page but opens on hover and closes when the mouse leaves, exactly as in the app (the home page).
@@ -47,7 +46,7 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  *   { cmd: "notice", kind }     timer ask capture status-unplug status-bt volume brightness capslock mic todo
  *                               calendar quota live song whatsnew recording
  *   { cmd: "play" } { cmd: "pause" }
- *   { cmd: "lang", code } { cmd: "style", style: notch | capsule | line } { cmd: "edge", edge: top | bottom | left | right }
+ *   { cmd: "style", style: notch | capsule | line } { cmd: "edge", edge: top | bottom | left | right }
  *   { cmd: "theme", id }
  *   { cmd: "scale", value }      panel scale in %, one of PANEL_SCALES
  *   { cmd: "cover", on }         the Music tool's cover behind the whole panel
@@ -56,11 +55,11 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  * Every command first undoes what would hide its result: focus mode, presentation mode, quiet hours, and notices still showing.
  *
  * Demo -> host (postMessage on the parent):
- *   { event: "ready", tools: [{ id, label, hue }] }   the tools in the dock (sent again when the language changes)
+ *   { event: "ready", tools: [{ id, label, hue }] }   the tools in the dock (sent again when the set of tools changes)
  *   { event: "tool", tool }    the visible tool changed
  *   { event: "open", open }    the notch opened or closed
  *   { event: "size", w, h }    the notch's outer size in CSS px (follows its spring)
- *   { event: "state", lang, theme, style, edge, scale, cover, search }   after "ready" and on every change, from any source
+ *   { event: "state", theme, style, edge, scale, cover, search }   after "ready" and on every change, from any source
  */
 
 const params = new URLSearchParams(location.search);
@@ -90,10 +89,7 @@ const pick = <T>(list: T[], i: number): T => list[i % list.length];
 export function startDemo() {
   // The site's icon, one folder up; otherwise the browser asks the host's root for /favicon.ico.
   document.head.append(Object.assign(document.createElement("link"), { rel: "icon", type: "image/svg+xml", href: "../crest-icon.svg" }));
-  const lang: Language = isLanguage(params.get("lang")) ? (params.get("lang") as Language) : "en";
-
   updateSettings((s): Partial<Settings> => ({
-    lang,
     openMode: pinOpen ? "click" : "hover",
     hoverDelay: "normal",
     setup: { done: true },
@@ -166,8 +162,6 @@ export function startDemo() {
   const state = sendStateOnChange();
   settings.subscribe(ready);
   settings.subscribe(state);
-  language.subscribe(ready);
-  language.subscribe(state);
   setTimeout(() => (post({ event: "ready", tools: toolList() }), state(true)), 0);
   if (params.has("open") || params.has("tool")) demoOpen(params.get("tool"));
 }
@@ -196,25 +190,25 @@ function toolList() {
     .map((x) => ({ id: x.id, label: t(x.label), hue: x.hue ?? null }));
 }
 
-/** The list of tools goes out again when the language or the set of tools changes. */
+/** The list of tools goes out again when the set of tools changes. */
 function sendReadyOnChange() {
   let last = "";
   return () => {
     const s = settings.get();
-    const key = language.get() + s.tools.filter((x) => x.enabled).map((x) => x.id).join();
+    const key = s.tools.filter((x) => x.enabled).map((x) => x.id).join();
     if (key === last) return;
     last = key;
     post({ event: "ready", tools: toolList() });
   };
 }
 
-/** Language, theme, closed style, edge and the 1.1 settings the page shows, so the page's chips follow what the visitor changes in Settings. */
+/** Theme, closed style, edge and the 1.1 settings the page shows, so the page's chips follow what the visitor changes in Settings. */
 function sendStateOnChange() {
   let last = "";
   return (force?: boolean) => {
     const s = settings.get();
     const state = {
-      lang: language.get(), theme: s.themes.id, style: s.display.idleStyle, edge: s.dock.edge,
+      theme: s.themes.id, style: s.display.idleStyle, edge: s.dock.edge,
       scale: s.behavior.scale, cover: s.music.coverBackground, search: s.productivity.search,
     };
     const key = JSON.stringify(state);
@@ -268,8 +262,6 @@ function onMessage(e: MessageEvent) {
       return void (!media.get()?.isPlaying && media.toggle());
     case "pause":
       return void (media.get()?.isPlaying && media.toggle());
-    case "lang":
-      return void (isLanguage(m.code) && updateSettings({ lang: m.code as Language }));
     case "style":
       return void ((STYLES as readonly unknown[]).includes(m.style) && updateSettings((s) => ({ display: { ...s.display, idleStyle: m.style as (typeof STYLES)[number] } })));
     case "edge":

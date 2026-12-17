@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useReducedMotion } from "motion/react";
-import { language } from "../../i18n";
 import { shareStores, shareToEach } from "../../lib/bridge";
 import { createStore } from "../../lib/store";
 import { tauriTransport } from "../../lib/tauriTransport";
@@ -225,7 +224,6 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
  * slice of `barFeed`. Mounting a child starts the source, unmounting stops it; the slices keep their last value meanwhile.
  */
 export function WidgetSources(): ReactNode {
-  language.use();
   const { enabled, zones, variants } = settings.use().taskbar;
   const live = sourcesOn.use();
   const parts = barPartsFor(barWidgets(zones), enabled, live);

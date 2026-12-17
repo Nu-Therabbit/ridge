@@ -1,12 +1,14 @@
-// Checks translations: every t("…") string needs an entry in src/i18n/en.json, and German
-// text outside of t() is flagged; the other dictionaries are counted per language.
-// `npm run i18n` (--fix adds missing entries as "TODO" and sorts alphabetically; nothing is deleted).
+// Checks interface text: a German t("…") id needs its English in src/i18n/en.json (English written in t() is shown as it
+// is and needs no entry), and German text outside of t() is flagged.
+// `npm run i18n` (--fix adds missing German ids as "TODO" and sorts alphabetically; nothing is deleted).
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { needsEnglish } from "../src/i18n/core.ts";
 
 const root = new URL("../src/", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
 const dictPath = join(root, "i18n", "en.json");
 const dict = JSON.parse(readFileSync(dictPath, "utf8"));
+const german = needsEnglish(JSON.parse(readFileSync(new URL("./german-ids.json", import.meta.url), "utf8")), dict);
 const fix = process.argv.includes("--fix");
 
 const files = [];
@@ -43,28 +45,18 @@ for (const file of files) {
   });
 }
 
-const missing = [...used].filter((k) => dict[k] === undefined).sort();
+const missing = [...used].filter((k) => dict[k] === undefined && german(k)).sort();
 const unused = Object.keys(dict).filter((k) => !used.has(k)).sort();
 
-console.log(`Missing in en.json (${missing.length}):\n  ${missing.join("\n  ")}`);
+console.log(`German ids missing in en.json (${missing.length}):\n  ${missing.join("\n  ")}`);
 console.log(`\nGerman without t() (${suspicious.length}):\n  ${suspicious.join("\n  ")}`);
 // Usually used indirectly (label lists that only go through t() at render time).
 if (process.argv.includes("--unused")) console.log(`\nNot found via t() directly (${unused.length}):\n  ${unused.join("\n  ")}`);
 
-// The other languages: keys of en.json they lack (they fall back to English) and keys en.json no longer has.
-// Any gap fails the check; German is the ids, de.json only holds corrections.
-// A translation must keep the {placeholders} of the English text.
+// A translation must keep the {placeholders} of its id, where the id names them.
 const holes = (s) => (s.match(/\{\w+\}/g) ?? []).sort().join();
-let broken = 0;
-console.log("\nOther languages (missing / not in en.json / wrong placeholders):");
-for (const f of readdirSync(join(root, "i18n")).filter((f) => f.endsWith(".json") && f !== "en.json").sort()) {
-  const other = JSON.parse(readFileSync(join(root, "i18n", f), "utf8"));
-  const lacking = f === "de.json" ? [] : Object.keys(dict).filter((k) => !other[k]);
-  const stale = Object.keys(other).filter((k) => dict[k] === undefined);
-  const wrong = f === "de.json" ? [] : Object.keys(other).filter((k) => dict[k] !== undefined && other[k] && holes(other[k]) !== holes(dict[k]));
-  broken += lacking.length + stale.length + wrong.length;
-  console.log(`  ${f.replace(".json", "").padEnd(6)} ${String(lacking.length).padStart(5)} / ${stale.length} / ${wrong.length}`);
-}
+const wrong = Object.keys(dict).filter((k) => holes(k) && holes(k) !== holes(dict[k]));
+console.log(`\nWrong placeholders (${wrong.length}):\n  ${wrong.join("\n  ")}`);
 
 if (fix) {
   const next = {};
@@ -73,4 +65,4 @@ if (fix) {
   writeFileSync(dictPath, JSON.stringify(next, null, 1) + "\n");
   console.log("\nen.json updated.");
 }
-process.exitCode = missing.length > 0 || broken > 0 ? 1 : 0;
+process.exitCode = missing.length > 0 || wrong.length > 0 ? 1 : 0;

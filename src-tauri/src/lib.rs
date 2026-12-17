@@ -1022,7 +1022,7 @@ struct TrayTexts {
     quit: String,
 }
 
-/// The menu in the interface language, sent by the frontend with every language change; English until then.
+/// The menu in the interface language, sent by the frontend at startup; English until then.
 #[tauri::command]
 fn tray_texts(texts: TrayTexts, app: AppHandle, state: State<'_, TrayItems>) {
     if let Some(tray) = state.0.lock().unwrap().as_ref() {

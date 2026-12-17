@@ -24,12 +24,6 @@ export interface Named<Id extends string = string> {
   label: string;
 }
 
-/** A name as the interface shows it (`tr`) and in Ridge's other languages (`others`), so a name typed in any of them is found. */
-interface Names {
-  tr: Tr;
-  others: (key: string) => readonly string[];
-}
-
 /** The apps for the text, best first (searchApps, initials too); "Wechseln zu" on one already open, where Enter brings it forward. */
 export function appHits(apps: LauncherApp[], query: string, running: (id: string) => boolean, tr: Tr): Hit[] {
   if (!query.trim()) return [];
@@ -43,38 +37,38 @@ export function appHits(apps: LauncherApp[], query: string, running: (id: string
   }));
 }
 
-/** The entries whose name, in any of Ridge's languages, holds every word; names starting with the first word first. */
-function byName<T extends Named>(query: string, list: readonly T[], { tr, others }: Names): T[] {
+/** The entries whose name, as the interface shows it, holds every word; names starting with the first word first. */
+function byName<T extends Named>(query: string, list: readonly T[], tr: Tr): T[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const named = list
-    .map((item) => ({ item, name: fold([tr(item.label), ...others(item.label)].join(" ")) }))
+    .map((item) => ({ item, name: fold(tr(item.label)) }))
     .filter(({ name }) => words.every((w) => name.includes(w)));
   // Array.prototype.sort is stable: equal ranks keep the list's order.
   return named.sort((a, b) => Number(!a.name.startsWith(words[0])) - Number(!b.name.startsWith(words[0]))).map(({ item }) => item);
 }
 
 /** The tools handed in (the ones that are on) by name; Enter opens one where openPanel sends it. */
-export const toolHits = (query: string, tools: readonly Named[], names: Names): Hit[] =>
-  byName(query, tools, names).map((tool) => ({
+export const toolHits = (query: string, tools: readonly Named[], tr: Tr): Hit[] =>
+  byName(query, tools, tr).map((tool) => ({
     key: `tool:${tool.id}`,
     kind: "tool",
-    title: names.tr(tool.label),
-    subtitle: names.tr("Öffnen"),
+    title: tr(tool.label),
+    subtitle: tr("Öffnen"),
     icon: { tool: tool.id },
     action: { do: "tool", tool: tool.id },
   }));
 
 /** The widgets by name: onto the bar, or off it when one is there already. */
-export function widgetHits(query: string, widgets: readonly Named<PartId>[], zones: Record<Zone, BarItem[]>, names: Names): Hit[] {
+export function widgetHits(query: string, widgets: readonly Named<PartId>[], zones: Record<Zone, BarItem[]>, tr: Tr): Hit[] {
   const on = new Set<string>(Object.values(zones).flat());
-  return byName(query, widgets, names).map((w) => {
+  return byName(query, widgets, tr).map((w) => {
     const add = !on.has(w.id);
     return {
       key: `widget:${w.id}`,
       kind: "widget",
-      title: names.tr(w.label),
-      subtitle: names.tr(add ? "Zur Leiste hinzufügen" : "Von der Leiste entfernen"),
+      title: tr(w.label),
+      subtitle: tr(add ? "Zur Leiste hinzufügen" : "Von der Leiste entfernen"),
       icon: { part: w.id },
       action: { do: "widget", id: w.id, add },
     };

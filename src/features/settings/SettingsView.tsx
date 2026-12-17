@@ -84,7 +84,7 @@ import { SizeSettings } from "../../notch/SizeSettings";
 import { PortableNote } from "../portable/PortableNote";
 import { between, changelog, markSeen, useUnseen } from "../../lib/changelog";
 import { privacy, togglePresentation, usePresenting } from "../privacy/store";
-import { english, LANGUAGE_NAMES, LANGUAGES, t, tBackend, type LanguageSetting } from "../../i18n";
+import { t, tBackend } from "../../i18n";
 import { ChangelogList } from "../whatsnew/ChangelogList";
 import { BRIGHTNESS_STEPS, normalizeBrightnessStep } from "../overview/brightness";
 import { ThemeSettings } from "../themes/ThemeSettings";
@@ -246,7 +246,7 @@ function readRows(root: HTMLElement): Hit[] {
       // A hint can be several texts (a description and a warning under it): each is an entry of its own, read and put into English apart.
       const hints = [...(row.querySelector("[data-row-hint]")?.childNodes ?? [])].map(textOf).filter(Boolean);
       const group = textOf(section?.querySelector(":scope > h3"));
-      return [{ page, groupId, label, hint: hints.join(" "), group, en: { label: english(label), hint: hints.map(english).filter(Boolean).join(" "), group: english(group) } }];
+      return [{ page, groupId, label, hint: hints.join(" "), group }];
     }),
   );
 }
@@ -991,14 +991,6 @@ function General() {
 
   return (
     <Group>
-      <Row icon="language" label={t("Sprache")}>
-        <Select<LanguageSetting>
-          width="w-40"
-          value={s.lang}
-          onChange={(lang) => updateSettings({ lang })}
-          options={[{ value: "system", label: t("Systemsprache") }, ...LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l] }))]}
-        />
-      </Row>
       <Row icon="schedule" label={t("Uhrzeit")}>
         <Segmented
           id="clock-format"

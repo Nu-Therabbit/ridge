@@ -2,12 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fold, searchSettings, type SearchEntry } from "./search.ts";
 
-const entry = (label: string, hint = "", group = "", en: Partial<SearchEntry["en"]> = {}): SearchEntry => ({
-  label,
-  hint,
-  group,
-  en: { label: "", hint: "", group: "", ...en },
-});
+const entry = (label: string, hint = "", group = ""): SearchEntry => ({ label, hint, group });
 
 test("fold drops case and accents, keeps other scripts", () => {
   assert.equal(fold("Schließen-Verzögerung"), "schliessen-verzogerung");
@@ -30,11 +25,6 @@ test("accent and case insensitive both ways", () => {
   const rows = [entry("Schließen-Verzögerung")];
   assert.equal(searchSettings(rows, "verzogerung").length, 1);
   assert.equal(searchSettings(rows, "SCHLIESSEN").length, 1);
-});
-
-test("English text matches when the interface is in another language", () => {
-  const rows = [entry("Themen", "", "", { label: "Themes" }), entry("Sprache", "", "", { label: "Language" })];
-  assert.deepEqual(searchSettings(rows, "theme").map((r) => r.label), ["Themen"]);
 });
 
 test("label matches rank above hint and group matches, ties keep order", () => {

@@ -2,8 +2,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import "../../../styles/global.css";
-import { settings } from "../../../settings/store";
-import { language, startLanguage } from "../../../i18n";
 import { startThemes } from "../../themes/store";
 import { startCrashLog } from "../../window/store";
 import { nav, settingsQuery } from "../../../notch/nav";
@@ -51,9 +49,7 @@ const search = (query: string) => {
 void settingsWindow.takeQuery().then((query) => query && search(query));
 settingsWindow.onQuery(search);
 
-/** Re-renders on a language change, as the notch's root does. */
 function App() {
-  language.use();
   return (
     <MotionConfig reducedMotion="user">
       <SettingsWindow />
@@ -61,10 +57,8 @@ function App() {
   );
 }
 
-void startLanguage(settings).then(() =>
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  ),
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
 );
