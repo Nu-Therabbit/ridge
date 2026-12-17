@@ -1,4 +1,4 @@
-// The rules and shapes of Crest's glyphs, pure. glyphs.tsx draws them on a 16 grid as solid shapes: bodies are fills with every
+// The rules and shapes of Ridge's glyphs, pure. glyphs.tsx draws them on a 16 grid as solid shapes: bodies are fills with every
 // corner rounded to R, linear parts (the fan's arcs, the waves, the rune, the slash) strokes 2R wide with round ends. Every straight
 // edge sits on a whole unit, so it is a hard pixel step at 100 % and 200 % (glyphModel.test.ts walks every path for it).
 

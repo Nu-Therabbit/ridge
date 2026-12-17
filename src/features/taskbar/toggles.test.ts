@@ -63,7 +63,7 @@ test("an eject says the drive can go, who holds it, or why not", () => {
   assert.equal(ejectNote("app:", name, tr), "STICK (E:) wird noch verwendet");
   assert.equal(ejectNote("app:.exe", name, tr), "STICK (E:) wird noch verwendet");
   assert.equal(ejectNote("rights", name, tr), "Nur direkt am PC möglich");
-  assert.equal(ejectNote("fixed", name, tr), "Crest kann dieses Laufwerk nicht auswerfen");
+  assert.equal(ejectNote("fixed", name, tr), "Ridge kann dieses Laufwerk nicht auswerfen");
   assert.equal(ejectNote("unknown", name, tr), "Laufwerk nicht mehr gefunden");
   assert.equal(ejectNote("failed", name, tr), "Das hat nicht geklappt");
   assert.equal(ejectNote("something new", name, tr), "Das hat nicht geklappt");

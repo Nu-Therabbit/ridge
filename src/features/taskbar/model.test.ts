@@ -153,7 +153,7 @@ test("every fixed item sits in exactly one zone", () => {
   assert.deepEqual(normalizeZones({ right: ["start"] }), { left: [], center: ["apps"], right: ["start"] }); // a missing item returns at its default index, here past the end
 });
 
-test("the Crest button comes off the bar and stays off, and a bar that has it keeps it where it is", () => {
+test("the Ridge button comes off the bar and stays off, and a bar that has it keeps it where it is", () => {
   const off: Record<Zone, BarItem[]> = { left: [], center: ["start", "apps"], right: ["clock"] };
   assert.deepEqual(normalizeZones(off), off);
   assert.deepEqual(normalizeTaskbar({ zones: off, widgetsSeeded: true, traySeeded: true, statusSeeded: true }).zones, off);
@@ -494,7 +494,7 @@ test("the site's full-screen demo shows the taskbar settings in the browser, onl
   assert.equal(taskbarShown({ ...browser, enabled: true, demo: false }), false);
 });
 
-test("windows pins are added at the end and removed, Crest's own pins and order untouched", () => {
+test("windows pins are added at the end and removed, Ridge's own pins and order untouched", () => {
   const f = (id: string) => ({ id, name: id });
   assert.deepEqual(applyWindowsPins([f("a"), f("b"), f("c")], { added: [f("d"), f("a")], removed: ["b"] }), [f("a"), f("c"), f("d")]);
 });
@@ -510,7 +510,7 @@ test("the tray arrives once before the clock and stays removed when taken off", 
   assert.deepEqual(removed.zones.right, ["clock", "crest"]);
 });
 
-test("the tray goes before the Crest menu when there is no clock", () => {
+test("the tray goes before the Ridge menu when there is no clock", () => {
   assert.deepEqual(normalizeTaskbar({ zones: { left: [], center: ["start", "apps"], right: ["crest"] }, widgetsSeeded: true, statusSeeded: true }).zones.right, ["tray", "crest"]);
 });
 
@@ -522,7 +522,7 @@ test("Stato arrives once before the clock and stays removed when taken off", () 
   assert.deepEqual(removed.zones.right, ["tray", "clock", "crest"]);
 });
 
-test("Stato goes before the Crest menu when there is no clock", () => {
+test("Stato goes before the Ridge menu when there is no clock", () => {
   assert.deepEqual(normalizeTaskbar({ zones: { left: [], center: ["start", "apps"], right: ["crest"] }, widgetsSeeded: true, traySeeded: true }).zones.right, ["status", "crest"]);
 });
 

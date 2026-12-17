@@ -28,7 +28,7 @@ export function wheelStep(d: number, step: number): number {
   return m < 1 ? Math.min(d, 60) : clampDuration(m * 60);
 }
 
-/** The remembered durations as saved: a single number from an older Crest, or a list, kept to the limits, never a preset, at most three. */
+/** The remembered durations as saved: a single number from an older Ridge, or a list, kept to the limits, never a preset, at most three. */
 export function customsOf(saved: unknown, presets: readonly number[]): number[] {
   const list: unknown[] = typeof saved === "number" ? [saved] : Array.isArray(saved) ? saved : [];
   const out: number[] = [];

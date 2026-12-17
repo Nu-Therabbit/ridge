@@ -109,7 +109,7 @@ export const content: Record<"enter" | "exit", Transition> = {
  */
 export const card: Transition = {
   opacity: { duration: 0.25 * slow, delay: 0.08 * slow },
-  // CARD_IN's own spring, written out so reduced motion leaves it as Crest always drew it.
+  // CARD_IN's own spring, written out so reduced motion leaves it as Ridge always drew it.
   transform: { type: "spring", stiffness: 420, damping: 26, mass: 1, delay: 0.08 * slow },
 };
 
@@ -140,7 +140,7 @@ function material(): Presets {
     glide: physics(0.269, 0.2),
     rebound: spring(0.185, 0.4), // expressive fast spatial, k 800 ζ 0.6
     pop: spring(0.185, 0.4),
-    value: { ...physics(0.6, 0), restDelta: 0.5, restSpeed: 2 }, // Crest's numbers: the readings glide the same in both styles
+    value: { ...physics(0.6, 0), restDelta: 0.5, restSpeed: 2 }, // Ridge's numbers: the readings glide the same in both styles
     drift: physics(1.2, 0),
     fade: effect(0.085), // fast effects, k 3800
     card: { opacity: { ...effect(0.131), delay: 0.08 * slow }, transform: { ...spring(0.185, 0.4), delay: 0.08 * slow } }, // default effects, k 1600

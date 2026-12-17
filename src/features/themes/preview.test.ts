@@ -50,7 +50,7 @@ test("any key pressed in the settings window ends the preview, under the same Ma
   assert.ok(effect.includes('window.removeEventListener("keydown", stopPreview)'), effect);
 });
 
-test("under Crest, and outside the settings window, the theme grid schedules no preview and writes no store", () => {
+test("under Ridge, and outside the settings window, the theme grid schedules no preview and writes no store", () => {
   const choice = between(read("./ThemeSettings.tsx"), "function ThemeChoice(", "\nfunction ");
   assert.ok(choice.includes('const previews = style === "material" && windowKind === "settings";'), "previews");
   assert.match(choice, /<StyleCards[^>]*onHover=\{previews \? hover : undefined\}/);

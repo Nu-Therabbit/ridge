@@ -56,7 +56,7 @@ export function BarMenu(props: {
   // Fading out after it closed, it takes no key, no click and no place in the hit zone.
   const present = useIsPresent();
   const appDesign = design.use();
-  // MotionConfig's reducedMotion keeps a transform string, so the reduced start is chosen here: Crest's slight one.
+  // MotionConfig's reducedMotion keeps a transform string, so the reduced start is chosen here: Ridge's slight one.
   const reduced = useReducedMotion() === true;
   const ref = useRef<HTMLDivElement>(null);
 
@@ -112,7 +112,7 @@ export function BarMenu(props: {
       ref={ref}
       role="menu"
       aria-label={props.title}
-      // The page's direction: the zones around it are physical (dir="ltr"), the menu reads as the rest of Crest.
+      // The page's direction: the zones around it are physical (dir="ltr"), the menu reads as the rest of Ridge.
       dir={document.documentElement.dir}
       className={`${MENU_PANEL_CLASS} w-max max-w-80 min-w-40`}
       // The focus leaves its rows, so a second Enter while it fades does not run one again.
@@ -329,7 +329,7 @@ export function WindowList({ b, close, onRefused }: { b: BarButton; close: () =>
 }
 
 /** The tray menu's entries: the notch, the Taskbar settings, Start with Windows (read each time the menu opens), Quit. */
-export function CrestMenu({ close }: { close: () => void }) {
+export function RidgeMenu({ close }: { close: () => void }) {
   const [auto, setAuto] = useState<boolean | null>(null);
   const autoHide = settings.use().taskbar.autoHide;
   useEffect(() => {
@@ -341,7 +341,7 @@ export function CrestMenu({ close }: { close: () => void }) {
   };
   return (
     <>
-      <Row label={t("Crest öffnen")} onClick={run(() => settingsWindow.notchOpen(null))} />
+      <Row label={t("Ridge öffnen")} onClick={run(() => settingsWindow.notchOpen(null))} />
       <Row label={t("Task-Manager")} onClick={run(() => taskbar.shell("taskmgr"))} />
       <Row label={t("Einstellungen …")} onClick={run(() => settingsWindow.open("taskbar"))} />
       <Row label={t("Widget hinzufügen …")} onClick={run(() => settingsWindow.open("taskbar-widgets"))} />
@@ -360,7 +360,7 @@ export function CrestMenu({ close }: { close: () => void }) {
         checked={autoHide}
         onClick={() => updateSettings((s) => ({ taskbar: { ...s.taskbar, autoHide: !s.taskbar.autoHide } }))}
       />
-      <Row label={t("Crest beenden")} onClick={run(taskbar.quit)} />
+      <Row label={t("Ridge beenden")} onClick={run(taskbar.quit)} />
     </>
   );
 }

@@ -1,11 +1,11 @@
 // Adapted from Bloom (GPL-3.0, github.com/SehajveerSingh2005/bloom), src-tauri/src/services.rs (native_osd_windows, set_native_osd_suppressed).
-//! "Hide the Windows indicator": while Crest's HUD replaces it, the system volume and brightness flyout is kept fully
+//! "Hide the Windows indicator": while Ridge's HUD replaces it, the system volume and brightness flyout is kept fully
 //! transparent and click-through. Explorer still shows it; nothing of it is visible.
 //!
-//! It must never stay hidden after Crest. Each window Crest changes carries a property (`PROP`) holding its original extended
-//! style, and every window with that property is put back: when the option goes off, when Crest exits, when it starts (a run
+//! It must never stay hidden after Ridge. Each window Ridge changes carries a property (`PROP`) holding its original extended
+//! style, and every window with that property is put back: when the option goes off, when Ridge exits, when it starts (a run
 //! that ended without cleaning up), and from a guard process, the same exe started with `--osd-guard <pid>`, which waits for
-//! Crest to end in any way (crash, Task Manager) and restores. Without a running guard nothing is hidden.
+//! Ridge to end in any way (crash, Task Manager) and restores. Without a running guard nothing is hidden.
 //!
 //! Only flyout hosts that are visible right after a volume or brightness change are touched, in a short burst of scans, so
 //! other small Explorer windows of the same class (snap layouts) are left alone unless they happen to show at that moment.
@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetLayeredWindowAttributes, SetPropW, SetWindowLongW, GWL_EXSTYLE, LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 
-const PROP: PCWSTR = w!("CrestHiddenOsd");
+const PROP: PCWSTR = w!("RidgeHiddenOsd");
 /// Set above the 32-bit style, so a stored style of 0 is still a property.
 const MARK: usize = 1 << 32;
 /// The flyout appears with the change or shortly after; scans run every `SCAN_MS` until `BURST_MS` after the last change.
@@ -66,7 +66,7 @@ fn spawn_guard() -> std::io::Result<Child> {
     Command::new(std::env::current_exe()?).arg("--osd-guard").arg(std::process::id().to_string()).creation_flags(CREATE_NO_WINDOW).spawn()
 }
 
-/// The guard process (main.rs): waits for Crest to end, however it ends, then restores. A pid it cannot open restores at once.
+/// The guard process (main.rs): waits for Ridge to end, however it ends, then restores. A pid it cannot open restores at once.
 pub fn guard(pid: &str) -> i32 {
     if let Ok(pid) = pid.parse::<u32>() {
         unsafe {
@@ -123,11 +123,11 @@ fn suppress() {
             let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             let saved = GetPropW(hwnd, PROP);
             let original = if saved.is_invalid() {
-                // Layered by Explorer itself: its own transparency is not Crest's to change.
+                // Layered by Explorer itself: its own transparency is not Ridge's to change.
                 if style & WS_EX_LAYERED.0 != 0 {
                     continue;
                 }
-                // Not marked, not touched: a window Crest could not find again is never hidden.
+                // Not marked, not touched: a window Ridge could not find again is never hidden.
                 if SetPropW(hwnd, PROP, Some(HANDLE((MARK | style as usize) as _))).is_err() {
                     continue;
                 }
@@ -142,7 +142,7 @@ fn suppress() {
     }
 }
 
-/// Puts back every window Crest hid, found by its property; safe to call any time, also from another process.
+/// Puts back every window Ridge hid, found by its property; safe to call any time, also from another process.
 pub fn restore() {
     let _scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {

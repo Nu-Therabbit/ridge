@@ -6,7 +6,7 @@ test("a QR code's web link opens with its host on the button, a sign-in secret o
   assert.deepEqual(qrAction(" https://www.example.com/menu?table=12 "), { kind: "open", host: "example.com" });
   assert.deepEqual(qrAction("http://192.168.1.20:8080/"), { kind: "open", host: "192.168.1.20" });
   // A copy would keep the secret in the history.
-  assert.deepEqual(qrAction("otpauth://totp/Crest:me?secret=JBSWY3DPEHPK3PXP"), { kind: "none" });
+  assert.deepEqual(qrAction("otpauth://totp/Ridge:me?secret=JBSWY3DPEHPK3PXP"), { kind: "none" });
   assert.deepEqual(qrAction("OTPAUTH-MIGRATION://offline?data=abc"), { kind: "none" });
   // Never opened from here, as clipboard.rs web_link: another scheme, a name before the host.
   for (const t of ["javascript:alert(1)", "file:///C:/Windows/System32/cmd.exe", "WIFI:S:Home;T:WPA;P:secret;;", "https://google.com@evil.example/", "Just some text"])

@@ -1,4 +1,4 @@
-// Capisci's call: the sentence goes to the provider set in Ask, with the catalog of what Crest can do (understand.ts), and the
+// Capisci's call: the sentence goes to the provider set in Ask, with the catalog of what Ridge can do (understand.ts), and the
 // answer comes back as one of the search's actions. Only when the row is chosen; never more than the sentence and the catalog.
 
 import { t, tBackend } from "../../../i18n";
@@ -27,7 +27,7 @@ export async function askReadyNow(): Promise<boolean> {
 
 const catalog = (): IntentCatalog => ({
   settings: SETTINGS,
-  // Crest's own names only: the user's themes are matched here (parseIntent), plugins never named.
+  // Ridge's own names only: the user's themes are matched here (parseIntent), plugins never named.
   themes: BUILT_IN_THEMES.map((th) => ({ id: th.id, name: th.name })),
   widgets: PART_IDS,
   tools: askableTools(settings.get().tools.filter((x) => x.enabled).map((x) => x.id)),

@@ -1,13 +1,8 @@
-//! API keys in Windows Credential Manager (on a Mac in the login Keychain, service "Crest", account "Crest/<name>").
+//! API keys in Windows Credential Manager (on a Mac in the login Keychain, service "Ridge", account "Ridge/<name>").
 //!
 //! The frontend can only set, delete and check whether a key exists. Only Rust can
 //! read them (for HTTP calls), so no secret ever reaches the WebView.
-//! Visible under Control Panel → Credential Manager → "Crest/…".
-//!
-//! Earlier versions used "Notch/…", the prefix L4-Notchbar uses too. Entries of the two
-//! apps can't be told apart, so `migrate_legacy` copies them once and leaves the originals.
-
-use std::path::Path;
+//! Visible under Control Panel → Credential Manager → "Ridge/…".
 
 #[cfg(windows)]
 use windows::core::{HSTRING, PWSTR};
@@ -19,11 +14,7 @@ use windows::Win32::Security::Credentials::{
 /// Allowed names, so the frontend can't create arbitrary entries.
 const ALLOWED: &[&str] = &["t212.key", "t212.secret", "ai.anthropic", "ai.openai", "ai.openrouter", "ai.gemini", "ai.custom", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web", "github.token", "stripe.key", "cloudflare.token", "kraken.key", "kraken.secret", "coinbase.key", "coinbase.secret", "binance.key", "binance.secret", "bitpanda.key", "etoro.key", "etoro.user", "ibkr.token", "ibkr.query"];
 
-const PREFIX: &str = "Crest/";
-/// Shared with L4-Notchbar, only ever read (and only by `migrate_legacy`).
-const LEGACY_PREFIX: &str = "Notch/";
-/// In the app data folder: the one-time copy from the legacy prefix has run.
-const MIGRATED_MARKER: &str = "credentials-migrated";
+const PREFIX: &str = "Ridge/";
 
 /// Calendar sources keep their ICS link or CalDAV password as `calendar.<source id>` (src-tauri/src/calendar.rs).
 fn calendar_name(name: &str) -> bool {
@@ -35,10 +26,6 @@ fn target_name(name: &str) -> Result<String, String> {
         return Err(format!("Unknown key: {name}"));
     }
     Ok(format!("{PREFIX}{name}"))
-}
-
-fn legacy_target_name(name: &str) -> Result<String, String> {
-    target_name(name).map(|_| format!("{LEGACY_PREFIX}{name}"))
 }
 
 #[cfg(windows)]
@@ -77,7 +64,7 @@ fn delete_target(target: &str) {
 }
 
 #[cfg(target_os = "macos")]
-const SERVICE: &str = "Crest";
+const SERVICE: &str = "Ridge";
 
 #[cfg(target_os = "macos")]
 fn read_target(target: &str) -> Option<String> {
@@ -114,33 +101,6 @@ pub fn read(name: &str) -> Option<String> {
     read_target(&target_name(name).ok()?)
 }
 
-/// Copies "Notch/<name>" to "Crest/<name>" where Crest has none yet, once per install
-/// (the marker keeps a key deleted in Crest from coming back). The originals stay.
-pub fn migrate_legacy(data_dir: &Path) {
-    // L4-Notchbar is a Windows and Mac app: there is nothing to copy on Linux, and each lookup is a call to the secret service.
-    if cfg!(target_os = "linux") {
-        return;
-    }
-    let marker = data_dir.join(MIGRATED_MARKER);
-    if marker.exists() {
-        return;
-    }
-    for name in ALLOWED {
-        let (Ok(new), Ok(old)) = (target_name(name), legacy_target_name(name)) else { continue };
-        if read_target(&new).is_some() {
-            continue;
-        }
-        if let Some(value) = read_target(&old) {
-            // A failed copy is retried on the next start.
-            if write_target(&new, &value).is_err() {
-                return;
-            }
-        }
-    }
-    let _ = std::fs::create_dir_all(data_dir);
-    let _ = std::fs::write(marker, "");
-}
-
 #[tauri::command]
 pub fn secret_set(name: String, value: String) -> Result<(), String> {
     let target = target_name(&name)?;
@@ -167,30 +127,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn targets_use_the_crest_prefix() {
-        assert_eq!(target_name("ai.openai").unwrap(), "Crest/ai.openai");
-        assert_eq!(target_name("discord.token").unwrap(), "Crest/discord.token");
+    fn targets_use_the_ridge_prefix() {
+        assert_eq!(target_name("ai.openai").unwrap(), "Ridge/ai.openai");
+        assert_eq!(target_name("discord.token").unwrap(), "Ridge/discord.token");
+        assert_eq!(target_name("calendar.k3x9a").unwrap(), "Ridge/calendar.k3x9a");
     }
 
     #[test]
-    fn legacy_targets_use_the_notch_prefix() {
-        assert_eq!(legacy_target_name("t212.key").unwrap(), "Notch/t212.key");
-    }
-
-    #[test]
-    fn unknown_names_are_rejected_for_both_prefixes() {
+    fn unknown_names_are_rejected() {
         assert!(target_name("ai.other").is_err());
-        assert!(legacy_target_name("Notch/ai.openai").is_err());
+        assert!(target_name("Notch/ai.openai").is_err());
         assert!(target_name("").is_err());
-        assert_eq!(target_name("calendar.k3x9a").unwrap(), "Crest/calendar.k3x9a");
         assert!(target_name("calendar.").is_err());
         assert!(target_name("calendar.A/b").is_err());
-    }
-
-    #[test]
-    fn every_allowed_name_maps_to_distinct_targets() {
-        for name in ALLOWED {
-            assert_ne!(target_name(name).unwrap(), legacy_target_name(name).unwrap());
-        }
     }
 }

@@ -3,7 +3,7 @@ import type { Hue } from "../themes/hues.ts";
 import { HUE_PALETTE } from "../themes/themes.ts";
 
 /**
- * A quick switch's round disc (Overview's row, the bar's quick panel). Lit, Crest paints it in the switch's hue with a white icon;
+ * A quick switch's round disc (Overview's row, the bar's quick panel). Lit, Ridge paints it in the switch's hue with a white icon;
  * Material in the primary colour with its pressed corners, as Android's quick settings do, except red, which says "muted" as in a call.
  */
 export function discLook(design: Design, hue: Hue, on: boolean): { className: string; style?: { background: string } } {

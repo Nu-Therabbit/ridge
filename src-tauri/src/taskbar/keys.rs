@@ -1,22 +1,22 @@
 //! The bar's Windows keys: Win+1..9 and Win+0 (with Shift, Ctrl, Ctrl+Shift or Alt), Win+T, Win+Shift+T and Win+B, while the bar
 //! is on and its switch is on (store.ts `keysWanted`).
 //!
-//! Explorer holds those keys for its own taskbar. Crest adds their characters to Explorer's `DisabledHotkeys` value (under
+//! Explorer holds those keys for its own taskbar. Ridge adds their characters to Explorer's `DisabledHotkeys` value (under
 //! `HKCU\...\Explorer\Advanced`), which Microsoft does not document: Explorer reads it as it starts and leaves the keys alone.
-//! The others Crest relies on are the `TaskbandHWND` property on its tray spy (taskband.rs) and the `ITaskList_Deleted`
+//! The others Ridge relies on are the `TaskbandHWND` property on its tray spy (taskband.rs) and the `ITaskList_Deleted`
 //! property it reads on apps' windows (tasks.rs). Before it writes the
 //! value it writes a record, `taskbar-keys` beside `taskbar-hidden` (explorer.rs): whether the value existed and which characters
-//! Crest added, so only those go again. Then it registers the keys with `RegisterHotKey` through the global-shortcut plugin
+//! Ridge added, so only those go again. Then it registers the keys with `RegisterHotKey` through the global-shortcut plugin
 //! (shell.rs), and while Explorer still holds Win+1 it restarts Explorer through the Restart Manager, as installers do. No keyboard
 //! hook.
 //!
-//! Never while Crest starts (#104): an Explorer closed for that restart crashed in its taskbar on a 22631 PC, and as the restart
+//! Never while Ridge starts (#104): an Explorer closed for that restart crashed in its taskbar on a 22631 PC, and as the restart
 //! failed the value went back, so every start, at sign-in too, restarted Explorer again. Then, and after any restart that fails,
 //! the value stays and the keys come to the bar from the next sign-in.
 //!
-//! The value goes back, and Explorer restarts so Windows has the keys again, when the switch or the bar goes off, and after Crest
-//! quits: from the taskbar guard once Crest is gone (explorer.rs `guard`), or at once without a live guard. At sign-out it stays
-//! while Crest starts with Windows, so the next sign-in needs no restart. The uninstaller takes it out (`--restore-taskbar`) and
+//! The value goes back, and Explorer restarts so Windows has the keys again, when the switch or the bar goes off, and after Ridge
+//! quits: from the taskbar guard once Ridge is gone (explorer.rs `guard`), or at once without a live guard. At sign-out it stays
+//! while Ridge starts with Windows, so the next sign-in needs no restart. The uninstaller takes it out (`--restore-taskbar`) and
 //! Windows has the keys from the next sign-in; the next start takes back what a crash left, and Windows has the keys from the next
 //! sign-in too.
 
@@ -60,7 +60,7 @@ enum Key {
     Number { n: u8, mods: Mods },
     Apps { by: i8 },
     Tray,
-    /// Crest's own search key (shell.rs), not a Windows key: the bar opens its search panel.
+    /// Ridge's own search key (shell.rs), not a Windows key: the bar opens its search panel.
     Search,
 }
 
@@ -84,7 +84,7 @@ fn merge(user: Option<&str>, ours: &str) -> (String, String) {
     (format!("{user}{added}"), added)
 }
 
-/// The value once `added` is taken out again; None deletes it (it did not exist before Crest and nothing else is in it).
+/// The value once `added` is taken out again; None deletes it (it did not exist before Ridge and nothing else is in it).
 /// Characters someone else added since stay.
 fn unmerge(now: Option<&str>, added: &str, existed: bool) -> Option<String> {
     let rest: String = now?.chars().filter(|c| !added.contains(*c)).collect();
@@ -140,13 +140,13 @@ fn parse_name(name: &str) -> Option<Key> {
     parts.next().is_none().then_some(key)
 }
 
-/// After the keys are given back: Explorer restarts only when Crest had changed the value, nobody holds Win+1 now (Explorer read
-/// the value at its start) and it is no time for a restart (`quiet`: the session is ending, or Crest is starting).
+/// After the keys are given back: Explorer restarts only when Ridge had changed the value, nobody holds Win+1 now (Explorer read
+/// the value at its start) and it is no time for a restart (`quiet`: the session is ending, or Ridge is starting).
 fn restart_after_off(had_record: bool, win1_free: bool, quiet: bool) -> bool {
     had_record && win1_free && !quiet
 }
 
-/// Turning on: one restart per turn-on, only when Win+1 could not be registered, and never as Crest starts (#104).
+/// Turning on: one restart per turn-on, only when Win+1 could not be registered, and never as Ridge starts (#104).
 fn restart_after_on(win1_ok: bool, start: bool, restarted: bool) -> bool {
     !win1_ok && !start && !restarted
 }
@@ -188,7 +188,7 @@ fn write_value(value: &str) -> Result<(), String> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, ADVANCED, VALUE, REG_SZ.0, Some(wide.as_ptr().cast()), (wide.len() * 2) as u32) }.ok().map_err(|e| e.to_string())
 }
 
-/// Takes Crest's characters out of the value as the record says, and the record away. False when there is no record, or it
+/// Takes Ridge's characters out of the value as the record says, and the record away. False when there is no record, or it
 /// cannot be read now (both stay for a later try).
 pub(crate) fn restore_value() -> bool {
     let Some(path) = explorer::keys_path() else { return false };
@@ -202,12 +202,12 @@ pub(crate) fn restore_value() -> bool {
             return false;
         }
     }
-    // A record that does not parse was never Crest's to write: it goes, with nothing to take back.
+    // A record that does not parse was never Ridge's to write: it goes, with nothing to take back.
     let _ = std::fs::remove_file(&path);
     true
 }
 
-/// Adds Crest's characters, the record first: true when written now. A record already there means the value is Crest's from an
+/// Adds Ridge's characters, the record first: true when written now. A record already there means the value is Ridge's from an
 /// earlier run (false).
 fn set_value() -> Result<bool, String> {
     let path = explorer::keys_path().ok_or("no folder")?;
@@ -224,7 +224,7 @@ fn set_value() -> Result<bool, String> {
         .map(|()| true)
 }
 
-/// Whether nobody holds Win+`vk` now. Only while Crest's own is not registered.
+/// Whether nobody holds Win+`vk` now. Only while Ridge's own is not registered.
 fn free(vk: u32) -> bool {
     let ok = unsafe { RegisterHotKey(None, PROBE_ID, MOD_WIN | MOD_NOREPEAT, vk) }.is_ok();
     if ok {
@@ -315,9 +315,9 @@ fn wait_for(old: u32, limit: Duration) -> bool {
 /// Restarts Explorer so it reads the value again. The taskbar thread hides the new taskbars again (`TaskbarCreated`, mod.rs).
 /// True once a new shell is there.
 pub(crate) fn restart_explorer() -> bool {
-    // An Explorer started from an elevated Crest would be an elevated shell, and every app started from it too.
+    // An Explorer started from an elevated Ridge would be an elevated shell, and every app started from it too.
     if crate::notify_wire::own_token().is_none_or(|(_, level)| level >= 0x3000) {
-        eprintln!("taskbar: Crest runs as administrator, Explorer is not restarted");
+        eprintln!("taskbar: Ridge runs as administrator, Explorer is not restarted");
         return false;
     }
     let pid = explorer::shell_pid();
@@ -359,7 +359,7 @@ fn bind(app: &AppHandle, on: bool) -> Vec<bool> {
     crate::shell::bind_taskbar(app, if on { shortcuts() } else { Vec::new() })
 }
 
-/// `start`: the saved state Crest starts with, when Explorer is never restarted (#104).
+/// `start`: the saved state Ridge starts with, when Explorer is never restarted (#104).
 fn apply(app: &AppHandle, on: bool, start: bool) -> &'static str {
     if !on {
         bind(app, false);
@@ -404,7 +404,7 @@ fn set_status(app: &AppHandle, status: &'static str) {
     let _ = app.emit("taskbar://keys", status);
 }
 
-/// The notch only: the bar's Windows keys wanted (bar on and the switch on) or not, `start` for the saved state Crest starts with.
+/// The notch only: the bar's Windows keys wanted (bar on and the switch on) or not, `start` for the saved state Ridge starts with.
 /// Answers the status.
 #[tauri::command]
 pub async fn taskbar_keys(on: bool, start: bool, app: AppHandle) -> String {
@@ -444,8 +444,8 @@ pub(crate) fn pressed(app: &AppHandle, name: &str) {
     let _ = app.emit_to(label.as_str(), "taskbar://key", key);
 }
 
-/// RunEvent::Exit, after taskbar::shutdown. At sign-out the value stays while Crest starts with Windows, else it goes (no
-/// restart: Explorer is ending). Otherwise the guard gives it back once Crest is gone; without a live one it goes now and Windows
+/// RunEvent::Exit, after taskbar::shutdown. At sign-out the value stays while Ridge starts with Windows, else it goes (no
+/// restart: Explorer is ending). Otherwise the guard gives it back once Ridge is gone; without a live one it goes now and Windows
 /// has the keys at the next sign-in.
 pub(crate) fn on_exit(app: &AppHandle) {
     let keep = if shutting_down() { crate::startup::is_enabled(app) } else { explorer::guard_alive() };
@@ -454,8 +454,8 @@ pub(crate) fn on_exit(app: &AppHandle) {
     }
 }
 
-/// In the guard, after Crest ended in any way: the value back, and Explorer restarted when that frees the keys for Windows
-/// (Crest's own hotkeys died with it).
+/// In the guard, after Ridge ended in any way: the value back, and Explorer restarted when that frees the keys for Windows
+/// (Ridge's own hotkeys died with it).
 pub(crate) fn after_crest() {
     if !shutting_down() && restore_value() && free(VK_1) {
         restart_explorer();
@@ -525,7 +525,7 @@ mod tests {
         assert!(!restart_after_off(false, true, false) && !restart_after_off(true, false, false) && !restart_after_off(true, true, true));
         assert!(restart_after_on(false, false, false));
         assert!(!restart_after_on(true, false, false) && !restart_after_on(false, false, true));
-        // Never as Crest starts (#104).
+        // Never as Ridge starts (#104).
         assert!(!restart_after_on(false, true, false));
         let mut results = vec![true; 53];
         assert_eq!(classify(&results), "on");

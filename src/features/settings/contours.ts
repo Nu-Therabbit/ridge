@@ -1,8 +1,8 @@
 // Adapted from Stellaria (GPL-3.0, github.com/SMIDR76/stellaria-windows), launcher/ui/launcher.js at dcc2f10: the contour
 // shader (its hash3 unchanged, three octaves of fBm, 30 levels, lines from fwidth), its 1.5 cap on the pixel ratio and the
 // first eight page views (topoFields). Stellaria ports Caelestia (GPL-3.0, github.com/caelestia-dots/shell).
-// Modified for Crest, 2026-11-21: an alpha uniform, a 1.2 million pixel cap, a 30 fps loop at rest that stops without focus,
-// input or visibility, page views from a table with a hash for new pages, Crest's springs for the drift and the theme's fade.
+// Modified for Ridge, 2026-11-21: an alpha uniform, a 1.2 million pixel cap, a 30 fps loop at rest that stops without focus,
+// input or visibility, page views from a table with a hash for new pages, Ridge's springs for the drift and the theme's fade.
 //
 // The first two lines of hash3 are David Hoskins's integer hash (constants 1597334673, 3812015801, 2798796415), credited to him in
 // public copies of it. Its own Shadertoy page could not be read, so its licence is taken from his MIT hash collection, Hash without

@@ -621,6 +621,6 @@ test("the source holds no eval or Function", async () => {
   }
 });
 
-test("a conversion reads the word for 'in' of Crest's other languages written in Latin letters", () => {
+test("a conversion reads the word for 'in' of Ridge's other languages written in Latin letters", () => {
   for (const word of ["en", "em", "para", "nach", "vers"]) assert.deepEqual(sheet(`5 km ${word} m`), ["5,000 m"], word);
 });

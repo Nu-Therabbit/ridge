@@ -29,7 +29,7 @@ const NO_PREFERENCE = "@media (prefers-reduced-motion: no-preference)";
 
 test("every press that moves an element waits for no-preference, in both styles", () => {
   const presses = rules(css).filter((r) => r.selector.includes(":active") && /(^|[\s;])transform\s*:/.test(r.body));
-  // The scale of Crest's .pressable and of .pressable-wide at least: no feedback at all is not the fix.
+  // The scale of Ridge's .pressable and of .pressable-wide at least: no feedback at all is not the fix.
   assert.ok(presses.length >= 2, "no press rule found");
   for (const r of presses) assert.ok(r.parents.includes(NO_PREFERENCE), `${r.selector} moves under reduced motion`);
 });
@@ -128,7 +128,7 @@ test("the bar's state layer sits in the components layer, reads the state variab
   assert.ok(layers.length >= 4, "no bar state layer rules");
   for (const r of layers) {
     assert.ok(r.parents.includes(LAYER), `${r.selector} is outside ${LAYER}`);
-    assert.ok(r.selector.includes('[data-design="material"]'), `${r.selector} reaches Crest`);
+    assert.ok(r.selector.includes('[data-design="material"]'), `${r.selector} reaches Ridge`);
     // The bar's window never sees the pointer leave, so :hover would stay on the last button.
     assert.doesNotMatch(r.selector, /:hover/);
     const transition = /(?:^|[\s;])transition(?:-property)?\s*:([^;]*)/.exec(r.body);
@@ -164,7 +164,7 @@ test("in Windows' high contrast a switch keeps its edge, and an on switch the ou
   assert.match(body('[role="switch"][aria-checked="true"]'), /outline: 2px solid Highlight;\s*outline-offset: -2px/);
 });
 
-test("a label on Crest's red takes the notch's ink, which every theme keeps readable there, never white", () => {
+test("a label on Ridge's red takes the notch's ink, which every theme keeps readable there, never white", () => {
   // White on Material Dark's light red (#ffb4ab) reads at about 1.7:1; text-notch is the ink the themes check against red.
   const src = join(import.meta.dirname, "..");
   const white: string[] = [];

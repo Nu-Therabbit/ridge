@@ -74,7 +74,7 @@ fn tree_of(own: u32, parents: &[(u32, u32)]) -> HashSet<u32> {
     tree
 }
 
-/// Crest and its child processes: WebView2 plays Crest's own sounds (alarm, focus sound) from one of them.
+/// Ridge and its child processes: WebView2 plays Ridge's own sounds (alarm, focus sound) from one of them.
 fn own_tree() -> HashSet<u32> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
@@ -83,7 +83,7 @@ fn own_tree() -> HashSet<u32> {
     tree_of(unsafe { GetCurrentProcessId() }, &parents)
 }
 
-/// `hide_own`: leave out Crest's own sessions (the list); setting a level never needs them.
+/// `hide_own`: leave out Ridge's own sessions (the list); setting a level never needs them.
 fn sessions(hide_own: bool) -> windows::core::Result<Vec<Entry>> {
     unsafe {
         // Own thread per call (spawn_blocking) → MTA; "already initialized" is fine.

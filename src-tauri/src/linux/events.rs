@@ -1,4 +1,4 @@
-//! What wakes Crest on Linux when something changes, so nothing is asked again on a timer.
+//! What wakes Ridge on Linux when something changes, so nothing is asked again on a timer.
 //!
 //! The status alerts (linux/status.rs) and the privacy dots used to start programs and read files every few hundred milliseconds. These
 //! sources only speak when there is news: the services' own D-Bus signals (NetworkManager, BlueZ, UPower, logind, Mutter), inotify on

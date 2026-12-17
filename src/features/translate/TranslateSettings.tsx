@@ -21,7 +21,7 @@ export function TranslateSettings() {
         <Select
           value={LANGS.includes(s.translate.target) ? s.translate.target : ""}
           options={[
-            { value: "", label: t("Sprache von Crest ({name})", { name: nameOf(LANGS.includes(own) ? own : "en") }) },
+            { value: "", label: t("Sprache von Ridge ({name})", { name: nameOf(LANGS.includes(own) ? own : "en") }) },
             ...LANGS.map((code) => ({ value: code, label: nameOf(code) })),
           ]}
           onChange={(target) => set({ target })}

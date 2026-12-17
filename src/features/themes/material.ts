@@ -13,7 +13,7 @@ import {
 import { BLACK, formatColor, isDark, over, parseColor, withAlpha } from "./color.ts";
 import { MODES, resolveTheme, type ResolvedTheme, type ThemeFile } from "./themes.ts";
 
-/** M3 draws disabled content as on-surface at 38 %, the role of Crest's faintest text level. */
+/** M3 draws disabled content as on-surface at 38 %, the role of Ridge's faintest text level. */
 const DISABLED = 0.38;
 
 /** A colour on its own hue and chroma at the tone M3 gives a custom colour: 80 on dark, 40 on light. */
@@ -24,7 +24,7 @@ function toned(argb: number, dark: boolean): string {
 
 /**
  * A theme in the Material style: its accent seeds an M3 scheme (spec 2021) on the theme's side, and resolveTheme derives the
- * rest from the scheme's roles, so the glass, the hues and the readability checks come from the same code as in Crest.
+ * rest from the scheme's roles, so the glass, the hues and the readability checks come from the same code as in Ridge.
  * `contrast` 1 is the system's "more contrast". `black`: a dark scheme keeps a black background instead of its surface, as Android's
  * pure black themes do; the fills and the rest follow from the background as ever.
  */
@@ -47,7 +47,7 @@ export function resolveMaterial(file: ThemeFile, { contrast = 0, black = false }
     // Orange and yellow keep their own hue: harmonised, a blue seed turns the yellow lime and One Dark Pro's the orange amber.
     warning: toned(argbFromHex(MODES.dark.warning), dark),
     success: toned(Blend.harmonize(argbFromHex(MODES.dark.success), seed), dark),
-    // One step off the group a menu opens over, as in Crest: lighter on dark, white on light.
+    // One step off the group a menu opens over, as in Ridge: lighter on dark, white on light.
     elevated: role(dark ? M.surfaceContainerHigh : M.surfaceContainerLowest),
   };
   const r = resolveTheme({ ...file, colors }, { yellow: toned(argbFromHex(MODES.dark.yellow), dark) });

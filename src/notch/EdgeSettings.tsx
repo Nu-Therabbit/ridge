@@ -6,7 +6,7 @@ import { monitor, monitorMetrics } from "./monitor";
 
 /**
  * Settings rows: the screen edge the notch and the line hang from, and (with a taskbar on that edge) whether from the screen's edge or the taskbar's. The capsule floats freely, so it has neither.
- * While Crest's bar is on, its edge is the bar's: the row leaves it out and says so.
+ * While Ridge's bar is on, its edge is the bar's: the row leaves it out and says so.
  */
 export function EdgeSettings() {
   const s = settings.use();
@@ -26,7 +26,7 @@ export function EdgeSettings() {
             {t("Geschlossen auch an einen anderen Rand ziehen")}
             {bar && (
               <span className="mt-1 block">
-                {bar === "top" ? t("Oben steht die Crest-Taskleiste: Der obere Rand kommt zurück, wenn sie aus ist") : t("Unten steht die Crest-Taskleiste: Der untere Rand kommt zurück, wenn sie aus ist")}
+                {bar === "top" ? t("Oben steht die Ridge-Taskleiste: Der obere Rand kommt zurück, wenn sie aus ist") : t("Unten steht die Ridge-Taskleiste: Der untere Rand kommt zurück, wenn sie aus ist")}
               </span>
             )}
           </>

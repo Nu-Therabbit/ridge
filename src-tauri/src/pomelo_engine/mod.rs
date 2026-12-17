@@ -1,15 +1,15 @@
 //! The Files tool (src/features/files): conversions and file tools run by a separate program, `pomelo-engine.exe`, made from
-//! Pomelo (a closed Windows app by Crest's author). It is not part of Crest and not under its licence: Crest holds only this bridge.
+//! Pomelo (a closed Windows app by Ridge's author). It is not part of Ridge and not under its licence: Ridge holds only this bridge.
 //!
-//! - The Microsoft Store build carries the package inside its MSIX, beside crest.exe in `pomelo-engine\<version>\`
+//! - The Microsoft Store build carries the package inside its MSIX, beside ridge.exe in `pomelo-engine\<version>\`
 //!   (scripts/store-package.ps1 checks the archive against `ARCHIVE_SHA256` before it unpacks it there), and never downloads,
 //!   updates or removes it: the Store's policy 10.2.2 allows no code fetched after install.
 //! - Elsewhere the program is downloaded only when the user asks for it: a manifest, then the archive's parts, each checked against the
 //!   manifest and the whole archive against `VERSION` and `ARCHIVE_SHA256` here, which a manifest cannot change. It is unpacked
 //!   into a temporary folder and renamed to `<local data>\pomelo-engine\<version>\`, so a broken download never looks installed.
 //! - It runs without a window and answers on stdout in JSON lines (`catalog`, `run`, `license`), keeping its licence, free
-//!   allowance and temporary files in `<local data>\pomelo`. Crest's only network use here is the download. The licence (paid
-//!   with Stripe, keys made by Pomelo's service on pomeloapp.net) is checked and activated by the program itself; Crest only
+//!   allowance and temporary files in `<local data>\pomelo`. Ridge's only network use here is the download. The licence (paid
+//!   with Stripe, keys made by Pomelo's service on pomeloapp.net) is checked and activated by the program itself; Ridge only
 //!   opens the payment page and passes a key the user typed or brought by a `crest://license` link (link.rs).
 //! - Everything the page sends is checked before it reaches the program: files that exist, an operation of the catalog, and
 //!   options the operation has, with values of their type.
@@ -36,7 +36,7 @@ pub mod wheel;
 /// `crest://license?key=`: a bought key into the licence field.
 pub mod link;
 
-/// The package Crest runs (the engine, and from 1.1.0 the wheel's `Pomelo.exe` beside it), numbered as the Pomelo it is made
+/// The package Ridge runs (the engine, and from 1.1.0 the wheel's `Pomelo.exe` beside it), numbered as the Pomelo it is made
 /// from, and the protocol of its lines.
 const VERSION: &str = "1.7.0";
 const PROTOCOL: u64 = 1;
@@ -45,12 +45,12 @@ const PROTOCOL: u64 = 1;
 const ARCHIVE_SHA256: &str = "aac069018272621be1d47cada3334584de67f4b75b443f0f3aa0f497c2a78e10";
 const ARCHIVE_SIZE: u64 = 107_446_305;
 /// The manifest of `VERSION`, published beside the archive's parts, which must come from the same host. One folder per
-/// version, so an older Crest keeps downloading the engine it knows.
+/// version, so an older Ridge keeps downloading the engine it knows.
 fn manifest_url() -> String {
     format!("https://pomeloapp.net/engine/{VERSION}/manifest.json")
 }
 const EXE: &str = "pomelo-engine.exe";
-/// The whole Pomelo app, hosted by Crest as the wheel (wheel.rs); packages before 1.1.0 lack it.
+/// The whole Pomelo app, hosted by Ridge as the wheel (wheel.rs); packages before 1.1.0 lack it.
 const WHEEL_EXE: &str = "Pomelo.exe";
 
 /// The wheel's program beside the engine, or in `wheel\` where the package keeps Pomelo apart (a DLL of the same name that differs).
@@ -80,7 +80,7 @@ fn base(app: &AppHandle) -> Result<PathBuf, String> {
     crate::portable::local_data_dir(app)
 }
 
-/// The package's versions: downloaded into the local data folder, or in the Store build inside the MSIX, beside crest.exe.
+/// The package's versions: downloaded into the local data folder, or in the Store build inside the MSIX, beside ridge.exe.
 fn engine_dir(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(feature = "store")]
     {
@@ -117,7 +117,7 @@ pub struct Status {
     outdated: bool,
     /// Whether a download is possible (this build knows an archive, and is not the Store's).
     available: bool,
-    /// The package comes inside Crest's own (the Store build): no download, update or removal.
+    /// The package comes inside Ridge's own (the Store build): no download, update or removal.
     bundled: bool,
     /// The download's size in bytes, 0 when unknown.
     size: u64,
@@ -199,7 +199,7 @@ pub struct Progress {
     total: u64,
 }
 
-/// What Crest accepts of a manifest: the expected version, protocol and archive (`sha`, `size`, 0 for any up to the limit), in
+/// What Ridge accepts of a manifest: the expected version, protocol and archive (`sha`, `size`, 0 for any up to the limit), in
 /// parts over HTTPS from the manifest's own host. Returns the archive's size.
 fn check_manifest(m: &Manifest, version: &str, sha: &str, size: u64) -> Result<u64, String> {
     let host = |url: &str| reqwest::Url::parse(url).ok().filter(|u| u.scheme() == "https").and_then(|u| u.host_str().map(str::to_owned));
@@ -282,7 +282,7 @@ async fn download(app: &AppHandle, progress: &Channel<Progress>) -> Result<(), S
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|_| "offline")?;
     let manifest: Manifest = client
@@ -389,7 +389,7 @@ fn extract(archive: &Path, to: &Path) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn files_engine_remove(app: AppHandle) -> Result<(), String> {
-    // The Store's package keeps its engine: Windows removes it with Crest.
+    // The Store's package keeps its engine: Windows removes it with Ridge.
     if cfg!(feature = "store") {
         return Err("bundled".into());
     }

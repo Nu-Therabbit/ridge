@@ -55,7 +55,7 @@ function svgPath(commands) {
 
 if (what === "fonts") {
   // Google Sans Flex drawn as Stellaria draws its full file, rounded at 25 with the optical size following the text, at a sixteenth
-  // of the bytes: ROND, width, slant and grade fixed, opsz kept from 11 to 18 px (Crest's text sizes) and the weight from 200 to 700.
+  // of the bytes: ROND, width, slant and grade fixed, opsz kept from 11 to 18 px (Ridge's text sizes) and the weight from 200 to 700.
   // Rounding baked in means no font-variation-settings rule can lose it. OFL-1.1: this is a Modified Version.
   await mkdir("src/assets/fonts", { recursive: true });
   for (const sub of ["latin", "latin-ext"]) {
@@ -71,7 +71,7 @@ if (what === "fonts") {
 } else if (what === "paths") {
   // SVG paths rather than an icon font: a font loads late and shows a ligature's name until it does, while a path draws in the same
   // frame as its component, in every window and in the markup the mirrors receive. Rounded, opsz 24, grade 0, weight 500: the stroke
-  // of Phosphor's bold, the weight Crest draws with. Weight 300, a 1 px stroke at 16 px, only for the icons drawn at regular.
+  // of Phosphor's bold, the weight Ridge draws with. Weight 300, a 1 px stroke at 16 px, only for the icons drawn at regular.
   const { version } = JSON.parse(await readFile("node_modules/material-symbols/package.json", "utf8"));
   const face = new hb.Face(new hb.Blob(await decompress(await readFile("node_modules/material-symbols/material-symbols-rounded.woff2"))));
   const font = new hb.Font(face);
@@ -108,7 +108,7 @@ export const PATHS: Record<string, readonly [outline: string, fill: string | 0]>
 ${paths.join("\n")}
 };
 
-/** The outline at weight 300, for the icons Crest draws at Phosphor's regular weight (REGULAR in materialNames.ts). */
+/** The outline at weight 300, for the icons Ridge draws at Phosphor's regular weight (REGULAR in materialNames.ts). */
 export const LIGHT: Record<string, string> = {
 ${light.join("\n")}
 };

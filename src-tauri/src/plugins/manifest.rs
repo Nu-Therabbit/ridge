@@ -119,7 +119,7 @@ pub fn valid_id(id: &str) -> bool {
         && b[b.len() - 1] != b'-'
 }
 
-/// Text shown in Crest: within the length, no control characters, no bidirectional overrides, no surrounding space.
+/// Text shown in Ridge: within the length, no control characters, no bidirectional overrides, no surrounding space.
 fn plain(s: &str, min: usize, max: usize) -> bool {
     let n = s.chars().count();
     (min..=max).contains(&n)
@@ -241,7 +241,7 @@ mod tests {
 
     fn sample() -> serde_json::Value {
         serde_json::json!({
-            "id": "hello-crest", "name": "Hello Crest", "version": "1.0.0", "author": "Andrea", "description": "A sample",
+            "id": "hello-crest", "name": "Hello Ridge", "version": "1.0.0", "author": "Andrea", "description": "A sample",
             "icon": "rocket", "entry": "index.html", "size": { "w": 520, "h": 260 },
             "permissions": { "network": ["api.github.com"], "storage": true, "notices": true }
         })

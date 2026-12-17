@@ -319,7 +319,7 @@ test("words, names and identifiers that are valid Base64 are not decoded", () =>
     "internationalization", "configuration", "Installa", "Reanudar", "Quantity", "Readings", "endsWith", "cycleGpu", "bitpanda",
     "CloudFog", "Intraday", "useClipboard", "ClipboardView", "ClipItem", "springs", "Segmented", "tabular", "AnimatePresence",
     "IUnknown", "userName", "getUser", "isCode", "isJson", "filename", "username", "localhost", "javascript", "typescript",
-    "Presentation", "Hardwares", "Thursdays", "yesterday", "tomorrow1", "Bergamot", "Pomelo123", "Crest2026", "abcdefgh",
+    "Presentation", "Hardwares", "Thursdays", "yesterday", "tomorrow1", "Bergamot", "Pomelo123", "Ridge2026", "abcdefgh",
     "ABCDEFGH", "abcdefghijkl", "12345678", "1234567890123456", "00000000", "deadbeef", "cafebabe", "feedface",
   ];
   for (const w of words) assert.equal(kind(w), null, w);

@@ -114,7 +114,7 @@ pub(crate) fn rearm() {
     }
 }
 
-/// Stops watching Start: the thread lets go of the sink and ends. With `join` false, at Crest's exit (mod.rs `shutdown`), it
+/// Stops watching Start: the thread lets go of the sink and ends. With `join` false, at Ridge's exit (mod.rs `shutdown`), it
 /// is only told to: its `Unadvise` may wait on a hung Explorer, and Windows' taskbar is back by then.
 pub(crate) fn end(join: bool) {
     let Some((stop, thread)) = thread().take() else { return };
@@ -205,7 +205,7 @@ impl IAppVisibilityEvents_Impl for Sink_Impl {
 }
 
 /// One of Windows' programs (`exe`) by its full path in `root`'s System32 (`SystemRoot`), never the bare name, which
-/// ShellExecute would look up beside crest.exe first, a folder a portable copy may leave writable.
+/// ShellExecute would look up beside ridge.exe first, a folder a portable copy may leave writable.
 fn system_exe(root: Option<std::ffi::OsString>, exe: &str) -> PathBuf {
     PathBuf::from(root.unwrap_or_else(|| r"C:\Windows".into())).join("System32").join(exe)
 }
@@ -261,7 +261,7 @@ pub fn taskbar_shell(action: String) -> Result<(), String> {
         _ => return Err("unknown".into()),
     };
     let inputs = keys(vks);
-    // Start, the menu, Search, Task view, the widgets and the language switcher are Explorer's: it may take the front from Crest.
+    // Start, the menu, Search, Task view, the widgets and the language switcher are Explorer's: it may take the front from Ridge.
     let _ = unsafe { AllowSetForegroundWindow(explorer::shell_pid()) };
     // Fewer sent: another program's input in between, or a window that blocks it (UIPI).
     if (unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize) < inputs.len() {

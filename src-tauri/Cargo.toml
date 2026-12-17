@@ -1,13 +1,13 @@
 [package]
-name = "crest"
+name = "ridge"
 version = "1.4.4"
 edition = "2021"
 license = "GPL-3.0-only"
-# src/bin/crest-notify.rs is a second binary; `cargo run` and the app mean this one.
-default-run = "crest"
+# src/bin/ridge-notify.rs is a second binary; `cargo run` and the app mean this one.
+default-run = "ridge"
 
 [lib]
-name = "crest_lib"
+name = "ridge_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
@@ -177,7 +177,7 @@ windows = { version = "0.62", features = [
   # ... and the input method in use, which shares its layout with the others of its language (taskbar/input.rs, #99).
   "Win32_UI_TextServices",
   "Win32_UI_WindowsAndMessaging",
-  # SetWinEventHook: Crest's bar hides Windows' taskbar again when Windows shows it (taskbar/mod.rs).
+  # SetWinEventHook: Ridge's bar hides Windows' taskbar again when Windows shows it (taskbar/mod.rs).
   "Win32_UI_Accessibility",
   # GetApplicationUserModelId: the bar groups a packaged app's windows by its AppUserModelID (taskbar/tasks.rs).
   "Win32_Storage_Packaging_Appx",

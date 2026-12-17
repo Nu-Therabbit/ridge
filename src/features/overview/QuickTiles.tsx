@@ -43,7 +43,7 @@ export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean
 const brightMisses = { current: 0 };
 
 /**
- * The calling window's monitor brightness: the row shows only where Crest can set it, read every few seconds (keys, other apps).
+ * The calling window's monitor brightness: the row shows only where Ridge can set it, read every few seconds (keys, other apps).
  * `read`: the first answer is in, a level or the third miss in a row; until then `bright` is null either way. `on` false (Overview's
  * Brightness part switched off) reads nothing and gives null.
  */

@@ -88,7 +88,7 @@ test("nearest edge with hysteresis", () => {
   assert.equal(nearestEdge(Number.NaN, 20, W, H, "right"), "right");
 });
 
-test("with Crest's bar on, a pointer nearest to the bottom leaves a dragged notch on its edge", () => {
+test("with Ridge's bar on, a pointer nearest to the bottom leaves a dragged notch on its edge", () => {
   assert.equal(nearestEdge(960, H - 10, W, H, "top", "bottom"), "top");
   assert.equal(nearestEdge(960, H - 10, W, H, "right", "bottom"), "right");
   // Nearer to the left edge than to the bottom: the left edge, as without the bar.
@@ -117,7 +117,7 @@ test("saved dock: valid values kept, anything else falls back", () => {
   assert.deepEqual(normalizeDock([1, 2]), { edge: "top", anchor: "auto" });
 });
 
-test("with Crest's bar on, a dock on the bar's edge moves away with its default anchor, any other stays", () => {
+test("with Ridge's bar on, a dock on the bar's edge moves away with its default anchor, any other stays", () => {
   assert.deepEqual(dockBesideBar({ edge: "bottom", anchor: "screen" }, "bottom"), { edge: "top", anchor: "auto" });
   assert.deepEqual(dockBesideBar({ edge: "bottom", anchor: "taskbar" }, null), { edge: "bottom", anchor: "taskbar" });
   assert.deepEqual(dockBesideBar({ edge: "top", anchor: "taskbar" }, "bottom"), { edge: "top", anchor: "taskbar" });

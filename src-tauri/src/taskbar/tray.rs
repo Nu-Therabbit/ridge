@@ -1,18 +1,18 @@
 // Adapted from ManagedShell (Apache-2.0, github.com/cairoshell/ManagedShell), src/ManagedShell.WindowsTray/TrayService.cs, NotificationArea.cs and NotifyIcon.cs and src/ManagedShell.AppBar/AppBarManager.cs (the tray window, forwarding to Explorer, the icon list, the clicks and the appbar shared memory).
 
 //! The tray's spy: a hidden window of the class `Shell_TrayWnd` on a thread of its own, kept ahead of Explorer's, so what apps
-//! send to the tray (`Shell_NotifyIcon`, `SHAppBarMessage`, in `WM_COPYDATA`) reaches Crest first. Every message goes on to
+//! send to the tray (`Shell_NotifyIcon`, `SHAppBarMessage`, in `WM_COPYDATA`) reaches Ridge first. Every message goes on to
 //! Explorer's own `Shell_TrayWnd`, found by the shell's process, and Explorer's answer goes back to the app: Explorer keeps every
-//! icon, so nothing needs giving back however Crest ends. Only the icon position request is Crest's to answer. Another program's
-//! own `Shell_TrayWnd` (lumabar, say) does not take the tray from Crest: the spy stays first, and each icon message also goes on
+//! icon, so nothing needs giving back however Ridge ends. Only the icon position request is Ridge's to answer. Another program's
+//! own `Shell_TrayWnd` (lumabar, say) does not take the tray from Ridge: the spy stays first, and each icon message also goes on
 //! to every such window (`others`), so that program keeps its icons as well: a WM_COPYDATA cannot be posted to another process,
 //! so each copy waits on that program at most `FORWARD_MS` as a forward to Explorer does, and its answer is dropped. The spy also carries
-//! `TaskbandHWND`, so the badges and progress apps report to the taskbar pass Crest too (taskband.rs).
+//! `TaskbandHWND`, so the badges and progress apps report to the taskbar pass Ridge too (taskband.rs).
 //!
-//! A forward waits on Explorer at most `FORWARD_MS`, so no app waits long on a busy Explorer through Crest. Crest's own appbar
+//! A forward waits on Explorer at most `FORWARD_MS`, so no app waits long on a busy Explorer through Ridge. Ridge's own appbar
 //! calls (explorer.rs, auto-hide) are the exception: they wait for Explorer's answer as they did before the spy.
 //!
-//! The icons that pass are kept for the bars (`apply`), all but Crest's own, with their pictures, which a worker thread makes
+//! The icons that pass are kept for the bars (`apply`), all but Ridge's own, with their pictures, which a worker thread makes
 //! from a copy of each app's icon. The bars hear the list `EMIT_MS` after it changes, and a click on one reaches its app as from
 //! Windows' tray (`taskbar_tray_click`). Without the spy's window there are no icons.
 //!
@@ -242,7 +242,7 @@ pub async fn taskbar_tray_on(on: bool, app: AppHandle) {
         if on {
             start(&app)
         } else {
-            // Under SCAN no appbar call of Crest's (a re-hide) is on its way to be lost as the spy goes; the spy never takes it.
+            // Under SCAN no appbar call of Ridge's (a re-hide) is on its way to be lost as the spy goes; the spy never takes it.
             explorer::locked(stop)
         }
     })
@@ -380,8 +380,8 @@ unsafe fn on_screen(bar: HWND, r: HitRect) -> Option<RECT> {
 }
 
 /// Whether a `Shell_TrayWnd` there, by its process and whether it is the spy, belongs to another program than Explorer (the
-/// `shell` process) and Crest. Without a shell none is known to: a restarting Explorer has its tray before its desktop.
-/// Of every top-level `Shell_TrayWnd`, as (window, process, the spy), those of another program than Explorer and Crest, which
+/// `shell` process) and Ridge. Without a shell none is known to: a restarting Explorer has its tray before its desktop.
+/// Of every top-level `Shell_TrayWnd`, as (window, process, the spy), those of another program than Explorer and Ridge, which
 /// get a copy of each icon message. None while the shell is not known (Explorer restarting: its new tray is there before its
 /// desktop window), so a new Explorer tray is never taken for another program's.
 fn others(trays: &[(isize, u32, bool)], shell: u32) -> Vec<isize> {
@@ -452,7 +452,7 @@ unsafe fn appear() {
 
 /// The window goes, and with it the icons: the bars hear so. Explorer has every icon that reached it, so apps hear
 /// `TaskbarCreated` only when one did not (`UNHEARD`) and add theirs again to the tray now first. Told for nothing, some add a
-/// second icon each time, which stays in Windows' tray once Crest has quit (#121).
+/// second icon each time, which stays in Windows' tray once Ridge has quit (#121).
 unsafe fn vanish(spy: HWND) {
     unsafe { taskband::vanish(spy) };
     let _ = unsafe { DestroyWindow(spy) };
@@ -562,7 +562,7 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
     match traywire::parse(data.dwData, bytes) {
         Msg::GetRect { corner, .. } => store().clicked.map_or(0, |rect| traywire::rect_reply(corner, rect)),
         Msg::AppBar => {
-            // Crest's own auto-hide calls wait on Explorer as before the spy: its safety net reads a timeout's 0 as an answer.
+            // Ridge's own auto-hide calls wait on Explorer as before the spy: its safety net reads a timeout's 0 as an answer.
             let wait = traywire::waits_for_explorer(bytes, std::process::id());
             unsafe { appbar(wparam, bytes, wait) }.unwrap_or_else(|| forward(WM_COPYDATA, wparam, lparam, wait))
         }
@@ -596,7 +596,7 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
 }
 
 /// Whether Explorer said no to adding an icon. Explorer refuses an add of an icon it has (the same window and id, or GUID),
-/// and it has every icon: the spy passes each one on, and only Crest's own `TaskbarCreated` (`announce`) asks for them again.
+/// and it has every icon: the spy passes each one on, and only Ridge's own `TaskbarCreated` (`announce`) asks for them again.
 fn add_refused(op: IconOp, answer: Option<isize>) -> bool {
     op == IconOp::Add && answer == Some(0)
 }
@@ -636,7 +636,7 @@ fn keep(spy: HWND, op: IconOp, data: IconData) {
 }
 
 /// Applies an icon message to the icons, as Windows' tray does: an add or a change of an icon it does not have adds it, if its
-/// window is there and is not Crest's (`own_pid`) nor Windows' own (`windows_own`); a version is kept for the clicks. Whether what
+/// window is there and is not Ridge's (`own_pid`) nor Windows' own (`windows_own`); a version is kept for the clicks. Whether what
 /// the bars show changed.
 fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own_pid: u32) -> bool {
     let before = visible(icons);
@@ -647,7 +647,7 @@ fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own
         (IconOp::SetVersion, Some(at)) => icons[at].version = data.version.unwrap_or(icons[at].version),
         (IconOp::Add | IconOp::Modify, at) => {
             let at = match at {
-                // A GUID icon added again from Crest's own window becomes Crest's: it leaves, as one never stays.
+                // A GUID icon added again from Ridge's own window becomes Ridge's: it leaves, as one never stays.
                 Some(at) if data.hwnd != 0 && owner_pid == own_pid => {
                     icons.remove(at);
                     return before != visible(icons);
@@ -857,7 +857,7 @@ pub(super) fn send(to: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, wait: boo
     (sent.0 != 0).then_some(answer as isize)
 }
 
-/// An appbar call that answers in shared memory (`traywire::appbar_shared`): that memory was made for Crest's process, so Explorer
+/// An appbar call that answers in shared memory (`traywire::appbar_shared`): that memory was made for Ridge's process, so Explorer
 /// gets a copy made for its own and its answer is copied back. None when the call is another or no copy could be made: it goes
 /// on as it came, as without the spy.
 unsafe fn appbar(wparam: WPARAM, bytes: &[u8], wait: bool) -> Option<isize> {
@@ -957,7 +957,7 @@ mod tests {
 
     #[test]
     fn only_an_add_explorer_refuses_goes_again_as_a_change() {
-        // Explorer already has it: Crest's own TaskbarCreated asked for it again.
+        // Explorer already has it: Ridge's own TaskbarCreated asked for it again.
         assert!(add_refused(IconOp::Add, Some(0)));
         assert!(!add_refused(IconOp::Add, Some(1)));
         // No answer in time: Explorer may still be adding it.
@@ -993,8 +993,8 @@ mod tests {
     #[test]
     fn crests_own_icons_are_left_out() {
         let mut icons = Vec::new();
-        assert!(!apply(&mut icons, IconOp::Add, icon(Some("Crest"), None), CREST, CREST));
-        assert!(!apply(&mut icons, IconOp::Modify, icon(Some("Crest"), None), CREST, CREST));
+        assert!(!apply(&mut icons, IconOp::Add, icon(Some("Ridge"), None), CREST, CREST));
+        assert!(!apply(&mut icons, IconOp::Modify, icon(Some("Ridge"), None), CREST, CREST));
         assert!(icons.is_empty());
     }
 
@@ -1079,14 +1079,14 @@ mod tests {
         assert_eq!((icons.len(), icons[0].hwnd, icons[0].uid, icons[0].owner_pid), (1, 0x5678, 9, APP + 1));
         // The page keeps its key, which follows the GUID.
         assert_eq!(visible(&icons)[0].key, key);
-        // Moved to a window of Crest's, it is Crest's own and leaves.
+        // Moved to a window of Ridge's, it is Ridge's own and leaves.
         assert!(apply(&mut icons, IconOp::Modify, again, CREST, CREST));
         assert!(icons.is_empty());
     }
 
     #[test]
     fn crest_keeps_the_tray_and_copies_the_icons_to_another_programs() {
-        // (window, pid, is the spy) of every top-level Shell_TrayWnd; shell pid 10, Crest 20, lumabar 30.
+        // (window, pid, is the spy) of every top-level Shell_TrayWnd; shell pid 10, Ridge 20, lumabar 30.
         assert!(others(&[(1, 10, false)], 10).is_empty());
         assert!(others(&[(1, 10, false), (2, 20, true)], 10).is_empty());
         assert_eq!(others(&[(3, 30, false), (2, 20, true), (1, 10, false)], 10), vec![3]);

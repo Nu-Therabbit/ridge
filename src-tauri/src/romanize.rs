@@ -52,7 +52,7 @@ pub fn lyrics_dict_status(app: AppHandle) -> u64 {
 #[tauri::command]
 pub async fn lyrics_dict_download(app: AppHandle) -> Result<u64, String> {
     let path = dict_path(&app)?;
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("Crest").build().map_err(|_| "unavailable")?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("Ridge").build().map_err(|_| "unavailable")?;
     let r = client.get(DICT_URL).send().await.map_err(|_| "unavailable")?;
     if !r.status().is_success() {
         return Err("unavailable".into());

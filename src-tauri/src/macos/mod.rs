@@ -96,8 +96,8 @@ pub fn activate_pid(pid: i32) -> bool {
     })
 }
 
-/// Whether Crest may press keys in other apps (Privacy & Security → Accessibility), as a paste from the history does.
-/// The first call of a run shows the system's prompt when it may not, which also lists Crest there.
+/// Whether Ridge may press keys in other apps (Privacy & Security → Accessibility), as a paste from the history does.
+/// The first call of a run shows the system's prompt when it may not, which also lists Ridge there.
 pub fn may_press_keys() -> bool {
     static ASKED: AtomicBool = AtomicBool::new(false);
     let prompt = NSNumber::new_bool(!ASKED.swap(true, Ordering::Relaxed));

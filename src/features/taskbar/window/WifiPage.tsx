@@ -134,7 +134,7 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
       {view === "failed" && line(t("Das hat nicht geklappt"))}
       {view === "ask" && (
         <div className="flex flex-col items-start gap-2">
-          {line(t("Windows fragt einmal nach dem Standortzugriff, bevor Crest Netzwerke in der Nähe zeigen kann."))}
+          {line(t("Windows fragt einmal nach dem Standortzugriff, bevor Ridge Netzwerke in der Nähe zeigen kann."))}
           <button disabled={asking} onClick={allow} className={BUTTON}>
             {t("Netzwerke in der Nähe anzeigen")}
           </button>
@@ -142,7 +142,7 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
       )}
       {view === "denied" && (
         <div className="flex flex-col items-start gap-2">
-          {line(t("Der Standortzugriff ist für Crest aus, daher bleiben die Netzwerke verborgen."))}
+          {line(t("Der Standortzugriff ist für Ridge aus, daher bleiben die Netzwerke verborgen."))}
           <button onClick={() => away(() => taskbar.settings("location"))} className={BUTTON}>
             {t("In den Einstellungen erlauben")}
           </button>

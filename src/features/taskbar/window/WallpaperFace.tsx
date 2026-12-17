@@ -79,7 +79,7 @@ function WallFace({ src, keys, credit }: { src: string; keys: boolean; credit: s
   );
 }
 
-/** Next wallpaper and Previous wallpaper over the widget's Crest menu rows; a step that fails opens Wallpapers over the widget. */
+/** Next wallpaper and Previous wallpaper over the widget's Ridge menu rows; a step that fails opens Wallpapers over the widget. */
 export function WallpaperRows({ close, openTool }: { close: () => void; openTool: (tool: string) => void }) {
   const step = (by: 1 | -1) => () => {
     close();

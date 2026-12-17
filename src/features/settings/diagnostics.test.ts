@@ -26,11 +26,11 @@ const base: Diagnostics = {
 
 test("diagnostics list the build, Windows, monitors and settings", () => {
   const text = diagnosticsText(base);
-  assert.match(text, /^Crest diagnostics\n/);
+  assert.match(text, /^Ridge diagnostics\n/);
   assert.match(text, /App: 0\.3\.0 \(portable, x86_64\)/);
   assert.match(text, /OS: Windows 11 Home, build 26100, PC aarch64/);
   assert.match(text, /Monitors: 2 \(150 %, 100 %\)/);
-  // Windows' Text size makes WebView2 draw Crest larger, and the hit zone has to follow it (issue #61).
+  // Windows' Text size makes WebView2 draw Ridge larger, and the hit zone has to follow it (issue #61).
   assert.match(text, /Text size: 125 %/);
   assert.match(text, /Tools: overview, now-playing, timer/);
   assert.match(text, /Closed: notch, edge top \(auto\)/);

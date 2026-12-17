@@ -1,39 +1,39 @@
-# Builds the Microsoft Store package: crest.exe and crest-notify.exe from the `store` Cargo feature (no self-update, never
+# Builds the Microsoft Store package: ridge.exe and ridge-notify.exe from the `store` Cargo feature (no self-update, never
 # portable, Start with Windows through the package's startup task), the logos and packaging/store/AppxManifest.xml, packed
-# unsigned into dist-store/Crest-<version>-<arch>.msix (outside dist/, which every frontend build empties) for Partner Center, which signs it.
+# unsigned into dist-store/Ridge-<version>-<arch>.msix (outside dist/, which every frontend build empties) for Partner Center, which signs it.
 #   powershell -File scripts/store-package.ps1                # x64
 #   powershell -File scripts/store-package.ps1 -Arch arm64    # needs the MSVC ARM64 build tools and clang (for ring)
-#   powershell -File scripts/store-package.ps1 -Bundle        # both, plus dist-store/Crest-<version>.msixbundle
+#   powershell -File scripts/store-package.ps1 -Bundle        # both, plus dist-store/Ridge-<version>.msixbundle
 #   powershell -File scripts/store-package.ps1 -TestSign      # also a self-signed copy to install on this PC
 # Run it from PowerShell: in Git Bash /usr/bin/link shadows the MSVC linker.
 #
 # The Files tool's engine and the Pomelo wheel go inside the package (the Store's policy 10.2.2 allows no code downloaded
-# after install): -EngineArchive, or the CREST_POMELO_ENGINE_ZIP variable, names pomelo-engine-<VERSION>.zip on this PC. It
+# after install): -EngineArchive, or the RIDGE_POMELO_ENGINE_ZIP variable, names pomelo-engine-<VERSION>.zip on this PC. It
 # is checked against VERSION, ARCHIVE_SHA256 and ARCHIVE_SIZE in src-tauri/src/pomelo_engine/mod.rs and unpacked beside
-# crest.exe in pomelo-engine\<VERSION>\, only in the staging folder under src-tauri\target-store (ignored by git): neither the
+# ridge.exe in pomelo-engine\<VERSION>\, only in the staging folder under src-tauri\target-store (ignored by git): neither the
 # archive nor the engine ever goes into this repository. Without it the build stops.
 #
-# Partner Center, adding arm64: open the app's new submission, Packages, and upload Crest-<version>-x64.msix and
-# Crest-<version>-arm64.msix together (or the one .msixbundle from -Bundle instead of both). Both carry the same version;
+# Partner Center, adding arm64: open the app's new submission, Packages, and upload Ridge-<version>-x64.msix and
+# Ridge-<version>-arm64.msix together (or the one .msixbundle from -Bundle instead of both). Both carry the same version;
 # the Store hands each PC the package of its architecture. Check that the Packages table lists x64 and arm64, then
 # submit. Device family availability stays Windows.Desktop.
 param(
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
     [switch]$Bundle,
     [switch]$TestSign,
-    [string]$EngineArchive = $env:CREST_POMELO_ENGINE_ZIP
+    [string]$EngineArchive = $env:RIDGE_POMELO_ENGINE_ZIP
 )
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 
-# The engine's archive, checked before anything is built: the one version, hash and size Crest's code names.
+# The engine's archive, checked before anything is built: the one version, hash and size Ridge's code names.
 $engineSource = Get-Content -Raw (Join-Path $root 'src-tauri\src\pomelo_engine\mod.rs')
 $engineVersion = [regex]::Match($engineSource, 'const VERSION: &str = "([^"]+)";').Groups[1].Value
 $engineSha = [regex]::Match($engineSource, 'const ARCHIVE_SHA256: &str = "([0-9a-f]{64})";').Groups[1].Value
 $engineSize = [regex]::Match($engineSource, 'const ARCHIVE_SIZE: u64 = ([\d_]+);').Groups[1].Value -replace '_', ''
 if (-not $engineVersion -or -not $engineSha -or -not $engineSize) { throw 'VERSION, ARCHIVE_SHA256 or ARCHIVE_SIZE not found in src-tauri\src\pomelo_engine\mod.rs' }
-if (-not $EngineArchive) { throw "No engine archive: pass -EngineArchive or set CREST_POMELO_ENGINE_ZIP to pomelo-engine-$engineVersion.zip" }
+if (-not $EngineArchive) { throw "No engine archive: pass -EngineArchive or set RIDGE_POMELO_ENGINE_ZIP to pomelo-engine-$engineVersion.zip" }
 if (-not (Test-Path -LiteralPath $EngineArchive -PathType Leaf)) { throw "Engine archive not found: $EngineArchive" }
 $EngineArchive = (Resolve-Path -LiteralPath $EngineArchive).Path
 if ((Get-Item -LiteralPath $EngineArchive).Length -ne [int64]$engineSize) { throw "Engine archive is not the $engineSize bytes of pomelo-engine $engineVersion" }
@@ -95,7 +95,7 @@ function New-StorePackage([string]$PackageArch) {
     $previousTarget = $env:CARGO_TARGET_DIR
     $env:CARGO_TARGET_DIR = $target
     # The frontend build leaves out the wallpapers of unknown source (vite.config.ts).
-    $env:CREST_STORE = '1'
+    $env:RIDGE_STORE = '1'
     Push-Location $root
     try {
         # npx.cmd: the npx.ps1 shim rereads the caller's command line and loses splatted arguments.
@@ -105,14 +105,14 @@ function New-StorePackage([string]$PackageArch) {
     finally {
         Pop-Location
         $env:CARGO_TARGET_DIR = $previousTarget
-        Remove-Item Env:CREST_STORE
+        Remove-Item Env:RIDGE_STORE
     }
 
     $stage = Join-Path $target "store-staging-$PackageArch"
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse }
     New-Item -ItemType Directory -Path $stage | Out-Null
-    foreach ($exe in 'crest.exe', 'crest-notify.exe') { Copy-Item -LiteralPath (Join-Path $target "$rustTarget\release\$exe") -Destination $stage }
-    # Where the Store build looks for it (resource_dir, the folder of crest.exe). ExtractToDirectory refuses entries outside it.
+    foreach ($exe in 'ridge.exe', 'ridge-notify.exe') { Copy-Item -LiteralPath (Join-Path $target "$rustTarget\release\$exe") -Destination $stage }
+    # Where the Store build looks for it (resource_dir, the folder of ridge.exe). ExtractToDirectory refuses entries outside it.
     $engineDir = Join-Path $stage "pomelo-engine\$engineVersion"
     [IO.Compression.ZipFile]::ExtractToDirectory($EngineArchive, $engineDir)
     if (-not (Test-Path -LiteralPath (Join-Path $engineDir 'pomelo-engine.exe'))) { throw "pomelo-engine.exe missing from $EngineArchive" }
@@ -136,7 +136,7 @@ function New-StorePackage([string]$PackageArch) {
     $manifest = (Get-Content -Raw (Join-Path $root 'packaging\store\AppxManifest.xml')).Replace('{version}', $storeVersion).Replace('{arch}', $PackageArch)
     [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, [Text.UTF8Encoding]::new($false))
 
-    $msix = Join-Path $out "Crest-$version-$PackageArch.msix"
+    $msix = Join-Path $out "Ridge-$version-$PackageArch.msix"
     Invoke-Tool (Join-Path $tools 'makeappx.exe') pack /d $stage /p $msix /o | Out-Host
     $msix
 }
@@ -147,7 +147,7 @@ if ($Bundle) {
     if (Test-Path -LiteralPath $bundleDir) { Remove-Item -LiteralPath $bundleDir -Recurse }
     New-Item -ItemType Directory -Path $bundleDir | Out-Null
     foreach ($a in 'x64', 'arm64') { Copy-Item -LiteralPath (New-StorePackage $a) -Destination $bundleDir }
-    $package = Join-Path $out "Crest-$version.msixbundle"
+    $package = Join-Path $out "Ridge-$version.msixbundle"
     Invoke-Tool (Join-Path $tools 'makeappx.exe') bundle /d $bundleDir /p $package /bv $storeVersion /o
 }
 else {
@@ -160,7 +160,7 @@ if ($TestSign) {
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
         Where-Object { $_.Subject -eq $publisher -and $_.NotAfter -gt (Get-Date) } | Select-Object -First 1
     if (-not $cert) {
-        $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Crest Store test signing' `
+        $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Ridge Store test signing' `
             -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
     }
     $cer = Join-Path $env:TEMP 'crest-store-test.cer'

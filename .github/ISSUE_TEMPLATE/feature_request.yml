@@ -7,7 +7,7 @@ body:
       value: |
         Please search the open issues first, in case someone already asked for it.
 
-        Fixes come only as Crest releases, here on GitHub or in the Microsoft Store. Nobody from Crest will ever ask you to run a command, paste a script or download a file from an issue comment: if someone does, don't run it and report the comment.
+        Fixes come only as Ridge releases, here on GitHub or in the Microsoft Store. Nobody from Ridge will ever ask you to run a command, paste a script or download a file from an issue comment: if someone does, don't run it and report the comment.
   - type: textarea
     id: problem
     attributes:
@@ -18,7 +18,7 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could Crest help?
+      label: How could Ridge help?
       description: What it would look like in the notch or the open panel. Sketches and examples from other apps are welcome.
     validations:
       required: true

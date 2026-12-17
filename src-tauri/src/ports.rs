@@ -6,7 +6,7 @@
 //! - macOS: `lsof -nP -iTCP -sTCP:LISTEN` in field mode, with a time limit. The sheet is not shown on a Mac yet
 //!   ("system" is Windows-only in src/notch/tabs.ts); the branch compiles and is tested through its parser.
 //!
-//! Ending a process is limited to the user's own. Never PID 0, 1 or 4, Crest itself, or anything under the Windows
+//! Ending a process is limited to the user's own. Never PID 0, 1 or 4, Ridge itself, or anything under the Windows
 //! folder. On Windows the checks and the kill act on one process handle, so a PID reused in between is never hit.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -23,7 +23,7 @@ pub struct Listener {
     /// Executable name ("node.exe"); empty when the system does not tell.
     name: String,
     path: Option<String>,
-    /// "End process" is offered: the user's own program, not part of the system, not Crest.
+    /// "End process" is offered: the user's own program, not part of the system, not Ridge.
     can_end: bool,
 }
 
@@ -48,7 +48,7 @@ fn inside(path: &str, dir: &str) -> bool {
     !dir.is_empty() && path.get(..dir.len()).is_some_and(|head| head.eq_ignore_ascii_case(dir)) && path[dir.len()..].starts_with(['\\', '/'])
 }
 
-/// Whether the sheet may end this process: the user's own, not the system, not Crest, not a Windows component.
+/// Whether the sheet may end this process: the user's own, not the system, not Ridge, not a Windows component.
 /// With a Windows folder to check against, a program whose path is unknown cannot be shown to be outside it: no.
 fn may_end(pid: u32, own: u32, mine: bool, path: Option<&str>, windows_dir: &str) -> bool {
     mine && !system_pid(pid) && pid != own && !path.is_some_and(|p| inside(p, windows_dir)) && (path.is_some() || windows_dir.is_empty())
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn protected_processes_are_never_endable() {
         let dir = r"C:\Windows";
-        // The idle process, System, launchd and Crest itself, even when everything else says yes.
+        // The idle process, System, launchd and Ridge itself, even when everything else says yes.
         assert!(!may_end(0, 100, true, None, dir) && !may_end(4, 100, true, None, dir) && !may_end(1, 100, true, None, dir));
         assert!(!may_end(100, 100, true, None, dir));
         // Somebody else's, or unreadable (elevated).
@@ -676,7 +676,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn listen_as_child() {
-        if std::env::var_os("CREST_PORTS_CHILD").is_none() {
+        if std::env::var_os("RIDGE_PORTS_CHILD").is_none() {
             return;
         }
         let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -692,7 +692,7 @@ mod tests {
         let found = platform::read().unwrap().into_iter().find(|l| l.port == port).expect("own listener in the table");
         assert_eq!((found.addr.as_str(), found.pid), ("127.0.0.1", std::process::id()));
         assert!(found.name.to_lowercase().ends_with(".exe") && found.path.is_some());
-        assert!(!found.can_end, "Crest never offers to end itself");
+        assert!(!found.can_end, "Ridge never offers to end itself");
         assert_eq!(platform::end(std::process::id(), port).unwrap(), End::Denied);
         assert!(platform::reachable_on_localhost(port));
     }
@@ -704,7 +704,7 @@ mod tests {
         use std::process::{Command, Stdio};
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["listen_as_child", "--nocapture", "--test-threads=1"])
-            .env("CREST_PORTS_CHILD", "1")
+            .env("RIDGE_PORTS_CHILD", "1")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();

@@ -3,7 +3,7 @@
 //! - Windows: `IAudioEndpointVolume::SetMute` on the default capture device, the same switch as Sound settings. Calls use the
 //!   other default too (the one Windows keeps for calls), so Teams or Zoom on that device are muted along with a browser on this one.
 //! - macOS: no mute switch on the input, so the input level goes to 0 with `osascript` and back to what it was (kept in memory;
-//!   75 when Crest restarted in between and has nothing to go back to).
+//!   75 when Ridge restarted in between and has nothing to go back to).
 //!
 //! Nothing here runs by itself: the state is read when Overview asks (`quick_get`), and changed on a click or the shortcut.
 //! The shortcut sends `status://mic` so the closed notch can say it (status alert "Microphone"); a mute from anywhere else (a key on the
@@ -46,7 +46,7 @@ mod sys {
             return Err("none".into());
         }
         for e in &endpoints {
-            // Tagged as Crest's own, so the status alert's watcher (sysevents.rs) leaves it to the shortcut, which says it itself.
+            // Tagged as Ridge's own, so the status alert's watcher (sysevents.rs) leaves it to the shortcut, which says it itself.
             unsafe { e.SetMute(on, &crate::controls::OWN_CHANGE) }.map_err(|e| e.message())?;
         }
         Ok(())
@@ -61,7 +61,7 @@ mod sys {
 
     use super::{level_from, restore_level};
 
-    /// The input level before Crest set it to 0; 0 = none remembered.
+    /// The input level before Ridge set it to 0; 0 = none remembered.
     static BEFORE: AtomicU8 = AtomicU8::new(0);
 
     /// coreaudiod can stop answering (after sleep, a Bluetooth device changing): osascript is ended then, so Overview's

@@ -2,7 +2,7 @@
 
 export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "github", "leetcode", "calendar", "script", "downloads", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "crypto", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", "wallpaper", "revenue", "cloudflare"] as const;
 export type PartId = (typeof PART_IDS)[number];
-/** Widgets of Crest's bar alone: the closed row draws nothing for them, and its settings do not list them. */
+/** Widgets of Ridge's bar alone: the closed row draws nothing for them, and its settings do not list them. */
 export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "crypto", "temps", "keepawake", "unread", "wallpaper", "revenue", "cloudflare"];
 /** Readings of the closed row; net, power, battery and temp are opt-in. */
 export const READING_KEYS = ["cpu", "ram", "gpu", "net", "power", "battery", "temp"] as const;
@@ -24,8 +24,8 @@ export function shownLoads(closed: ClosedSettings, gaming: boolean): ("cpu" | "r
   return (["cpu", "ram", "gpu"] as const).filter((k) => (closed.parts.readings ? closed.readings[k] : gaming));
 }
 /**
- * `hideOsd` is not an alert: it hides the Windows volume and brightness indicator while Crest shows its own (status.ts osdHidden).
- * `everywhere` neither: the indicators (volume, brightness, the lock keys, the microphone, a copy) show over fullscreen apps and while Crest is hidden too.
+ * `hideOsd` is not an alert: it hides the Windows volume and brightness indicator while Ridge shows its own (status.ts osdHidden).
+ * `everywhere` neither: the indicators (volume, brightness, the lock keys, the microphone, a copy) show over fullscreen apps and while Ridge is hidden too.
  * `saver` covers Energy saver and the power mode, `power` the charger, the low battery and a battery charged on the charger.
  */
 export interface StatusAlerts {

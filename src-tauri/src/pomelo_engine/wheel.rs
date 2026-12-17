@@ -1,9 +1,9 @@
 //! The Pomelo wheel (the Pomelo scope of the settings window): `Pomelo.exe`, the whole Pomelo app from the same downloaded
-//! package as the Files tool's engine, run by Crest as `Pomelo.exe --hosted --data <d> --parent <pid> --lang <code>`. Like the
-//! engine it is a separate, closed program: Crest only starts it, keeps it running and reads its lines.
+//! package as the Files tool's engine, run by Ridge as `Pomelo.exe --hosted --data <d> --parent <pid> --lang <code>`. Like the
+//! engine it is a separate, closed program: Ridge only starts it, keeps it running and reads its lines.
 //!
 //! - It runs only while the user's switch is on (the notch sends it, src/features/pomelo/store.ts), in a job that ends it with
-//!   Crest, a crash of Crest included. A wheel that falls is started again, at most `RESTARTS` times in `WINDOW`.
+//!   Ridge, a crash of Ridge included. A wheel that falls is started again, at most `RESTARTS` times in `WINDOW`.
 //! - Its stdout carries JSON lines: `ready`, `conflict` (Pomelo from the Store already runs: two wheels would fight over the same
 //!   drag), `locked` (a job refused for the licence) and `open-settings`. Their outcome goes to every window as `EVENT`.
 //! - Its settings are read and written through the engine (`settings schema|get|set`), which checks every value.
@@ -102,7 +102,7 @@ pub fn running() -> bool {
     wheel.live > 0 || matches!(wheel.state.phase, Phase::Starting | Phase::Ready)
 }
 
-/// Waits up to `limit` until no `Pomelo.exe --hosted` of Crest runs; whether none does.
+/// Waits up to `limit` until no `Pomelo.exe --hosted` of Ridge runs; whether none does.
 fn wait_exited(limit: Duration) -> bool {
     let start = Instant::now();
     while lock(&WHEEL).live > 0 {
@@ -135,7 +135,7 @@ fn next_line(reader: &mut impl BufRead) -> Option<Option<String>> {
     Some(String::from_utf8(buf).ok())
 }
 
-/// A line of the wheel that Crest acts on.
+/// A line of the wheel that Ridge acts on.
 #[derive(Debug, PartialEq)]
 enum Line {
     Ready,
@@ -179,7 +179,7 @@ fn may_restart(falls: &mut Vec<Instant>, now: Instant) -> bool {
     falls.len() <= RESTARTS
 }
 
-/// What follows an exit Crest did not ask for: a conflict, an exit Pomelo chose (0) or a refused start (2) stay down; a fall (any
+/// What follows an exit Ridge did not ask for: a conflict, an exit Pomelo chose (0) or a refused start (2) stay down; a fall (any
 /// other code, or none) starts again while it may.
 fn after_exit(code: i32, conflict: bool, falls: &mut Vec<Instant>, now: Instant) -> Phase {
     if conflict || code == CONFLICT_EXIT {
@@ -338,7 +338,7 @@ fn run(app: &AppHandle, generation: u64, mut cmd: Command) -> Option<(i32, bool)
                 conflict = true;
                 update(app, generation, |s| s.with = Some(with));
             }
-            // Crest shows the licence, with the key's field, on the scope's first page.
+            // Ridge shows the licence, with the key's field, on the scope's first page.
             Some(Line::Locked(left)) => {
                 update(app, generation, |s| {
                     s.locked = true;

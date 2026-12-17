@@ -30,7 +30,7 @@ export function Status(props: {
   /** Whether the panel shows the quick panel. */
   expanded: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
-  /** A right click, which has no menu of its own: the Crest menu over the pointer. */
+  /** A right click, which has no menu of its own: the Ridge menu over the pointer. */
   onMenu: MouseEventHandler<HTMLButtonElement>;
   onPointerDown: ItemProps["onPointerDown"];
 }) {

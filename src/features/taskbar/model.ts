@@ -1,4 +1,4 @@
-// Settings model of Crest's bar and the rules of its buttons and menus. Pure, so the saved shape can be repaired and the rules
+// Settings model of Ridge's bar and the rules of its buttons and menus. Pure, so the saved shape can be repaired and the rules
 // tested without the app around them.
 
 import { normalizeFavorites, type Favorite } from "../launcher/apps.ts";
@@ -32,9 +32,9 @@ export const emptyWarning = (n: number | null): [string, Record<string, number>?
     : n === 1
       ? ["1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."]
       : ["{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", { n }];
-/** What the zones hold: Windows' Start button ("start"), the apps (pinned and open), the Crest button, the notification area ("tray"), Stato (network, volume and battery, "status"), the closed notch's parts as widgets, buttons that open a tool (`tool:<id>`) and Windows' own buttons (`sys:<id>`). */
+/** What the zones hold: Windows' Start button ("start"), the apps (pinned and open), the Ridge button, the notification area ("tray"), Stato (network, volume and battery, "status"), the closed notch's parts as widgets, buttons that open a tool (`tool:<id>`) and Windows' own buttons (`sys:<id>`). */
 export type BarItem = "start" | "apps" | "crest" | "tray" | "status" | PartId | ToolItem | SysItem;
-/** The items every bar has: one missing from the zones is put back in its default place. The Crest button, the tray, Stato and the widgets can be taken off. */
+/** The items every bar has: one missing from the zones is put back in its default place. The Ridge button, the tray, Stato and the widgets can be taken off. */
 export const FIXED_ITEMS = ["start", "apps"] as const;
 /** The bar's shape: along the screen's edge with no gaps, floating above it, a capsule, or a tile per item. */
 export type BarShape = "docked" | "floating" | "capsule" | "tiles";
@@ -80,7 +80,7 @@ export interface TaskbarSettings {
   shape: BarShape;
   transparency: number;
   glass: boolean;
-  /** Under `glass`, the look of the bar's glass, Crest's or Liquid Glass + (look.ts `barLook`); `glass` alone gates the live copy and its exclusion from captures (contract point 1). */
+  /** Under `glass`, the look of the bar's glass, Ridge's or Liquid Glass + (look.ts `barLook`); `glass` alone gates the live copy and its exclusion from captures (contract point 1). */
   glassLook: "crest" | "plus";
   /** Under Liquid Glass +, the open notch's tool bar takes it too (look.ts dockLook); off, it keeps the notch's glass, drop and lens (#195). */
   plusDock: boolean;
@@ -238,12 +238,12 @@ export const COMPACT_PAD = 10;
 const ZONES: Zone[] = ["left", "center", "right"];
 /** The tools whose widget opens the same panel, a part named as its tool (partTool): a button would repeat it, so the bar does not offer them. */
 const WIDGET_TOOLS: readonly string[] = PART_IDS.filter((p) => partTool(p) === p);
-/** The tools a button on the bar can open: Crest's tools but those, then Find on screen, a page (tabs.ts findOnScreenTab). */
+/** The tools a button on the bar can open: Ridge's tools but those, then Find on screen, a page (tabs.ts findOnScreenTab). */
 export const TOOL_BUTTONS: readonly string[] = [...TOOL_IDS.filter((id) => !WIDGET_TOOLS.includes(id)), "find"];
 /** Every item a zone may hold. */
 const ITEMS: string[] = [...FIXED_ITEMS, "crest", "tray", "status", ...PART_IDS, ...TOOL_BUTTONS.map((id) => `tool:${id}`), ...SYS_IDS.map((id) => `sys:${id}`)];
 
-/** Stato's styles: as on an iPhone and a Mac, as on Windows 11, Crest's icon set (Phosphor or Material, as the theme), or cells lit as
+/** Stato's styles: as on an iPhone and a Mac, as on Windows 11, Ridge's icon set (Phosphor or Material, as the theme), or cells lit as
  *  the Battery widget's Cells version. */
 export const STATUS_STYLES = ["apple", "windows", "icons", "cells"] as const;
 export type StatusStyle = (typeof STATUS_STYLES)[number];
@@ -387,7 +387,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
   };
 }
 
-/** The zones with the tray or Stato put in once, before the clock in its zone, else before the Crest button (at the end of the right zone with neither); one already on the bar leaves them as they are. */
+/** The zones with the tray or Stato put in once, before the clock in its zone, else before the Ridge button (at the end of the right zone with neither); one already on the bar leaves them as they are. */
 function withItem(zones: Record<Zone, BarItem[]>, id: "tray" | "status"): Record<Zone, BarItem[]> {
   if (ZONES.some((z) => zones[z].includes(id))) return zones;
   const zone = (x: BarItem) => ZONES.find((z) => zones[z].includes(x));
@@ -427,8 +427,8 @@ export const micWanted = (t: TaskbarSettings): boolean => t.enabled && ZONES.som
 /**
  * Each fixed item in exactly one zone and each widget, tool or Windows button in one at most: unknown ids dropped (a tool button for a tool the bar does not offer too), a duplicate kept at its first place
  * reading left, center, right, and a missing fixed item back in its default zone at its default index (the end when the zone is
- * shorter). A missing widget, tray, Stato or Crest button is off the bar; `seed` puts the default widgets and the Crest button back the same way (the tray and Stato come
- * with normalizeTaskbar): every bar saved before the Crest button could come off holds it, so only a new bar needs it seeded.
+ * shorter). A missing widget, tray, Stato or Ridge button is off the bar; `seed` puts the default widgets and the Ridge button back the same way (the tray and Stato come
+ * with normalizeTaskbar): every bar saved before the Ridge button could come off holds it, so only a new bar needs it seeded.
  */
 export function normalizeZones(v: unknown, seed = false): Record<Zone, BarItem[]> {
   const s = isObj(v) ? v : {};
@@ -628,7 +628,7 @@ export interface TrayIcon {
   tip: string;
   img: string | null;
 }
-/** The tray's icons, none while Crest's tray does not run. */
+/** The tray's icons, none while Ridge's tray does not run. */
 export interface TrayState {
   icons: TrayIcon[];
 }
@@ -719,7 +719,7 @@ export const appKey = (b: BarButton) => b.key.split("\n")[0];
 /** A titled button's width at icon `size`, CSS px: seven icons wide while there is room, down to four (168 to 96 at 24). */
 export const labelSpan = (size: number) => ({ min: size * 4, max: size * 7 });
 
-/** The entry that starts the app, or null for a program Crest cannot start. */
+/** The entry that starts the app, or null for a program Ridge cannot start. */
 export const launchId = (b: BarButton): string | null => b.pin?.id ?? b.pins[0]?.id ?? null;
 
 /**

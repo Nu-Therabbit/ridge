@@ -35,13 +35,13 @@ function PriceTag({ price }: { price: Price }) {
 
 /** The key row's hint about the price: the engine's when it gives one, else the panel's own. */
 function priceHint(price: Price | null): ReactNode {
-  if (!price) return t("Einmalig 4,99 USD, gilt in jeder Version von Crest");
-  if (!price.was || !price.until) return t("Einmalig {price}, gilt in jeder Version von Crest", { price: usd(price.price) });
+  if (!price) return t("Einmalig 4,99 USD, gilt in jeder Version von Ridge");
+  if (!price.was || !price.until) return t("Einmalig {price}, gilt in jeder Version von Ridge", { price: usd(price.price) });
   // The end in UTC, as the engine gives it: never a day later than the offer lasts.
   const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(price.until);
   return (
     <>
-      <PriceTag price={price} /> {t("einmalig, gilt in jeder Version von Crest")}
+      <PriceTag price={price} /> {t("einmalig, gilt in jeder Version von Ridge")}
       <span className="block">{t("Startangebot bis {date}. Pomelo allein kostet {was}.", { date, was: usd(price.was) })}</span>
     </>
   );

@@ -85,7 +85,7 @@ pub async fn leetcode_stats(
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|_| "failed".to_string())?;
 

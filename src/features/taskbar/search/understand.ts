@@ -1,4 +1,4 @@
-// Capisci: what Ask is told about Crest, and how its answer becomes one of the search's own actions. Only actions Crest has,
+// Capisci: what Ask is told about Ridge, and how its answer becomes one of the search's own actions. Only actions Ridge has,
 // with their limits, come out; anything else reads as not understood. Pure; the call itself is askIntent.ts.
 
 import type { LauncherApp } from "../../launcher/apps.ts";
@@ -9,7 +9,7 @@ import { fold } from "../../settings/search.ts";
 import type { SearchAction } from "./model.ts";
 import { clampSetting, type SettingSpec } from "./settingsTable.ts";
 
-/** What Ask may pick from: Crest's settings, themes, widgets, the tools that are on and the Settings' pages. No local data. */
+/** What Ask may pick from: Ridge's settings, themes, widgets, the tools that are on and the Settings' pages. No local data. */
 export interface IntentCatalog {
   settings: readonly SettingSpec[];
   themes: readonly { id: string; name: string }[];
@@ -24,7 +24,7 @@ export interface IntentLocal {
   themes: readonly { id: string; name: string }[];
 }
 
-/** The tools that may be named to Ask: Crest's own, never a plugin's (its id names what the user installed). */
+/** The tools that may be named to Ask: Ridge's own, never a plugin's (its id names what the user installed). */
 export const askableTools = (ids: readonly string[]): string[] => ids.filter((id) => !id.startsWith("plugin:"));
 
 /** Ask can answer: a model, and a key or, for a server of the user's own, its address (ai.rs needs no key there). */
@@ -41,7 +41,7 @@ function settingLine(spec: SettingSpec, themes: IntentCatalog["themes"]): string
 /** The system prompt: the shapes of the one JSON object to answer with, and what each may name. */
 export function intentPrompt(c: IntentCatalog): string {
   return [
-    "You turn one request typed in the search box of Crest's taskbar into one action Crest can do. The request may be in any language.",
+    "You turn one request typed in the search box of Ridge's taskbar into one action Ridge can do. The request may be in any language.",
     "Answer with exactly one JSON object and nothing else, in one of these shapes:",
     '{"do":"set","id":"<setting>","to":<value>}',
     '{"do":"nudge","id":"<number setting>","by":1} (or -1)',
@@ -57,11 +57,11 @@ export function intentPrompt(c: IntentCatalog): string {
     `Widgets: ${c.widgets.join(", ")}`,
     `Tools: ${c.tools.join(", ")}`,
     `Settings pages: ${c.sections.join(", ")}`,
-    'Crest takes its colours from the theme: a colour ("make it pink") opens the page "themes".',
+    'Ridge takes its colours from the theme: a colour ("make it pink") opens the page "themes".',
   ].join("\n");
 }
 
-/** The first JSON object in Ask's reply as an action Crest has, held to its limits, or null for anything else. */
+/** The first JSON object in Ask's reply as an action Ridge has, held to its limits, or null for anything else. */
 export function parseIntent(reply: string, c: IntentCatalog, local: IntentLocal): SearchAction | null {
   const text = reply.replace(/```(?:json)?/gi, "");
   const start = text.indexOf("{");

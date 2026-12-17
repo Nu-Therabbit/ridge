@@ -58,7 +58,7 @@ import { MATERIAL_NAMES, type RowSymbol } from "./materialNames";
 export * from "@phosphor-icons/react";
 
 /**
- * Phosphor's `Ph` under the Crest style. Under Material, the Material Symbol materialNames.ts gives `name`, drawn by Phosphor's own
+ * Phosphor's `Ph` under the Ridge style. Under Material, the Material Symbol materialNames.ts gives `name`, drawn by Phosphor's own
  * IconBase so that size, color, mirrored, alt and the rest behave the same: bold is the outline at weight 500, regular the outline at
  * 300, fill the filled shape, and duotone the outline with the filled shape at 20 %, as Phosphor draws it.
  */

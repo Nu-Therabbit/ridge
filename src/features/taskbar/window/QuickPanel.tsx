@@ -22,10 +22,10 @@ let hadMic = true;
 
 /**
  * Stato's quick panel, sized by QUICK_SIZE: the radios that apply (Wi-Fi, Bluetooth), each split as in Windows between its switch and
- * the chevron opening its page, the volume with its outputs, the bar's own monitor brightness where Crest can set it, a grid of chips
+ * the chevron opening its page, the volume with its outputs, the bar's own monitor brightness where Ridge can set it, a grid of chips
  * (Energy saver, Airplane mode, Ethernet while a cable carries the internet, the microphone's mute, Cast, Night light, Do not
  * disturb, Accessibility), and a footer with what went wrong and Windows' Settings. Airplane mode, night light, Do not disturb and the
- * microphone switch at a click, as in Windows; one Crest cannot read or switch opens its page in Settings instead. Built
+ * microphone switch at a click, as in Windows; one Ridge cannot read or switch opens its page in Settings instead. Built
  * from Overview's pieces, whose reads run only while the panel is open, and keep running under a page.
  */
 export default function QuickPanel() {

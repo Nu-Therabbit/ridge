@@ -13,11 +13,11 @@ import { dismissPop } from "./store";
 
 const LOGO = ICON_BOX, RING = 18;
 
-/** The app's logo (or its Start menu icon), or its initial when there is neither (crest-notify, an app Start does not list). */
+/** The app's logo (or its Start menu icon), or its initial when there is neither (ridge-notify, an app Start does not list). */
 export function AppIcon({ n, size, rounded }: { n: Pick<Notice, "icon" | "appName">; size: number; rounded?: boolean }) {
   const corner = rounded ? "rounded-[8px]" : "rounded-[4px]";
   if (n.icon) return <img src={n.icon} alt="" width={size} height={size} className={`shrink-0 ${corner} object-contain`} draggable={false} />;
-  // A coding agent's question (crest-notify) has no logo of its own: its brand's, in the brand's colour.
+  // A coding agent's question (ridge-notify) has no logo of its own: its brand's, in the brand's colour.
   const brand = brandFor(n.appName);
   if (brand)
     return (
@@ -61,7 +61,7 @@ export function noticePop(n: Notice, max: number) {
       plain: true,
       title: n.title || n.appName,
       // A Windows notice opens its app and goes, as a click on its toast would: the notch stays closed (issue #34).
-      // crest-notify has no app, and Windows cannot open one whose id is a full path or missing from its app list (system
+      // ridge-notify has no app, and Windows cannot open one whose id is a full path or missing from its app list (system
       // notifications, a tray icon's balloon: issue #50), so those notices open the Notices page;
       // that page is a Windows tool, so a plugin's notice on a Mac opens nothing.
       onOpen:
@@ -84,7 +84,7 @@ export function noticePop(n: Notice, max: number) {
   );
 }
 
-/** A brand's own colour for a question's accent line (AskNotice), when the app is one Crest knows. */
+/** A brand's own colour for a question's accent line (AskNotice), when the app is one Ridge knows. */
 export function brandAccent(appName: string): string | undefined {
   const brand = brandFor(appName);
   return brand ? brandColor[brand] : undefined;

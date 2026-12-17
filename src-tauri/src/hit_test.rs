@@ -327,8 +327,8 @@ fn set_click_through(hwnd: isize, on: bool) {
     }
 }
 
-/// The window under the pointer, and whether it is one of Crest's own. Whose it is comes from the window it sits in: the
-/// WebView inside the notch, the timer or a copy of the notch is another process's window. While Crest lets the pointer
+/// The window under the pointer, and whether it is one of Ridge's own. Whose it is comes from the window it sits in: the
+/// WebView inside the notch, the timer or a copy of the notch is another process's window. While Ridge lets the pointer
 /// through, WindowFromPoint skips its click-through window and answers with the one below.
 #[cfg(windows)]
 fn under_pointer() -> Option<(isize, bool)> {
@@ -359,10 +359,10 @@ fn window_moving() -> bool {
     unsafe { GetGUIThreadInfo(0, &mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
 }
 
-/// Tells the window Crest took the pointer from that the mouse left it, as Windows does when the pointer moves onto
+/// Tells the window Ridge took the pointer from that the mouse left it, as Windows does when the pointer moves onto
 /// another window. Windows only tells a window that asked, and a Chromium browser (Edge, Chrome) stops asking once it has
-/// read such a notice with the pointer back over itself, which happens when Crest takes the pointer and lets it go within
-/// a few milliseconds. From then on it kept a favourite's tooltip on screen for as long as Crest held the pointer (issue #40).
+/// read such a notice with the pointer back over itself, which happens when Ridge takes the pointer and lets it go within
+/// a few milliseconds. From then on it kept a favourite's tooltip on screen for as long as Ridge held the pointer (issue #40).
 #[cfg(windows)]
 fn tell_mouse_left(hwnd: isize) {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -376,7 +376,7 @@ fn tell_mouse_left(hwnd: isize) {
 /// with the pointer over what the window draws (`on_surface`, not only pinned) takes it from the app below.
 #[cfg(windows)]
 fn let_through(window: &WebviewWindow, hwnd: isize, ignore: bool, last: Option<bool>, on_surface: bool) {
-    // Asked before the window takes the pointer, since after that the point is Crest's own. Only when Crest takes
+    // Asked before the window takes the pointer, since after that the point is Ridge's own. Only when Ridge takes
     // it from an app (not at the first pass or after a refresh), and not with a button held, which that app may be
     // following as a drag.
     let below = if last == Some(true) && !ignore && !button_down() && on_surface {
@@ -387,7 +387,7 @@ fn let_through(window: &WebviewWindow, hwnd: isize, ignore: bool, last: Option<b
     set_click_through(hwnd, ignore);
     let _ = window.set_ignore_cursor_events(ignore);
     // Sent once the window holds the pointer: the app below looks at what is under the pointer when it reads this.
-    // Only if Crest holds it now: under a window that covers Crest (Task View, a game bar) that app keeps the pointer.
+    // Only if Ridge holds it now: under a window that covers Ridge (Task View, a game bar) that app keeps the pointer.
     if let Some(below) = below {
         if under_pointer().is_some_and(|(_, ours)| ours) {
             tell_mouse_left(below);

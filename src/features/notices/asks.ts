@@ -1,4 +1,4 @@
-// Questions from `crest-notify ask`, waiting for a click in the closed notch. Pure; `tr` is passed in so this stays free of i18n.
+// Questions from `ridge-notify ask`, waiting for a click in the closed notch. Pure; `tr` is passed in so this stays free of i18n.
 
 /** One question as Rust sends it (`notices://ask`). */
 export interface Ask {

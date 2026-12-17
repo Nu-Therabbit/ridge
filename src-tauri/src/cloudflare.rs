@@ -198,7 +198,7 @@ fn token() -> Result<String, String> {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest").build().map_err(|_| "failed".to_string())
+    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Ridge").build().map_err(|_| "failed".to_string())
 }
 
 async fn read_json<T: serde::de::DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<T, String> {

@@ -14,15 +14,15 @@ use serde::Serialize;
 use serde_json::Value;
 use zbus::blocking::{Connection, Proxy};
 
-/// When Crest itself last changed the volume or the brightness (milliseconds since 1970), so the status watcher does not announce
-/// what the user just did with Crest's own slider.
+/// When Ridge itself last changed the volume or the brightness (milliseconds since 1970), so the status watcher does not announce
+/// what the user just did with Ridge's own slider.
 static OWN_CHANGE: AtomicU64 = AtomicU64::new(0);
 
 fn mark_own_change() {
     OWN_CHANGE.store(crate::now_ms(), Ordering::Relaxed);
 }
 
-/// Whether Crest changed the volume or the brightness in the last 2.5 s.
+/// Whether Ridge changed the volume or the brightness in the last 2.5 s.
 pub(super) fn own_change_recent() -> bool {
     crate::now_ms().saturating_sub(OWN_CHANGE.load(Ordering::Relaxed)) < 2500
 }
@@ -233,7 +233,7 @@ pub async fn keep_awake_set(on: bool, minutes: Option<u32>) -> Result<(), String
             return Ok(());
         }
         let conn = Connection::session().map_err(|e| e.to_string())?;
-        let cookie: u32 = screensaver(&conn)?.call_method("Inhibit", &("Crest", "Keep awake")).and_then(|r| r.body().deserialize()).map_err(|e| e.to_string())?;
+        let cookie: u32 = screensaver(&conn)?.call_method("Inhibit", &("Ridge", "Keep awake")).and_then(|r| r.body().deserialize()).map_err(|e| e.to_string())?;
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         *AWAKE.lock().unwrap() = Some(Held { conn, cookie, generation });
         if let Some(m) = minutes.filter(|&m| m > 0) {

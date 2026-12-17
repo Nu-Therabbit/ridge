@@ -320,7 +320,7 @@ fn watch(app: AppHandle, events: Receiver<Event>) {
                 Event::Sink if VOLUME.load(Ordering::Relaxed) => {
                     // One read, for a sink that changed: not one every few hundred milliseconds.
                     if let Some((level, muted)) = controls::volume_percent().and_then(|v| volume.changed(v)) {
-                        // Crest's own change (its slider) is not announced.
+                        // Ridge's own change (its slider) is not announced.
                         if !controls::own_change_recent() {
                             let _ = app.emit("status://level", serde_json::json!({ "kind": "volume", "level": level, "muted": muted }));
                         }

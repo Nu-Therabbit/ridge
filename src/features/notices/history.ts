@@ -15,7 +15,7 @@ export interface Notice {
   replace?: string | null;
   /** 0 to 100. */
   progress?: number | null;
-  /** crest-notify run */
+  /** ridge-notify run */
   exitCode?: number | null;
   durationMs?: number | null;
   command?: string | null;

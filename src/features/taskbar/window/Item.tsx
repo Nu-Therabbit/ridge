@@ -175,7 +175,7 @@ export type ItemProps = Parameters<typeof Item>[0];
 const ATTENTION = { ...pulse, repeat: 5 };
 
 /**
- * Under an app (over it on a top bar: `at` px from its `side`): a dot while it is open, a longer mark while it is in front (in Crest;
+ * Under an app (over it on a top bar: `at` px from its `side`): a dot while it is open, a longer mark while it is in front (in Ridge;
  * Material puts a pill behind it), the accent while a window asks for attention, pulsing when that starts. Both shapes are drawn whole
  * and change by opacity and scale only. Memo: plain values only, so a bar drawn again for another button's change leaves its three
  * animated spans alone.

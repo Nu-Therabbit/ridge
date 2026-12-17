@@ -186,7 +186,7 @@ pub fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>)
 
 /// Like `clipboard_copy`, then pastes the entry into the app that had the keyboard before the notch opened, as Win+V does; from a
 /// bar's panel, into the app its Esc gives the keyboard back to (taskbar/tasks.rs `release`), as the notch notes only its own.
-/// False when there is no such app, or a Mac has not allowed Crest to press keys: the entry is then only copied.
+/// False when there is no such app, or a Mac has not allowed Ridge to press keys: the entry is then only copied.
 #[tauri::command]
 pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
     clipboard_copy(id, app.clone(), state)?;
@@ -375,7 +375,7 @@ pub fn clipboard_text(id: u64, state: State<'_, ClipboardState>) -> Option<Strin
 }
 
 /// Ctrl+V in Shelf/Converter: files from the clipboard as paths. A copied image
-/// (screenshot) is saved as PNG under Pictures/Crest and that path is returned.
+/// (screenshot) is saved as PNG under Pictures/Ridge and that path is returned.
 #[tauri::command]
 pub async fn clipboard_paste_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
     // The Pictures known folder: moved by the user or by OneDrive backup, it is not always ~/Pictures.
@@ -395,7 +395,7 @@ pub async fn clipboard_paste_files(app: tauri::AppHandle) -> Result<Vec<String>,
         }
         let Ok(img) = clipboard.get_image() else { return Ok(vec![]) };
         let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()).ok_or("Cannot read image")?;
-        let dir = pictures.join("Crest");
+        let dir = pictures.join("Ridge");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let stamp = local_stamp();
         let mut path = dir.join(format!("Pasted {stamp}.png"));
@@ -699,7 +699,7 @@ mod tests {
             "javascript:alert(1)",
             "file:///C:/Windows/System32/cmd.exe",
             "ms-settings:privacy",
-            "otpauth://totp/Crest:me?secret=JBSWY3DPEHPK3PXP",
+            "otpauth://totp/Ridge:me?secret=JBSWY3DPEHPK3PXP",
             "WIFI:S:Home;T:WPA;P:secret;;",
             "https://google.com@evil.example/",
             "https://user:pass@example.com/",

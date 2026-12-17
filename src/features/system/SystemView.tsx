@@ -37,7 +37,7 @@ import { AppIcon } from "./AppIcon";
  *   └───────────────────────────────────────────────┴──────────────────────────┘
  * Rows keep one minute of history as a line (store.ts collects from app start). Readings a machine cannot give
  * (battery on a desktop, power without any meter, temperatures without a sensor) are left out rather than shown as 0,
- * except the CPU's temperature: missing for a while, it shows as - °C with where Crest can read one (issue #67).
+ * except the CPU's temperature: missing for a while, it shows as - °C with where Ridge can read one (issue #67).
  */
 
 /** How long the CPU has to be without a temperature before the row says so: a thermal zone counts only once it moves (temps.ts). */
@@ -120,8 +120,8 @@ export function SystemView() {
       ])
     : "";
   const batteryHealth = b && b.health !== null ? { text: `${t("Zustand")} ${Math.round(b.health * 100)} %`, color: tone(healthLevel(b.health)) } : null;
-  // Many PCs give Windows no CPU temperature (temps.ts); the panel says where Crest can read one instead of leaving a gap (issue #67).
-  const noCpuTemp = noCpuSensor ? t("Keine CPU-Temperatur von Windows. Solange HWiNFO (mit Shared Memory Support), LibreHardwareMonitor oder Core Temp läuft, liest Crest sie dort.") : undefined;
+  // Many PCs give Windows no CPU temperature (temps.ts); the panel says where Ridge can read one instead of leaving a gap (issue #67).
+  const noCpuTemp = noCpuSensor ? t("Keine CPU-Temperatur von Windows. Solange HWiNFO (mit Shared Memory Support), LibreHardwareMonitor oder Core Temp läuft, liest Ridge sie dort.") : undefined;
 
   if (material) return <MaterialSystemLayout st={st} tone={tone} roles={colors === "calm"} cpuDetail={join(cpuDetail)} noCpuTemp={noCpuTemp} gpuDetail={join(gpuDetail)} gpuBadge={gpuBadge} onGpu={onGpu} others={others} memLevel={memLevel} powerDetail={powerDetail} batteryDetail={batteryDetail} batteryHealth={batteryHealth} plan={plan} detail={detail} setDetail={setDetail} />;
 
@@ -577,7 +577,7 @@ export function Trend({ values, second, max, color, secondColor = color, tick, w
   const prev = useRef(max);
   const reduced = useReducedMotion() === true;
   useLayoutEffect(() => {
-    // Before the paint: the new max must not draw one frame at the old scale. Crest's network, power and ping change max almost every sample: no spring for them.
+    // Before the paint: the new max must not draw one frame at the old scale. Ridge's network, power and ping change max almost every sample: no spring for them.
     if (!area) return;
     const from = prev.current;
     prev.current = max;

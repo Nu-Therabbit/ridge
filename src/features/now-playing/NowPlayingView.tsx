@@ -459,7 +459,7 @@ function ModeButton(props: { label: string; active: boolean; offered: boolean; o
   );
 }
 
-/** Play and Pause: a bare glyph in Crest, a filled primary circle under Material, with its tone, pressed corners and spring. */
+/** Play and Pause: a bare glyph in Ridge, a filled primary circle under Material, with its tone, pressed corners and spring. */
 function PlayButton({ playing }: { playing: boolean }) {
   const style = design.use();
   const press = filledPress(style, useReducedMotion() === true);
@@ -498,7 +498,7 @@ function IconButton(props: { label: string; onClick: () => void; children: React
   );
 }
 
-/** No player: what to check when one plays but Crest does not see it, the commonest reason first (Spotify's overlay, the Mac's Automation permission). */
+/** No player: what to check when one plays but Ridge does not see it, the commonest reason first (Spotify's overlay, the Mac's Automation permission). */
 function Empty() {
   return (
     <EmptyState
@@ -506,9 +506,9 @@ function Empty() {
       title={t("Gerade läuft nichts")}
       text={
         isMac
-          ? t("Crest folgt den Apps Spotify und Musik. Spielt eine davon, erlaube Crest die Steuerung unter Datenschutz & Sicherheit → Automation.")
+          ? t("Ridge folgt den Apps Spotify und Musik. Spielt eine davon, erlaube Ridge die Steuerung unter Datenschutz & Sicherheit → Automation.")
           : // Windows 11 shows the media controls in Quick Settings (Win + A) and its volume key only the level; Windows 10 the other way round.
-            t("Crest zeigt, was die Mediensteuerung von Windows zeigt (Win + A, unter Windows 10 eine Lautstärketaste). Spotify erscheint dort nur, wenn in Spotify das Desktop-Overlay für Medientasten eingeschaltet ist.")
+            t("Ridge zeigt, was die Mediensteuerung von Windows zeigt (Win + A, unter Windows 10 eine Lautstärketaste). Spotify erscheint dort nur, wenn in Spotify das Desktop-Overlay für Medientasten eingeschaltet ist.")
       }
     />
   );

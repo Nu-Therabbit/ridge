@@ -184,7 +184,7 @@ fn cache_path(app: &AppHandle) -> Option<PathBuf> {
 /// CalDAV follows redirects itself (caldav.rs), keeping PROPFIND and REPORT as they are.
 fn client(follow_redirects: bool) -> Result<reqwest::Client, String> {
     let policy = if follow_redirects { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
-    reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Crest").redirect(policy).build().map_err(|_| "failed".to_string())
+    reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Ridge").redirect(policy).build().map_err(|_| "failed".to_string())
 }
 
 /// Fetches one source; `key` is its fingerprint for the cache.

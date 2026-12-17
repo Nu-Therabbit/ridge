@@ -21,19 +21,19 @@ test("the graph draws its path from the tested helpers, and its area and scale o
   const crestBlock = trend.slice(trend.lastIndexOf("return ("));
   // trendArea sits in the fill helper, which only the area branch calls.
   assert.match(trend.slice(0, branch), /const fill = [^\n]*\n?[^]*?trendArea\(/);
-  assert.ok(!crestBlock.includes("fill("), "Crest draws no area");
+  assert.ok(!crestBlock.includes("fill("), "Ridge draws no area");
   // The strokes: 2 px with the area, today's 1.5 without, never scaled by the viewBox.
   assert.ok(trend.includes('strokeWidth={area ? "2" : "1.5"}'), "stroke width");
   assert.ok(trend.includes('vectorEffect="non-scaling-stroke"'));
   assert.match(trend, /fillOpacity=\{opacity\}/);
   assert.match(areaBlock, /fill\(second, 0\.15, "\w+", secondColor\)/);
-  // The second series takes its own colour only where a caller gives one; Crest's rows draw both in one.
+  // The second series takes its own colour only where a caller gives one; Ridge's rows draw both in one.
   assert.ok(trend.includes("secondColor = color"), "the second colour defaults to the first");
   assert.match(areaBlock, /fill\(values, 0\.2, "\w+"\)/);
   // The areas scroll with their lines: a new key every sample.
   assert.equal(trend.match(/key=\{`\$\{key\}\$\{tick\}`\}/g)?.length, 2, "lines and areas key on tick");
   assert.ok(areaBlock.includes('<motion.g style={{ scaleY, originY: 1, transformBox: "view-box" }}>'), areaBlock);
-  assert.ok(!crestBlock.includes("motion.g"), "Crest's DOM keeps no group");
+  assert.ok(!crestBlock.includes("motion.g"), "Ridge's DOM keeps no group");
   assert.ok(crestBlock.includes('className="h-[22px] min-w-0 flex-1 overflow-hidden"'), crestBlock);
   assert.ok(trend.includes("useTransform(scale, (s) => s / 100)"));
   assert.ok(trend.includes("springs.value"));
@@ -80,7 +80,7 @@ const part = (name: string) => {
 };
 const glides = (src: string) => src.split("\n").filter((l) => l.includes("useGlide("));
 
-test("the hardware view picks the Material layout after its hooks, and Crest's layout keeps its rows", () => {
+test("the hardware view picks the Material layout after its hooks, and Ridge's layout keeps its rows", () => {
   const sv = body("export function SystemView(");
   const decided = sv.indexOf('const material = design.use() === "material"');
   const empty = sv.indexOf("if (!s) return null");
@@ -88,14 +88,14 @@ test("the hardware view picks the Material layout after its hooks, and Crest's l
   // Both layouts take the interval switch in the ports button's header group (#103; interval.test.ts).
   const choice = sv.indexOf("if (material) return <MaterialSystemLayout");
   const crest = sv.indexOf("return (", choice);
-  assert.ok(choice > empty && crest > choice, "the Material layout returns before Crest's");
+  assert.ok(choice > empty && crest > choice, "the Material layout returns before Ridge's");
   const crestBlock = sv.slice(crest);
   // Seven rows, and the one each other GPU gets with every GPU shown (#193).
-  assert.equal(crestBlock.match(/<Row\b/g)?.length, 8, "Crest's seven rows and the other GPUs' row");
-  assert.ok(sv.includes(".slice(0, 5)"), "Crest's five processes");
+  assert.equal(crestBlock.match(/<Row\b/g)?.length, 8, "Ridge's seven rows and the other GPUs' row");
+  assert.ok(sv.includes(".slice(0, 5)"), "Ridge's five processes");
   for (const name of ["powerDetail", "batteryDetail"]) {
     assert.match(sv, new RegExp(`const ${name} = `), name);
-    assert.ok(crestBlock.includes(`detail={${name}}`), `Crest reads ${name}`);
+    assert.ok(crestBlock.includes(`detail={${name}}`), `Ridge reads ${name}`);
     assert.ok(sv.slice(choice, crest).includes(`${name}={${name}}`), `Material reads ${name}`);
   }
 });
@@ -141,13 +141,13 @@ test("the Material hardware fills its rings and gauges from 0 on opening, and th
   assert.match(materialView, /<Ring\b[^>]*sweep=\{270\}/);
 });
 
-test("the Material hardware writes its readings as Crest does: a space before %, watts with one decimal under 100", () => {
+test("the Material hardware writes its readings as Ridge does: a space before %, watts with one decimal under 100", () => {
   assert.ok(materialView.includes("const percent = (n: number) => `${n} %`;"));
   assert.ok(!/\$\{n\}%/.test(materialView), "no percent without its space");
   assert.equal(materialView.match(/\$\{n\} %/g)?.length, 1, "every percent through percent()");
   const tiles = part("Tiles");
   assert.ok(tiles.includes("format={percent}"), "the battery through percent()");
-  // The glide rounds to whole units, so watts glide in tenths and watts() writes one decimal under 100 as Crest's row does.
+  // The glide rounds to whole units, so watts glide in tenths and watts() writes one decimal under 100 as Ridge's row does.
   assert.ok(tiles.includes("value={pw ? pw.watts * 10 : null}"), tiles);
   assert.ok(tiles.includes("watts(n / 10)"), tiles);
   assert.match(materialView, /import \{[^}]*\bwatts\b[^}]*\} from "\.\/format"/);

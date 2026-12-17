@@ -40,7 +40,7 @@ test("rounds are kept only while Screen Time records or the Day timeline is on t
   assert.equal(roundsWanted(s(true, false, empty)), true);
   assert.equal(roundsWanted(s(false, true, empty)), true);
   assert.equal(roundsWanted(s(false, false, { ...empty, center: ["timeline"] })), true);
-  // Crest's bar turned off: a timeline left among its items is shown nowhere.
+  // Ridge's bar turned off: a timeline left among its items is shown nowhere.
   assert.equal(roundsWanted(s(false, false, { ...empty, center: ["timeline"] }, false)), false);
 });
 

@@ -1,15 +1,15 @@
-//! crest-notify: sends a notice to the running Crest over its per-user named pipe.
+//! ridge-notify: sends a notice to the running Ridge over its per-user named pipe.
 //!
-//!   crest-notify "Build finished" -b "Tests passed"
-//!   crest-notify "Deploying" -r deploy -p 40
-//!   crest-notify run -- cargo test
-//!   crest-notify part build "Compiling" -i build -p 40 -o terminal
-//!   crest-notify part build --clear
-//!   crest-notify ask --title "Run command?" --body "cargo test" -s Agent
+//!   ridge-notify "Build finished" -b "Tests passed"
+//!   ridge-notify "Deploying" -r deploy -p 40
+//!   ridge-notify run -- cargo test
+//!   ridge-notify part build "Compiling" -i build -p 40 -o terminal
+//!   ridge-notify part build --clear
+//!   ridge-notify ask --title "Run command?" --body "cargo test" -s Agent
 //!
-//! Exit codes: 0 delivered, 1 usage error, 2 rejected (invalid or rate limited), 3 Crest not running, notices off,
+//! Exit codes: 0 delivered, 1 usage error, 2 rejected (invalid or rate limited), 3 Ridge not running, notices off,
 //! or no answer in time. `run` returns the command's own exit code. `ask` prints the chosen option id and exits 0,
-//! or exits 4 when no choice was made (timed out, closed, Crest quit).
+//! or exits 4 when no choice was made (timed out, closed, Ridge quit).
 
 #[cfg(windows)]
 #[path = "../notify_wire.rs"]
@@ -27,11 +27,11 @@ use notify_wire::{Reply, Request};
 
 #[cfg(windows)]
 const USAGE: &str = "Usage:
-  crest-notify <title> [-b|--body <text>] [-s|--source <name>] [-r|--replace <key>] [-p|--progress <0-100>]
-  crest-notify run [-s <name>] [-r <key>] -- <command> [args...]
-  crest-notify part <id> [text] [-i|--icon <name>] [-p|--progress <0-100>] [-o|--open <tool>] [-t|--ttl <seconds>]
-  crest-notify part <id> --clear
-  crest-notify ask [--title] <text> [-b|--body <text>] [-s|--source <name>] [-o|--options <ids>] [-t|--timeout <seconds>]
+  ridge-notify <title> [-b|--body <text>] [-s|--source <name>] [-r|--replace <key>] [-p|--progress <0-100>]
+  ridge-notify run [-s <name>] [-r <key>] -- <command> [args...]
+  ridge-notify part <id> [text] [-i|--icon <name>] [-p|--progress <0-100>] [-o|--open <tool>] [-t|--ttl <seconds>]
+  ridge-notify part <id> --clear
+  ridge-notify ask [--title] <text> [-b|--body <text>] [-s|--source <name>] [-o|--options <ids>] [-t|--timeout <seconds>]
 
   -j, --json <text|->  take the body from an agent hook's JSON (\"message\" or
                        \"last-assistant-message\"); - reads it from standard input.
@@ -39,14 +39,14 @@ const USAGE: &str = "Usage:
   -q, --quiet          print nothing and always exit 0 (for hooks); with run, the
                        command's exit code is still returned.
 
-Sends a notice to Crest. The same --replace key updates the notice shown before.
+Sends a notice to Ridge. The same --replace key updates the notice shown before.
 `part` sets a custom part of the closed notch (at most 48 characters; the same id updates it):
---icon is one of Crest's icon names (docs/plugins.md), --open the tool or plugin:<id> a click opens,
---ttl removes it after that many seconds (at most a day). Crest shows four such parts at most.
+--icon is one of Ridge's icon names (docs/plugins.md), --open the tool or plugin:<id> a click opens,
+--ttl removes it after that many seconds (at most a day). Ridge shows four such parts at most.
 `ask` shows a question with one button per option (--options, default allow,always,deny; at most
 four ids of a-z, 0-9 and -) and waits --timeout seconds (default 120, at most 600) for a click.
 It prints the chosen id; with no choice it prints nothing and exits 4. --quiet keeps its exit code.
-Exit codes: 0 delivered, 1 usage error, 2 rejected, 3 Crest not running or notices off, 4 no choice.
+Exit codes: 0 delivered, 1 usage error, 2 rejected, 3 Ridge not running or notices off, 4 no choice.
 `run` returns the command's exit code. A command Windows cannot start directly (a .cmd
 script such as npm) is run through cmd /d /c, which parses & | ^ < > in its arguments.";
 
@@ -64,7 +64,7 @@ macro_rules! say {
 }
 
 #[cfg(windows)]
-/// --quiet among crest-notify's own options (a -q after `--` belongs to the command).
+/// --quiet among ridge-notify's own options (a -q after `--` belongs to the command).
 fn is_quiet(args: &[String]) -> bool {
     args.iter().take_while(|a| *a != "--").any(|a| a == "-q" || a == "--quiet")
 }
@@ -149,7 +149,7 @@ fn progress(v: &str) -> Result<f64, String> {
 }
 
 #[cfg(windows)]
-/// `part <id> [text] [options]`: the words after the id are the text. Crest checks the values again.
+/// `part <id> [text] [options]`: the words after the id are the text. Ridge checks the values again.
 fn parse_part(args: &[String]) -> Result<Command, String> {
     let mut p = notify_wire::Part::default();
     let mut source = None;
@@ -284,7 +284,7 @@ fn body_from_json(text: &str) -> Option<String> {
 #[derive(Debug, PartialEq)]
 enum Server {
     Ours,
-    /// Runs as another user, or as this user at a lower integrity level (a sandboxed process posing as Crest).
+    /// Runs as another user, or as this user at a lower integrity level (a sandboxed process posing as Ridge).
     Foreign,
     /// The server process could not be opened or read.
     Unverified,
@@ -321,7 +321,7 @@ fn send(request: &Request) -> u8 {
     match exchange(request, Duration::from_secs(3)) {
         Ok(Some(reply)) => verdict(reply),
         Ok(None) => {
-            say!("crest-notify: Crest did not answer");
+            say!("ridge-notify: Ridge did not answer");
             3
         }
         Err(code) => code,
@@ -337,14 +337,14 @@ fn ask(request: &Request) -> u8 {
             println!("{c}");
             0
         }
-        // "accepted": an older Crest showed it as a plain notice.
+        // "accepted": an older Ridge showed it as a plain notice.
         Ok(Some(r)) if r.result == "unanswered" || r.result == "accepted" => {
-            say!("crest-notify: no choice was made");
+            say!("ridge-notify: no choice was made");
             4
         }
         Ok(Some(r)) => verdict(r),
         Ok(None) => {
-            say!("crest-notify: no choice was made in time");
+            say!("ridge-notify: no choice was made in time");
             4
         }
         Err(code) => code,
@@ -357,11 +357,11 @@ fn verdict(reply: Reply) -> u8 {
     match reply.result.as_str() {
         "accepted" => 0,
         "limited" if reply.reason.as_deref() == Some("too-many-asks") => {
-            say!("crest-notify: too many questions are waiting in Crest, answer or close one first");
+            say!("ridge-notify: too many questions are waiting in Ridge, answer or close one first");
             2
         }
         "limited" => {
-            say!("crest-notify: too many notices, try again in a few seconds");
+            say!("ridge-notify: too many notices, try again in a few seconds");
             2
         }
         "rejected" => {
@@ -372,15 +372,15 @@ fn verdict(reply: Reply) -> u8 {
                 "ask-timeout" => "the timeout must be 1 to 600 seconds",
                 _ => why.as_str(),
             };
-            say!("crest-notify: notice rejected ({text})");
+            say!("ridge-notify: notice rejected ({text})");
             2
         }
         "off" => {
-            say!("crest-notify: live notices are off in Crest");
+            say!("ridge-notify: live notices are off in Ridge");
             3
         }
         _ => {
-            say!("crest-notify: unexpected answer from Crest");
+            say!("ridge-notify: unexpected answer from Ridge");
             3
         }
     }
@@ -388,14 +388,14 @@ fn verdict(reply: Reply) -> u8 {
 
 #[cfg(windows)]
 /// Connects, checks the server, writes the request and waits up to `wait` for one reply line. Ok(None) when none
-/// came (no answer in time, or Crest closed the channel); Err with the exit code when it could not be sent.
+/// came (no answer in time, or Ridge closed the channel); Err with the exit code when it could not be sent.
 fn exchange(request: &Request, wait: Duration) -> Result<Option<Reply>, u8> {
     let Some(line) = notify_wire::encode(request) else {
-        say!("crest-notify: the notice is larger than 64 KB");
+        say!("ridge-notify: the notice is larger than 64 KB");
         return Err(1);
     };
     let Some((session, sid)) = notify_wire::identity() else {
-        say!("crest-notify: cannot read the current user");
+        say!("ridge-notify: cannot read the current user");
         return Err(3);
     };
     let name = notify_wire::pipe_name(session, &sid);
@@ -403,13 +403,13 @@ fn exchange(request: &Request, wait: Duration) -> Result<Option<Reply>, u8> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut pipe = loop {
         use std::os::windows::fs::OpenOptionsExt;
-        // Identification only: a server that is not Crest cannot act as this user with our handle.
+        // Identification only: a server that is not Ridge cannot act as this user with our handle.
         let qos = windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION.0;
         match std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(qos).open(&name) {
             Ok(p) => break p,
             Err(e) if e.raw_os_error() == Some(231) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => {
-                say!("crest-notify: Crest is not running, or live notices are off");
+                say!("ridge-notify: Ridge is not running, or live notices are off");
                 return Err(3);
             }
         }
@@ -417,19 +417,19 @@ fn exchange(request: &Request, wait: Duration) -> Result<Option<Reply>, u8> {
     match server_owner(&pipe) {
         Server::Ours => {}
         Server::Foreign => {
-            say!("crest-notify: the notice channel is not Crest's (another user or a lower integrity level); nothing was sent");
+            say!("ridge-notify: the notice channel is not Ridge's (another user or a lower integrity level); nothing was sent");
             return Err(3);
         }
         Server::Unverified => {
-            say!("crest-notify: Crest could not be verified at the other end of the channel; nothing was sent");
+            say!("ridge-notify: Ridge could not be verified at the other end of the channel; nothing was sent");
             return Err(3);
         }
     }
     if pipe.write_all(&line).and_then(|_| pipe.flush()).is_err() {
-        say!("crest-notify: Crest closed the connection");
+        say!("ridge-notify: Ridge closed the connection");
         return Err(3);
     }
-    // Read on a thread so a Crest that hangs cannot hold the caller (a hook, a build script) for long.
+    // Read on a thread so a Ridge that hangs cannot hold the caller (a hook, a build script) for long.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -464,7 +464,7 @@ fn run(mut request: Request, command: &[String], raw: &[std::ffi::OsString]) -> 
     let (code, failed_to_start) = match status {
         Ok(s) => (s.code().unwrap_or(1), false),
         Err(e) => {
-            say!("crest-notify: cannot start {}: {e}", command[0]);
+            say!("ridge-notify: cannot start {}: {e}", command[0]);
             (127, true)
         }
     };
@@ -480,7 +480,7 @@ fn run(mut request: Request, command: &[String], raw: &[std::ffi::OsString]) -> 
 /// The notice pipe and its peer check are Windows-only for now; on a Mac this binary only says so.
 #[cfg(not(windows))]
 fn main() -> std::process::ExitCode {
-    eprintln!("crest-notify: not available on this system yet");
+    eprintln!("ridge-notify: not available on this system yet");
     std::process::ExitCode::FAILURE
 }
 
@@ -512,7 +512,7 @@ fn outcome(args: &[String], raw: &[std::ffi::OsString]) -> ExitCode {
                 r.body = Some(text);
             }
             if r.title.is_none() && r.body.is_none() && r.part.is_none() {
-                say!("crest-notify: the JSON had no message and no title or --body was given");
+                say!("ridge-notify: the JSON had no message and no title or --body was given");
                 return ExitCode::from(1);
             }
             ExitCode::from(send(&r))
@@ -520,7 +520,7 @@ fn outcome(args: &[String], raw: &[std::ffi::OsString]) -> ExitCode {
         Ok(Command::Run(r, command)) => run(r, &command, &raw[raw.len() - command.len()..]),
         Ok(Command::Ask(r)) => ExitCode::from(ask(&r)),
         Err(e) => {
-            say!("crest-notify: {e}\n\n{USAGE}");
+            say!("ridge-notify: {e}\n\n{USAGE}");
             ExitCode::from(1)
         }
     }
@@ -625,7 +625,7 @@ mod tests {
         assert!(parse_args(&args(&["ask", "q", "--json", "-"])).is_err());
         // Only as the first word.
         assert!(matches!(parse_args(&args(&["Please", "ask"])), Ok(Command::Send(r, None)) if r.ask.is_none()));
-        // What the CLI builds, Crest accepts.
+        // What the CLI builds, Ridge accepts.
         let Ok(Command::Ask(r)) = parse_args(&args(&["ask", "q", "-o", "a,b-2,c,d"])) else { panic!() };
         let line = notify_wire::encode(&r).unwrap();
         assert_eq!(notify_wire::parse(&line[..line.len() - 1]).unwrap(), r);

@@ -55,7 +55,7 @@ test("weather and hardware sit in Stato's pill off Tiles, as wide as their conte
   assert.equal(widgetWidth(48, 1, statusPill(64).pad), 78);
 });
 
-test("an added widget goes last in its zone, before the Crest button at its end", () => {
+test("an added widget goes last in its zone, before the Ridge button at its end", () => {
   const z = TASKBAR_DEFAULTS.zones;
   assert.deepEqual(addWidget(z, "timer", "right").right, ["weather", "tray", "status", "clock", "timer", "crest"]);
   assert.deepEqual(addWidget(z, "timer", "left").left, ["timer"]);
@@ -283,13 +283,13 @@ test("only the digital clock has seconds to switch: not Analog, not Two time zon
   assert.equal(clockHasSeconds({ clock: "cities" }, true), true);
 });
 
-test("the title, the stopwatch, the next to-do, Keep awake, Unread and the wallpaper have a right-click menu of their own over the Crest menu's rows", () => {
+test("the title, the stopwatch, the next to-do, Keep awake, Unread and the wallpaper have a right-click menu of their own over the Ridge menu's rows", () => {
   assert.deepEqual(PART_IDS.filter(hasWidgetMenu), ["title", "stopwatch", "todo", "keepawake", "unread", "wallpaper"]);
 });
 
 test("the disk widget, every bar's clock, the time progress, the date, the crypto widget and Device batteries open panels of the bar's own", () => {
   assert.equal(widgetPanel("disk"), "disks");
-  // On every monitor's bar: Crest's Notices over its Calendar, over that bar (#113).
+  // On every monitor's bar: Ridge's Notices over its Calendar, over that bar (#113).
   assert.equal(widgetPanel("clock"), "clock");
   assert.equal(widgetPanel("progress"), "clock");
   assert.equal(widgetPanel("date"), "clock");
@@ -311,19 +311,19 @@ test("the arrows move through a widget's versions and wrap, mirrored right to le
   assert.equal(variantKey("Enter", 0, 4, false), undefined);
 });
 
-test("the trash takes widgets, tool buttons, Windows buttons, Stato and the Crest button, never the tray, Start or the apps", () => {
+test("the trash takes widgets, tool buttons, Windows buttons, Stato and the Ridge button, never the tray, Start or the apps", () => {
   for (const id of ["clock", "weather", "disk", "tool:media", "sys:recycle", "sys:search", "status", "crest"]) assert.equal(trashable(id), true, id);
   for (const id of ["tray", "start", "apps"]) assert.equal(trashable(id), false, id);
 });
 
-test("the Crest button taken off goes back at the end of its zone, and without it a widget goes last", () => {
+test("the Ridge button taken off goes back at the end of its zone, and without it a widget goes last", () => {
   const z = TASKBAR_DEFAULTS.zones, off = removeWidget(z, "crest");
   assert.deepEqual(off.right, ["weather", "tray", "status", "clock"]);
   assert.deepEqual(addWidget(off, "crest", "right"), z);
   assert.deepEqual(addWidget(off, "timer", "right").right, ["weather", "tray", "status", "clock", "timer"]);
 });
 
-test("a tool button or a Windows button dropped on the trash leaves every zone as Remove does, and Add puts it back last before the Crest button", () => {
+test("a tool button or a Windows button dropped on the trash leaves every zone as Remove does, and Add puts it back last before the Ridge button", () => {
   const z = TASKBAR_DEFAULTS.zones;
   const on: Record<Zone, BarItem[]> = { ...z, left: ["tool:media"], center: [...z.center, "sys:search"] };
   const off = removeWidget(removeWidget(on, "tool:media"), "sys:search");

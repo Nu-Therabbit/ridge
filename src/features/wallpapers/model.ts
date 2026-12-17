@@ -6,7 +6,7 @@ export type WallFit = "fill" | "fit" | "span";
 export const EVERY = [0, 15, 60, 1440] as const;
 export type WallEvery = (typeof EVERY)[number];
 
-/** Crest's collection or a folder (any path: Rust checks it), how a picture fills the screen, and the automatic change. */
+/** Ridge's collection or a folder (any path: Rust checks it), how a picture fills the screen, and the automatic change. */
 export interface WallpaperSettings {
   source: WallSource;
   folder: string;

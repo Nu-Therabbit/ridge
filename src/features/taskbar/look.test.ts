@@ -65,7 +65,7 @@ test("the open notch's tool bar takes Liquid Glass + only with its switch on (#1
   assert.equal(dockLook(bar, true, true), true);
   // Off by default: the tool bar keeps the notch's own glass, with its drop and lens.
   assert.equal(dockLook({ ...bar, plusDock: false }, true, true), false);
-  // No bar, the notch's Glass off, Crest's glass on the bar, or where Liquid Glass + cannot run.
+  // No bar, the notch's Glass off, Ridge's glass on the bar, or where Liquid Glass + cannot run.
   assert.equal(dockLook({ ...bar, enabled: false }, true, true), false);
   assert.equal(dockLook(bar, false, true), false);
   assert.equal(dockLook({ ...bar, glassLook: "crest" }, true, true), false);

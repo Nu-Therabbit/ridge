@@ -81,7 +81,7 @@ test("the app in front in the overflow panel gets Material's tonal pill behind i
   assert.match(src, /<span className="relative flex">\s*<AppIcon/);
 });
 
-test("with reduced motion the bar's menus and the select menus open from Crest's 0.96, not Material's 0.8, since MotionConfig keeps a transform string", () => {
+test("with reduced motion the bar's menus and the select menus open from Ridge's 0.96, not Material's 0.8, since MotionConfig keeps a transform string", () => {
   const menu = window("BarMenu.tsx");
   assert.match(menu, /const reduced = useReducedMotion\(\) === true;/);
   assert.ok(menu.includes('scale(${appDesign === "material" && !reduced ? 0.8 : 0.96})'));
@@ -140,7 +140,7 @@ test("under Material the bar's new faces keep their tracks and the analog dial o
   assert.match(analog, /stroke="var\(--color-label-3\)"[^>]*className="material:stroke-label"/);
   assert.equal([...analog.matchAll(/stroke="var\(--color-label\)"[^>]*className="material:stroke-primary"/g)].length, 2);
   assert.match(analog, /<circle r="2\.4" fill="var\(--color-label\)" className="material:fill-primary" \/>/);
-  // The inline colour-mix track gives way to fill-3 only under Material, so Crest's stays as it is.
+  // The inline colour-mix track gives way to fill-3 only under Material, so Ridge's stays as it is.
   assert.match(window("ReadingFaces.tsx"), /className="relative block h-1 overflow-hidden rounded-full material:bg-fill-3!"/);
 });
 
@@ -149,7 +149,7 @@ test("a widget dragged along the bar is lifted under Material: its ghost on a to
   const ghost = list(src, "pointer-events-none", "text-label");
   hasAll(ghost, "material:-m-1.5 material:p-1.5 material:rounded-full material:bg-secondary-container material:text-on-secondary-container material:shadow-level4");
   hasAll(list(src, "w-0.5", "bg-accent"), "material:bg-primary");
-  // Over the line only under Material: Crest keeps its order, the line after the ghost.
+  // Over the line only under Material: Ridge keeps its order, the line after the ghost.
   assert.ok(ghost.includes("material:z-10") && !ghost.includes("z-10"), "the disc over the line under Material only");
 });
 
@@ -162,7 +162,7 @@ test("the tray's drag matches the bar's under Material: the same tonal disc, the
 
 test("the tray's drag is drawn in the bar's ink as the widgets' drag is, so Liquid Glass +'s dark ink reaches its disc and line, and still after the panel it may leave", () => {
   const src = window("TaskbarWindow.tsx");
-  // Under Material only: in Crest the Notch surface's ink would give its line the closed notch's accent, which it never had.
+  // Under Material only: in Ridge the Notch surface's ink would give its line the closed notch's accent, which it never had.
   assert.match(src, /appDesign === "material" \? \(\s*<div data-theme-ink dir="ltr" className="contents" style=\{look\.ink\}>\s*\{drop\}\s*<\/div>\s*\) : \(\s*drop\s*\)/);
   assert.match(src, /const drop = <TrayDrop [^>]*\/>;/);
   assert.ok(src.indexOf("{drop}") > src.indexOf("<BarPanel"), "over the panel an icon is dragged out of");

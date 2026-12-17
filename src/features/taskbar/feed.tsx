@@ -62,7 +62,7 @@ export function startBarShare() {
   // The panel's raw stores go to the bar only while a tool shows there.
   barPanels.subscribe(() => panelOpen.set(anyBarTool()));
   onBarShows("media", (on) => barMedia.set(on));
-  // The clock's count is the list its panel opens on, Crest's notices, and nothing while Live notices is off. Written only on a change:
+  // The clock's count is the list its panel opens on, Ridge's notices, and nothing while Live notices is off. Written only on a change:
   // each write goes to the bar, and the settings change for much else.
   const count = () => {
     const n = settings.get().notices.enabled ? history.get().length : null;
@@ -73,7 +73,7 @@ export function startBarShare() {
   settings.subscribe(count);
   shareStores(tauriTransport, feedStores, { to: "taskbar", hello: "bar://hello" });
   shareStores(tauriTransport, panelStores, { to: "taskbar", hello: "bar://hello", when: panelOpen });
-  // The other monitors' bars get the panel's stores too, each only while its own panel shows a tool: their clock opens Crest's Notices
+  // The other monitors' bars get the panel's stores too, each only while its own panel shows a tool: their clock opens Ridge's Notices
   // over its Calendar there (#113). Nothing else of the notch's reaches them.
   const otherBars = {
     get: () => Object.entries(barPanels.get()).filter(([label, open]) => label !== "taskbar" && BAR_TOOLS.includes(open)).map(([label]) => label),
@@ -215,7 +215,7 @@ function ScriptSource() {
 const DISKS_EVERY = 5 * 60_000;
 
 /**
- * The drives now, every DISKS_EVERY and when a bar ejected one (`bar://disks`); Crest hears no device change, so a drive plugged in shows
+ * The drives now, every DISKS_EVERY and when a bar ejected one (`bar://disks`); Ridge hears no device change, so a drive plugged in shows
  * on the next read (or in the panel, which reads as it opens).
  */
 function DiskSource() {

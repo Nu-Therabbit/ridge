@@ -53,7 +53,7 @@ struct Launch {
 
 /// How to search for `query` in the browser `command` opens links with (its registry command, "%1" where the link goes). No
 /// shell, and the text can never become a switch or a second command. None for nothing to search, a text past 2000 characters,
-/// no program or a command Crest does not understand.
+/// no program or a command Ridge does not understand.
 #[cfg(windows)]
 fn search_args(command: &str, query: &str) -> Option<Launch> {
     let query: String = query.chars().filter(|c| !c.is_control()).collect();
@@ -120,7 +120,7 @@ fn https_command() -> Option<String> {
     reg_string(HKEY_CLASSES_ROOT, &format!(r"{prog}\shell\open\command"), None)
 }
 
-/// Starts the default browser on the search; false when there is none Crest can tell how, or it does not start.
+/// Starts the default browser on the search; false when there is none Ridge can tell how, or it does not start.
 #[cfg(windows)]
 fn search_in_browser(query: &str) -> bool {
     use std::os::windows::process::CommandExt;
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(search_args(r#""C:\b\b.exe" --new-window "%1""#, "a b"), launch(r"C:\b\b.exe", &["--new-window", "? a b"], None));
         // No %1: the search goes last.
         assert_eq!(search_args(r"C:\b\b.exe", "x"), launch(r"C:\b\b.exe", &["? x"], None));
-        // %1 inside a word is a command Crest does not understand.
+        // %1 inside a word is a command Ridge does not understand.
         assert_eq!(search_args(r#""C:\b\b.exe" --url=%1"#, "x"), None);
         // Firefox has a switch of its own; a leading dash would read as another switch.
         let firefox = r#""C:\Program Files\Mozilla Firefox\firefox.exe" -osint -url "%1""#;

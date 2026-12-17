@@ -1,5 +1,5 @@
 /*
- * Crest's saved data as one file, and back: every `notch:` entry of the web view's storage (settings, notes, to-dos and the
+ * Ridge's saved data as one file, and back: every `notch:` entry of the web view's storage (settings, notes, to-dos and the
  * tools' data). API keys and passwords are not in it; they stay in the system's credential store. A restore is put aside
  * and applied at the next start, before any store reads the storage (src/lib/restorePending.ts), so nothing still running
  * can write the old data back over it. Pure: the storage is passed in.
@@ -12,10 +12,10 @@ const PREFIX = "notch:";
 export const PENDING_KEY = "crest-restore";
 
 export interface Backup {
-  /** Marks the file as Crest's. */
-  app: "Crest";
+  /** Marks the file as Ridge's. */
+  app: "Ridge";
   format: number;
-  /** The Crest version that wrote it ("" when unknown). */
+  /** The Ridge version that wrote it ("" when unknown). */
   version: string;
   /** When it was made, ISO 8601 ("" when unknown). */
   created: string;
@@ -27,7 +27,7 @@ export type BackupError = "not-backup" | "newer" | "empty";
 
 export type StorageLike = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
-/** Crest's own entries, without the copies of unreadable values set aside under `.bad` (src/lib/store.ts). */
+/** Ridge's own entries, without the copies of unreadable values set aside under `.bad` (src/lib/store.ts). */
 const ours = (key: string) => key.startsWith(PREFIX) && !key.endsWith(".bad");
 
 function keys(storage: StorageLike): string[] {
@@ -50,10 +50,10 @@ export function collectBackup(storage: StorageLike, version: string, now = new D
       // Not JSON: no store wrote it, so it is not data a restore could give back.
     }
   }
-  return { app: "Crest", format: BACKUP_FORMAT, version, created: now.toISOString(), data };
+  return { app: "Ridge", format: BACKUP_FORMAT, version, created: now.toISOString(), data };
 }
 
-/** A file's text as a backup, with only Crest's own entries kept; or why it is none. */
+/** A file's text as a backup, with only Ridge's own entries kept; or why it is none. */
 export function readBackup(text: string): { backup: Backup } | { error: BackupError } {
   let parsed: unknown;
   try {
@@ -62,14 +62,14 @@ export function readBackup(text: string): { backup: Backup } | { error: BackupEr
     return { error: "not-backup" };
   }
   const b = parsed as Partial<Record<keyof Backup, unknown>> | null;
-  if (!b || typeof b !== "object" || b.app !== "Crest" || typeof b.format !== "number") return { error: "not-backup" };
+  if (!b || typeof b !== "object" || b.app !== "Ridge" || typeof b.format !== "number") return { error: "not-backup" };
   if (b.format > BACKUP_FORMAT) return { error: "newer" };
   if (!b.data || typeof b.data !== "object" || Array.isArray(b.data)) return { error: "not-backup" };
   const data = Object.fromEntries(Object.entries(b.data).filter(([key]) => ours(key)));
   if (Object.keys(data).length === 0) return { error: "empty" };
   return {
     backup: {
-      app: "Crest",
+      app: "Ridge",
       format: b.format,
       version: typeof b.version === "string" ? b.version : "",
       created: typeof b.created === "string" ? b.created : "",
@@ -86,7 +86,7 @@ export function scheduleRestore(storage: StorageLike, backup: Backup) {
 export type RestoreResult = { restored: Backup } | { failed: true } | null;
 
 /**
- * At start, before any store reads the storage: replaces all of Crest's entries with a pending backup's, all or nothing.
+ * At start, before any store reads the storage: replaces all of Ridge's entries with a pending backup's, all or nothing.
  * `restored` when it did, `failed` when it could not (a full storage puts the old entries back), null without one.
  */
 export function applyPendingRestore(storage: StorageLike): RestoreResult {

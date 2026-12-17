@@ -164,7 +164,7 @@ function ListNote() {
     return true;
   };
 
-  // ponytail: the field is filled once, when the tool opens. A note typed in another Crest window while this one shows it arrives
+  // ponytail: the field is filled once, when the tool opens. A note typed in another Ridge window while this one shows it arrives
   // at the next opening; follow `note` here if two windows ever edit at once.
   useLayoutEffect(() => {
     const el = field.current!;

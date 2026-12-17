@@ -347,7 +347,7 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
   );
 }
 
-/** Each service's key: its name in Crest's store and the three steps, where to make it, what it may read, where it goes in Crest. */
+/** Each service's key: its name in Ridge's store and the three steps, where to make it, what it may read, where it goes in Ridge. */
 const KEY_GUIDES = {
   stripe: {
     name: "Stripe",
@@ -355,7 +355,7 @@ const KEY_GUIDES = {
     steps: [
       "Öffne im Stripe-Dashboard Entwickler → API-Schlüssel und erstelle einen eingeschränkten Schlüssel",
       "Gib ihm nur Leserechte für Balance und Subscriptions",
-      "Füge ihn in Crest unter Einstellungen → Verbindungen → Stripe ein",
+      "Füge ihn in Ridge unter Einstellungen → Verbindungen → Stripe ein",
     ],
   },
   cloudflare: {
@@ -364,13 +364,13 @@ const KEY_GUIDES = {
     steps: [
       "Öffne im Cloudflare-Dashboard Mein Profil → API-Tokens und erstelle einen eigenen Token",
       "Gib ihm nur Leserechte: Zone Read und Analytics Read, für Workers auch Account Analytics Read",
-      "Füge ihn in Crest unter Einstellungen → Verbindungen → Cloudflare ein und wähle die Website",
+      "Füge ihn in Ridge unter Einstellungen → Verbindungen → Cloudflare ein und wähle die Website",
     ],
   },
 } as const;
 
 /**
- * Under Revenue's and Cloudflare's versions: how to make the key the widget reads and where it goes in Crest, with the way there,
+ * Under Revenue's and Cloudflare's versions: how to make the key the widget reads and where it goes in Ridge, with the way there,
  * and once it is saved, that it is.
  */
 function KeyGuide({ service }: { service: keyof typeof KEY_GUIDES }) {

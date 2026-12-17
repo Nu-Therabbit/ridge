@@ -1,9 +1,1 @@
-{
-  "plugins": {
-    "deep-link": {
-      "desktop": {
-        "schemes": ["crest"]
-      }
-    }
-  }
-}
+{}

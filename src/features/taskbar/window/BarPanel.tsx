@@ -48,7 +48,7 @@ const QuickPanel = lazy(() => import("./QuickPanel"));
 
 /**
  * The panel above the bar (panel.ts) in the notch's shape and springs: it grows up out of the item it opened from, centred on it and
- * kept inside the window, PANEL_GAP past the bar on the screen's side, the whole of it drawn at Crest's scale. It closes on Esc (the
+ * kept inside the window, PANEL_GAP past the bar on the screen's side, the whole of it drawn at Ridge's scale. It closes on Esc (the
  * keyboard then goes back to the app in front), on a pointerdown anywhere else, when the window loses the focus and when the bar
  * hides; a pointerdown on an item that opens a panel is left to that item's click, which closes it or switches it. Its box takes the
  * bar's menu slot in the hit zone: the panel and the bar's menus are never open together. The apps behind "…", the hidden widgets
@@ -285,7 +285,7 @@ function Panel({
       className="fixed left-0 -translate-x-1/2"
       style={{ ...popupAt(edge, view.off + PANEL_GAP), x, pointerEvents: present ? undefined : "none" }}
     >
-      {/* Drawn at Crest's scale, as the notch's panel is; the box around it is in the window's px. An ink of its own sets the text's
+      {/* Drawn at Ridge's scale, as the notch's panel is; the box around it is in the window's px. An ink of its own sets the text's
           colour again (body's is worked out from the theme's label) and is marked, so forced colours still override it (themes.css).
           Material puts a panel above the bar at level 3; the notch's open panel stays at level 4. */}
       <div className="material:[--shadow-panel:var(--shadow-level3)]" data-theme-ink={surface.ink ? "" : undefined} style={{ zoom, ...(surface.ink && { ...surface.ink, color: "var(--color-label)" }) }}>

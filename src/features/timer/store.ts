@@ -22,7 +22,7 @@ interface TimerState {
   remaining: number;
   /** Finished: stays until the user dismisses it (timer view + live activity show it). */
   finished: boolean;
-  /** Last custom duration started per mode (seconds), kept beside `recent` as a single number, which is what an older Crest reads. */
+  /** Last custom duration started per mode (seconds), kept beside `recent` as a single number, which is what an older Ridge reads. */
   custom?: Partial<Record<TimerMode, number>>;
   /** The last custom durations started per mode (seconds), newest first, each shown as its own chip. */
   recent?: Partial<Record<TimerMode, number[]>>;
@@ -35,7 +35,7 @@ export const presets: Record<TimerMode, number[]> = {
   break: [5 * 60, 10 * 60, 15 * 60],
 };
 
-/** The custom durations remembered for `mode`, newest first; a timer saved by an older Crest has its one `custom` number. */
+/** The custom durations remembered for `mode`, newest first; a timer saved by an older Ridge has its one `custom` number. */
 export const remembered = (s: TimerState, mode: TimerMode) => customsOf(s.recent?.[mode] ?? s.custom?.[mode], presets[mode]);
 
 const initial: TimerState = { mode: "focus", duration: 25 * 60, endsAt: null, remaining: 25 * 60, finished: false };
@@ -46,7 +46,7 @@ export const timer = createStore<TimerState>(initial, { persist: "timer" });
 /** Is the alarm ringing right now? Not persisted, nothing rings after a restart. */
 export const ringing = createStore(false);
 
-/** Focus sound muted from the Timer tool until Crest restarts; the setting stays as it is. */
+/** Focus sound muted from the Timer tool until Ridge restarts; the setting stays as it is. */
 export const focusMuted = createStore(false);
 
 /** The Timer tool's page in this window: the countdown or the stopwatch; not saved. */
@@ -59,7 +59,7 @@ timer.subscribe(() => {
   wasFinished = finished;
 });
 
-/** The stopwatch, saved as when it started rather than as a count: it keeps counting while Crest is closed, as the timer does, and every window shows the same one. */
+/** The stopwatch, saved as when it started rather than as a count: it keeps counting while Ridge is closed, as the timer does, and every window shows the same one. */
 export const stopwatch = createStore<Stopwatch>(STOPWATCH_IDLE, { persist: "stopwatch" });
 
 /** The focus rounds finished in the last 30 days, for the Day timeline; written only while it or Screen Time is in use (rounds.ts roundsWanted). */
@@ -156,12 +156,12 @@ function checkEnd() {
   const s = timer.get();
   if (s.endsAt !== null && remainingOf(s) <= 0) {
     timer.set((t) => ({ ...t, remaining: 0, endsAt: null, finished: true }));
-    // Before the stale return: a round that ended while Crest was closed counts too. A round stopped before its end does not.
+    // Before the stale return: a round that ended while Ridge was closed counts too. A round stopped before its end does not.
     if (s.mode === "focus" && roundsWanted(settings.get())) {
       const round = { end: s.endsAt, secs: s.duration };
       focusLog.set((l) => logRound(roundsOf(l), round, Date.now()));
     }
-    // Ended while Crest was closed or the PC slept: finished, but no alarm at the next login (as with reminders).
+    // Ended while Ridge was closed or the PC slept: finished, but no alarm at the next login (as with reminders).
     if (Date.now() - s.endsAt > STALE_MS) return;
     const { sound, volume, duration: ring } = settings.get().alarm;
     playAlarm(sound, volume, ring);
@@ -194,7 +194,7 @@ if (isNotchWindow) {
   timer.subscribe(() => {
     if (!timer.get().finished && ringing.get()) timerActions.silence();
   });
-  // A timer still running from before Crest started stays silent until it is started again.
+  // A timer still running from before Ridge started stays silent until it is started again.
   const bootEndsAt = timer.get().endsAt;
   const syncFocusSound = () => {
     const { focusSound, focusVolume } = settings.get().timer;

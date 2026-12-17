@@ -1,4 +1,4 @@
-// The faces of the bar's Stopwatch, Next to-do, Note preview and Keep awake widgets, which read what Crest already saves or holds.
+// The faces of the bar's Stopwatch, Next to-do, Note preview and Keep awake widgets, which read what Ridge already saves or holds.
 
 import { useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -215,7 +215,7 @@ export function productivityPart(id: "stopwatch" | "todo" | "note" | "keepawake"
 
 /**
  * Keep awake's durations and Until turned off, as Overview's tile offers them, the one on checked, then Off while it is on, over the
- * widget's Crest menu rows (widgets.ts hasWidgetMenu). The bar asks the notch, which holds it (overview/store.ts).
+ * widget's Ridge menu rows (widgets.ts hasWidgetMenu). The bar asks the notch, which holds it (overview/store.ts).
  */
 export function AwakeRows({ close }: { close: () => void; openTool: (tool: string) => void }) {
   const a = awake.use();

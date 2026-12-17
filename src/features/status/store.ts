@@ -18,7 +18,7 @@ import {
 /** After the last indicator, the window a rule or the hide shortcut keeps hidden goes again once the HUD has shrunk away (springs.close). */
 /** A copy older than this when its list comes is not one just made (the history read at start, a list sent again). */
 const COPY_FRESH_MS = 3000;
-/** Copies made in Crest come while the notch is open or just after it closed (Paste directly copies, then gives the keyboard back). */
+/** Copies made in Ridge come while the notch is open or just after it closed (Paste directly copies, then gives the keyboard back). */
 const OWN_COPY_MS = 1500;
 /** Headphones that connect over Bluetooth also take the sound: their own alert, with the battery, says it, so the output that follows within this is not told. */
 const BT_OUTPUT_MS = 5000;
@@ -123,7 +123,7 @@ export function startStatusWatch() {
   });
   void status.seed().then(seed, () => {});
   // A copy, as the Clipboard tool records it (its history comes as a whole list): the newest entry, when it is newer than the last one
-  // seen and fresh. Not one made in Crest: the notch is open then, or has just closed.
+  // seen and fresh. Not one made in Ridge: the notch is open then, or has just closed.
   let seenCopy = clipboard.get()[0]?.copiedAt ?? 0, closedAt = 0;
   notchOpen.subscribe(() => {
     if (!notchOpen.get()) closedAt = Date.now();

@@ -1,15 +1,15 @@
-//! Portable copy: a `Crest.portable` file next to the executable keeps every file the app writes
-//! (the WebView2 profile with settings and notes, the vault, caches) in a `data` folder beside it.
+//! Portable copy: a `Ridge.portable` file next to the executable keeps every file the app writes
+//! (the WebView2 profile with settings and notes, the vault, caches) in a `ridge-data` folder beside it.
 //! Secrets stay in Windows Credential Manager on purpose. The installer never ships the marker, so
 //! an installed copy or a build output is never portable.
 //!
 //! Updating in place: the release's latest.json has a `windows-x86_64-portable` and a `windows-aarch64-portable`
 //! entry for the portable zips with their minisign signatures; a copy reads the one of the architecture it was
 //! built for. The updater plugin checks that entry and verifies the
-//! download; the new executable is written as `Crest.exe.new`, the running one is renamed to
-//! `Crest.exe.old` (Windows allows renaming a running executable), the new one takes its name and is
+//! download; the new executable is written as `Ridge.exe.new`, the running one is renamed to
+//! `Ridge.exe.old` (Windows allows renaming a running executable), the new one takes its name and is
 //! started with `--after-update <pid>`, which waits for this process to exit before it runs (the
-//! single-instance lock) and removes the old file. crest-notify.exe next to it is swapped the same way first. A folder the user cannot write to (checked once
+//! single-instance lock) and removes the old file. ridge-notify.exe next to it is swapped the same way first. A folder the user cannot write to (checked once
 //! at start) keeps its data in the installed location and gets the download page instead.
 //!
 //! The Store build (feature `store`) is never portable and never updates itself: the Microsoft Store does that.
@@ -24,15 +24,15 @@ use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_updater::UpdaterExt;
 
-pub const MARKER: &str = "Crest.portable";
-pub const DATA: &str = "data";
+pub const MARKER: &str = "Ridge.portable";
+pub const DATA: &str = "ridge-data";
 /// The latest.json platform key of the portable zip for this build's architecture (release.yml). An x64 copy running
 /// emulated on an ARM PC stays on the x64 zip.
 const TARGET: &str = if cfg!(target_arch = "aarch64") { "windows-aarch64-portable" } else { "windows-x86_64-portable" };
-const DOWNLOAD_PAGE: &str = "https://github.com/andrealo20/crest/releases/latest";
+const DOWNLOAD_PAGE: &str = "https://github.com/Nu-Therabbit/ridge/releases/latest";
 const AFTER_UPDATE: &str = "--after-update";
-/// The command-line tool shipped next to Crest.exe (src/bin/crest-notify.rs), updated with it.
-pub const NOTIFY_EXE: &str = "crest-notify.exe";
+/// The command-line tool shipped next to Ridge.exe (src/bin/ridge-notify.rs), updated with it.
+pub const NOTIFY_EXE: &str = "ridge-notify.exe";
 
 static EXE: OnceLock<Option<PathBuf>> = OnceLock::new();
 
@@ -101,7 +101,7 @@ pub fn app_data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     }
 }
 
-/// `Crest.exe` → `Crest.exe.<suffix>`.
+/// `Ridge.exe` → `Ridge.exe.<suffix>`.
 pub fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     let mut name = exe.as_os_str().to_owned();
     name.push(".");
@@ -154,14 +154,14 @@ pub(crate) fn wait_for_exit(pid: u32) {
 fn wait_for_exit(_: u32) {}
 
 fn can_write(dir: &Path) -> bool {
-    let probe = dir.join(".crest-write-test");
+    let probe = dir.join(".ridge-write-test");
     let ok = fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
     let _ = fs::remove_file(&probe);
     ok
 }
 
-/// The executables from a portable zip: the app's (its one `.exe` other than crest-notify; the zip wraps the files in a folder and the
-/// copy may have been renamed) and crest-notify's when the zip has it.
+/// The executables from a portable zip: the app's (its one `.exe` other than ridge-notify; the zip wraps the files in a folder and the
+/// copy may have been renamed) and ridge-notify's when the zip has it.
 pub fn exes_from_zip(zip: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| e.to_string())?;
     let (mut app, mut notify) = (None, None);
@@ -256,7 +256,7 @@ pub async fn portable_install(app: AppHandle) -> Result<bool, String> {
         .await
         .map_err(|e| e.to_string())?;
     let (bytes, notify) = exes_from_zip(&zip)?;
-    // crest-notify first: if it fails, the app's own exe is still untouched. A missing one (an older copy) is simply written.
+    // ridge-notify first: if it fails, the app's own exe is still untouched. A missing one (an older copy) is simply written.
     if let Some(notify) = notify {
         let path = exe.with_file_name(NOTIFY_EXE);
         if path.exists() { swap(&path, &notify) } else { fs::write(&path, &notify) }.map_err(|e| e.to_string())?;
@@ -275,8 +275,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn data_next_to_the_exe_only_when_portable_and_writable() {
-        let dir = Path::new(r"D:\Tools\Crest");
-        assert_eq!(data_dir_for(dir, true, true), Some(PathBuf::from(r"D:\Tools\Crest\data")));
+        let dir = Path::new(r"D:\Tools\Ridge");
+        assert_eq!(data_dir_for(dir, true, true), Some(PathBuf::from(r"D:\Tools\Ridge\ridge-data")));
         // Read-only portable copy: the installed data location.
         assert_eq!(data_dir_for(dir, true, false), None);
         assert_eq!(data_dir_for(dir, false, true), None);
@@ -300,9 +300,9 @@ mod tests {
 
     #[test]
     fn siblings_keep_the_name() {
-        let exe = Path::new(r"C:\a\Crest.exe");
-        assert_eq!(sibling(exe, "new"), PathBuf::from(r"C:\a\Crest.exe.new"));
-        assert_eq!(sibling(exe, "old"), PathBuf::from(r"C:\a\Crest.exe.old"));
+        let exe = Path::new(r"C:\a\Ridge.exe");
+        assert_eq!(sibling(exe, "new"), PathBuf::from(r"C:\a\Ridge.exe.new"));
+        assert_eq!(sibling(exe, "old"), PathBuf::from(r"C:\a\Ridge.exe.old"));
     }
 
     #[test]
@@ -310,7 +310,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("crest-portable-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("Crest.exe");
+        let exe = dir.join("Ridge.exe");
         fs::write(&exe, b"old").unwrap();
         swap(&exe, b"new").unwrap();
         assert_eq!(fs::read(&exe).unwrap(), b"new");
@@ -328,11 +328,11 @@ mod tests {
         {
             let mut zip = zip::ZipWriter::new(&mut buf);
             let options = zip::write::SimpleFileOptions::default();
-            zip.start_file("Crest/README-portable.txt", options).unwrap();
+            zip.start_file("Ridge/README-portable.txt", options).unwrap();
             std::io::Write::write_all(&mut zip, b"note").unwrap();
-            zip.start_file("Crest/crest-notify.exe", options).unwrap();
+            zip.start_file("Ridge/ridge-notify.exe", options).unwrap();
             std::io::Write::write_all(&mut zip, b"notify").unwrap();
-            zip.start_file("Crest/Crest.exe", options).unwrap();
+            zip.start_file("Ridge/Ridge.exe", options).unwrap();
             std::io::Write::write_all(&mut zip, b"binary").unwrap();
             zip.finish().unwrap();
         }

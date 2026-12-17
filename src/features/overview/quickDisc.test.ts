@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { discLook } from "./quickDisc.ts";
 import { HUE_PALETTE } from "../themes/themes.ts";
 
-test("Crest lights a quick switch in its hue, with a white icon and no pressed corners", () => {
+test("Ridge lights a quick switch in its hue, with a white icon and no pressed corners", () => {
   const look = discLook("crest", "violet", true);
   assert.equal(look.style?.background, HUE_PALETTE.violet[1]);
   assert.match(look.className, /\btext-white\b/);

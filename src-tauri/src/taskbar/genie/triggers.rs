@@ -1,6 +1,6 @@
 //! When a window animates, and how its real window stays out of sight meanwhile (crest-design 2026-12-01, spike R1 to R3).
 //!
-//! - Minimize from the bar (`minimize`): the copy covers the window first, then Crest sends the minimize, then the copy goes into
+//! - Minimize from the bar (`minimize`): the copy covers the window first, then Ridge sends the minimize, then the copy goes into
 //!   the button. Windows' own animation is off (sysanim.rs), so the window is gone at once under its copy.
 //! - Restore from the bar (`restoring`): the window is made transparent (R2: layered, alpha 0), restored, and its copy grows from
 //!   the button onto the window's real place, which then shows.
@@ -10,7 +10,7 @@
 //!   has drawn and holds its size (R3).
 //!
 //! Every hidden window is written to `window-hidden` (beside the taskbar's record) before it is hidden, shown again after its
-//! animation or after the longest open at the latest (`WATCHDOG`), and shown by `show_left` at the next start or by the guard if Crest ended meanwhile.
+//! animation or after the longest open at the latest (`WATCHDOG`), and shown by `show_left` at the next start or by the guard if Ridge ended meanwhile.
 //! Two triggers within 150 ms are a batch (minimize all, Win+D): both are skipped. Nothing here waits on the taskbar thread.
 
 use std::fs;
@@ -166,7 +166,7 @@ fn seen(hwnd: HWND, window: RECT, button: Option<RECT>) -> Seen {
     }
 }
 
-/// A minimize from the bar: true when Crest animates it and runs `then` (the minimize itself) once the copy covers the window;
+/// A minimize from the bar: true when Ridge animates it and runs `then` (the minimize itself) once the copy covers the window;
 /// false, `then` not run, when the caller minimizes as before. The window is made transparent before Windows minimizes it, so
 /// Windows' own animation plays out of sight under the copy (#146), and shown again, minimized, once the genie has played. A
 /// window that refuses the transparency (one run as administrator) shows both.
@@ -285,7 +285,7 @@ fn grow_here(hwnd: HWND, button: Option<RECT>, kind: Kind, settle: Duration) {
     }
 }
 
-/// A window Crest made transparent: its extended style and, when it was layered already, its own alpha, to put back; its process,
+/// A window Ridge made transparent: its extended style and, when it was layered already, its own alpha, to put back; its process,
 /// so a handle reused after a reboot is never touched; the hide's number, so only its own watchdog shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Hidden {
@@ -310,7 +310,7 @@ fn parse_hidden(text: &str) -> Vec<Hidden> {
         .collect()
 }
 
-/// The extended style to put back: the app's current one, with the layered bit as it was before Crest set it. Pure.
+/// The extended style to put back: the app's current one, with the layered bit as it was before Ridge set it. Pure.
 fn restored_ex(current: isize, saved: isize) -> isize {
     let layered = WS_EX_LAYERED.0 as isize;
     (current & !layered) | (saved & layered)
@@ -322,7 +322,7 @@ fn can_hide(layered: bool, attributes_read: bool, flags: u32) -> bool {
     !layered || (attributes_read && flags & LWA_ALPHA.0 != 0 && flags & LWA_COLORKEY.0 == 0)
 }
 
-/// Whether a recorded window is still the one Crest hid: the same process, and still transparent. Pure.
+/// Whether a recorded window is still the one Ridge hid: the same process, and still transparent. Pure.
 fn trusted(recorded_pid: u32, pid_now: Option<u32>, alpha_now: Option<u8>) -> bool {
     pid_now == Some(recorded_pid) && alpha_now == Some(0)
 }
@@ -408,7 +408,7 @@ fn conceal(hwnd: HWND) -> bool {
     true
 }
 
-/// Puts a recorded window back, only while it is still the one Crest hid (`trusted`): its alpha, then its current style with the
+/// Puts a recorded window back, only while it is still the one Ridge hid (`trusted`): its alpha, then its current style with the
 /// layered bit as it was.
 fn put_back(h: &Hidden) {
     let hwnd = HWND(h.hwnd as _);
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn putting_a_window_back_keeps_what_the_app_changed_meanwhile() {
         let layered = WS_EX_LAYERED.0 as isize;
-        // Not layered before: only the bit Crest added goes, the app's new 0x8 stays.
+        // Not layered before: only the bit Ridge added goes, the app's new 0x8 stays.
         assert_eq!(restored_ex(0x100 | layered | 0x8, 0x100), 0x100 | 0x8);
         // Layered before: the bit stays.
         assert_eq!(restored_ex(0x100 | layered, 0x100 | layered), 0x100 | layered);

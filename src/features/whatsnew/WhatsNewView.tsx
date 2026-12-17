@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Heart, Star } from "../../ui/iconset";
+import { Star } from "../../ui/iconset";
 import { between, changelog, useUnseen } from "../../lib/changelog";
 import { checkForUpdate, installUpdate, update } from "../../lib/update";
-import { openSponsors, openStoreReview } from "../../platform/services";
+import { openStoreReview } from "../../platform/services";
 import { t } from "../../i18n";
 import { Button } from "../../ui/controls";
 import { ChangelogList } from "./ChangelogList";
@@ -10,11 +10,9 @@ import type { WhatsNew } from "./model";
 import { dismissWhatsNew, opened } from "./store";
 
 /*
- *   New in Crest 0.3.2
+ *   New in Ridge 0.3.2
  *   0.3.2                    2 Nov 2026
  *   · A month in the Calendar …
- *   ─────────────────────────────────────
- *   Crest is free … support it.   [♥ Support on GitHub]
  */
 export function WhatsNewView() {
   const u = update.use();
@@ -36,21 +34,17 @@ export function WhatsNewView() {
   return (
     <div className="flex h-full flex-col px-4 pt-1 pb-3">
       <h2 className="px-3 pb-1 text-title font-semibold text-label">
-        {available ? t("Crest {v} ist verfügbar", { v: version ?? "" }) : t("Neu in Crest {v}", { v: version ?? "" })}
+        {available ? t("Ridge {v} ist verfügbar", { v: version ?? "" }) : t("Neu in Ridge {v}", { v: version ?? "" })}
       </h2>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none]" style={{ maskImage: "linear-gradient(180deg, #000 calc(100% - 20px), transparent)" }}>
         <ChangelogList entries={entries} />
       </div>
-      <div className="mx-3 flex items-center gap-3 border-t border-separator pt-3">
-        <p className="min-w-0 flex-1 text-caption text-label-3">{t("Crest ist kostenlos, ohne Werbung, und wird von einer Person entwickelt. Wenn es dir gefällt, kannst du es unterstützen.")}</p>
+      {(u.store || available) && <div className="mx-3 flex items-center justify-end gap-3 border-t border-separator pt-3">
         {u.store && (
           <Button icon={Star} onClick={openStoreReview}>
-            {t("Crest bewerten")}
+            {t("Ridge bewerten")}
           </Button>
         )}
-        <Button icon={Heart} primary={!available} onClick={openSponsors}>
-          {t("Auf GitHub unterstützen")}
-        </Button>
         {available &&
           (u.phase === "downloading" ? (
             <span className="tabular shrink-0 text-footnote text-label-2">{t("Wird geladen … {n} %", { n: Math.round(u.progress * 100) })}</span>
@@ -64,7 +58,7 @@ export function WhatsNewView() {
               {t("Erneut versuchen")}
             </Button>
           ))}
-      </div>
+      </div>}
     </div>
   );
 }

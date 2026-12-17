@@ -14,7 +14,7 @@ import { followWheel, forgetSchema, pomeloValues, reloadPomeloValues, schema, se
 
 /*
  * The Pomelo scope of the settings window: its first page (the wheel, the package, the licence), then the pages of Pomelo's own
- * settings as the engine's schema gives them, drawn with Crest's controls. Every change goes through the engine, which checks it.
+ * settings as the engine's schema gives them, drawn with Ridge's controls. Every change goes through the engine, which checks it.
  */
 
 type Need = ReturnType<typeof packageNeed>;
@@ -25,7 +25,7 @@ function stateText(s: WheelState, on: boolean, need: Need | null): string {
   if (need !== "ready" || s.phase === "missing") return t("Diesem Paket fehlt das Rad: Programm aktualisieren");
   if (s.phase === "conflict") {
     if (s.with === "store") return t("Pomelo aus dem Microsoft Store läuft schon. Schließe es und versuche es noch einmal.");
-    if (s.with === "hosted") return t("Eine andere Crest-Kopie hat das Pomelo-Rad schon. Schließe sie und versuche es noch einmal.");
+    if (s.with === "hosted") return t("Eine andere Ridge-Kopie hat das Pomelo-Rad schon. Schließe sie und versuche es noch einmal.");
     return t("Eine andere Kopie von Pomelo läuft schon. Schließe sie und versuche es noch einmal.");
   }
   if (s.phase === "crashed") return t("Mehrmals abgestürzt. Versuche es noch einmal.");
@@ -120,8 +120,8 @@ export function PomeloMain() {
           label={t("Pomelo")}
           hint={
             status?.bundled
-              ? t("Ein eigenes Programm, das im Paket von Crest aus dem Microsoft Store mitkommt. Es ist nicht Teil von Crest und nicht quelloffen.")
-              : t("Ein eigenes Programm, das Crest erst auf Wunsch herunterlädt. Es ist nicht Teil von Crest und nicht quelloffen.")
+              ? t("Ein eigenes Programm, das im Paket von Ridge aus dem Microsoft Store mitkommt. Es ist nicht Teil von Ridge und nicht quelloffen.")
+              : t("Ein eigenes Programm, das Ridge erst auf Wunsch herunterlädt. Es ist nicht Teil von Ridge und nicht quelloffen.")
           }
         />
         {/* The Store's package carries it: nothing to download, update or remove. */}
@@ -206,7 +206,7 @@ function SchemaRowView({ row, control, value, ready }: { row: SchemaRow; control
   if (control === "switch") field = <Switch label={row.label} checked={value === true} onChange={save} />;
   else if (control === "slider")
     field = (
-      // As Crest's own sliders (ThemeSettings): a track of fixed width, then the value.
+      // As Ridge's own sliders (ThemeSettings): a track of fixed width, then the value.
       <div className="flex w-52 shrink-0 items-center gap-2">
         <Slider
           label={row.label}

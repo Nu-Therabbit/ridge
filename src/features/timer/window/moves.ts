@@ -16,13 +16,13 @@ export function readSpot(raw: string | null): Spot | null {
 }
 
 /**
- * Which moves of the timer window to save. Crest moves the window itself when Windows' Text size changes (timer_window.rs) and
+ * Which moves of the timer window to save. Ridge moves the window itself when Windows' Text size changes (timer_window.rs) and
  * announces the spot first: that move is not saved, so the saved spot stays the one the user chose and a reopen does not drift.
  */
 export function savedMoves() {
   let announced: string | null = null;
   return {
-    /** Crest is about to move the window here. */
+    /** Ridge is about to move the window here. */
     placed(x: number, y: number) {
       announced = `${x},${y}`;
     },

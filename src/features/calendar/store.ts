@@ -15,7 +15,7 @@ export const calendar = createStore<{ data: CalendarData | null; error: string |
 
 /** The event announced in the closed notch, set by the scheduler; null while none is due or the notice or tool is off. */
 export const calendarDue = createStore<CalendarEvent | null>(null);
-/** The next event within the part's horizon (only while the part is on with the tool, or Crest's bar shows it). */
+/** The next event within the part's horizon (only while the part is on with the tool, or Ridge's bar shows it). */
 export const calendarNext = createStore<CalendarEvent | null>(null);
 
 /** Closed notices survive a restart (stored ids are pruned to the agenda's events on each close). */

@@ -7,7 +7,7 @@
 //! - Icons: `IShellItemImageFactory` for both kinds, as PNG data URLs, cached per id.
 //! - Launch: only ids from the list or Rust's own pins (taskbar/ownpins.rs: apps added from their file, on the bar or here), so
 //!   the WebView cannot start an arbitrary command.
-//! - Shortcuts: Alt+1..6, registered and dispatched by shell.rs with Crest's other shortcuts.
+//! - Shortcuts: Alt+1..6, registered and dispatched by shell.rs with Ridge's other shortcuts.
 //! - The taskbar finds an open app's entries here (`entries_for`): a Start shortcut that starts an exe with no arguments
 //!   keeps that exe.
 
@@ -474,7 +474,7 @@ mod tests {
             assert_eq!(on_sta(move || ids.iter().any(|id| in_apps_folder(id))), Some(true));
         }
         // Explorer opens Documents for an id like this one (issue #50), so notices must not hand it over.
-        assert_eq!(on_sta(|| in_apps_folder("Crest.Test.NotAnApp")), Some(false));
+        assert_eq!(on_sta(|| in_apps_folder("Ridge.Test.NotAnApp")), Some(false));
     }
 
     #[test]
@@ -506,7 +506,7 @@ mod tests {
     fn only_listed_ids_and_own_pins_launch() {
         let state = LauncherState::default();
         let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
-        let gone = r"C:\Crest\Test\gone.exe";
+        let gone = r"C:\Ridge\Test\gone.exe";
         let pin = |path: &str| serde_json::json!({ "id": path, "name": "Pin", "kind": "exe", "path": path });
         crate::taskbar::ownpins::with_saved(&serde_json::json!([pin(&here), pin(gone)]).to_string(), || {
             assert!(is_known(&state, &here) && is_known(&state, gone));
@@ -517,8 +517,8 @@ mod tests {
             // No window answers to it either, so asking to reuse one changes nothing.
             assert!(open(&state, gone.into(), false, true, None).is_err());
             // Neither list knows it.
-            assert!(!is_known(&state, r"C:\Crest\Test\other.exe"));
-            assert!(open(&state, r"C:\Crest\Test\other.exe".into(), false, false, None).is_err());
+            assert!(!is_known(&state, r"C:\Ridge\Test\other.exe"));
+            assert!(open(&state, r"C:\Ridge\Test\other.exe".into(), false, false, None).is_err());
         });
     }
 

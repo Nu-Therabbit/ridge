@@ -25,7 +25,7 @@ import type { TopApp } from "./systemWidgets";
 import type { UnreadApp } from "./unread";
 
 /*
- * What the notch sends Crest's bar over the bridge (src/lib/bridge.ts), read by both windows: the widgets' data, computed in the
+ * What the notch sends Ridge's bar over the bridge (src/lib/bridge.ts), read by both windows: the widgets' data, computed in the
  * notch (feed.tsx) and ready to draw, and the stores the panel's tools show.
  */
 
@@ -114,12 +114,12 @@ export const barFeed = createStore<BarFeed>(EMPTY_FEED);
 /** True while a bar's panel shows a tool; the notch sets it from barPanels.ts (feed.tsx). */
 export const panelOpen = createStore(false);
 
-/** The notices in Crest's list (notices/store.ts history), which the bar's clock opens: null while Live notices is off. */
+/** The notices in Ridge's list (notices/store.ts history), which the bar's clock opens: null while Live notices is off. */
 export const noticeCount = createStore<number | null>(null);
 
 /**
  * `privacy` too, for the bar's privacy button, the clock's count, the Launcher's Alt+N state (taken keys, resting in a game) for its
- * panel, and Keep awake for its widget: all change rarely, privacy with Windows' state, the count with Crest's notices, Alt+N with a
+ * panel, and Keep awake for its widget: all change rarely, privacy with Windows' state, the count with Ridge's notices, Alt+N with a
  * full-screen app and Keep awake when it is turned on or off or runs out.
  */
 export const feedStores = { barFeed, privacy, noticeCount, shortcutResult, hotkeysResting, awake };

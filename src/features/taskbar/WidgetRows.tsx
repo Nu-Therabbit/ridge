@@ -28,7 +28,7 @@ const MAIN_READINGS = ["cpu", "ram", "gpu", "net"] as const;
 export const widgetNeeds = (s: Settings, zoned: boolean): Partial<Record<Removable, string | false>> => ({
   github: !s.github.user.trim() && t("Braucht deinen GitHub-Namen"),
   leetcode: !s.leetcode.user.trim() && t("Braucht deinen LeetCode-Namen"),
-  script: !(s.notices.enabled && s.notices.cli) && t("Braucht Live-Mitteilungen und crest-notify"),
+  script: !(s.notices.enabled && s.notices.cli) && t("Braucht Live-Mitteilungen und ridge-notify"),
   calendar: !s.calendar.sources.length && t("Kein Kalender verbunden"),
   rings: !shownIds(s.aiUsage.order, s.usage).length && t("Keine Anbieter aktiv"),
   discord: !s.discord.clientId.trim() && t("Client-ID und Secret fehlen"),
@@ -118,7 +118,7 @@ export function StockField({ value }: { value: string }) {
   return <TextField value={text} onChange={setText} onSubmit={save} onBlur={save} invalid={!symbol} placeholder="AAPL" width="w-28" />;
 }
 
-/** A zone's "+": the widgets, the tray, Stato and the Crest button not on the bar; the one picked goes last in the zone, before the Crest button (addWidget). */
+/** A zone's "+": the widgets, the tray, Stato and the Ridge button not on the bar; the one picked goes last in the zone, before the Ridge button (addWidget). */
 export function AddWidget({ zone }: { zone: Zone }) {
   const zones = settings.use().taskbar.zones;
   const on = barWidgets(zones);
@@ -130,7 +130,7 @@ export function AddWidget({ zone }: { zone: Zone }) {
       width="shrink-0"
       value=""
       menuMax={480}
-      options={off.map((id) => ({ value: id, label: t(id === "tray" ? "Infobereich" : id === "status" ? "Status" : id === "crest" ? "Crest-Menü" : partInfo[id].label) }))}
+      options={off.map((id) => ({ value: id, label: t(id === "tray" ? "Infobereich" : id === "status" ? "Status" : id === "crest" ? "Ridge-Menü" : partInfo[id].label) }))}
       onChange={(id) => (isWidget(id) || id === "tray" || id === "status" || id === "crest") && setTaskbar((cur) => ({ zones: addWidget(cur.zones, id, zone) }))}
       trigger={{
         label: t("Widget hinzufügen"),

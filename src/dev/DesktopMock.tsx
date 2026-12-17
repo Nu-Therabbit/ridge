@@ -87,12 +87,12 @@ export function DesktopMock() {
       {/* The demo on its own page: the notch opens on hover, and this is the way in without a mouse. */}
       {demo && !framed && !crestBar && (
         <div className="absolute inset-x-0 top-28 flex flex-col items-center gap-3 text-center text-sm text-white">
-          <p className="opacity-80">{crestBar ? "Point at the notch to open it, and try Crest's taskbar at the bottom." : "Point at the notch to open it."}</p>
+          <p className="opacity-80">{crestBar ? "Point at the notch to open it, and try Ridge's taskbar at the bottom." : "Point at the notch to open it."}</p>
           <DevButton onClick={() => demoOpen(null)}>Open the notch</DevButton>
         </div>
       )}
 
-      {/* With Crest's bar on the desktop, the way back takes the top left corner, clear of the bar and the notch. */}
+      {/* With Ridge's bar on the desktop, the way back takes the top left corner, clear of the bar and the notch. */}
       {demo && !framed && barOffered && <a href="../" className={`absolute top-3 left-4 text-sm ${BACK}`}>Back to the site</a>}
 
       {/* The full-screen desktop: what to try, under the way back. */}
@@ -189,7 +189,7 @@ interface Quick {
 
 /** Looks and settings worth seeing, a click each, without the settings window; each is the same setting the window changes. */
 const QUICK: Quick[] = [
-  { name: "Style", choices: [["Crest", "crest"], ["Material", "material"]], now: (s) => s.themes.design, set: (v) => (s) => ({ themes: { ...s.themes, design: v as Settings["themes"]["design"] } }) },
+  { name: "Style", choices: [["Ridge", "crest"], ["Material", "material"]], now: (s) => s.themes.design, set: (v) => (s) => ({ themes: { ...s.themes, design: v as Settings["themes"]["design"] } }) },
   { name: "Theme", choices: [["Dark", "dark"], ["Light", "light"], ["Dracula", "dracula"], ["Nord", "nord"]], now: (s) => s.themes.id, set: (v) => (s) => ({ themes: { ...s.themes, id: v } }) },
   { name: "Notch glass", choices: [["Off", "off"], ["Liquid Glass", "on"]], now: (s) => (s.themes.glass ? "on" : "off"), set: (v) => (s) => ({ themes: { ...s.themes, glass: v === "on" } }) },
   { name: "Closed notch", choices: [["Notch", "notch"], ["Capsule", "capsule"], ["Line", "line"]], now: (s) => s.display.idleStyle, set: (v) => (s) => ({ display: { ...s.display, idleStyle: v as Settings["display"]["idleStyle"] } }) },

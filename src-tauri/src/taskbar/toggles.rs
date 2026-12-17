@@ -325,7 +325,7 @@ pub(crate) fn night_light() -> Option<bool> {
     night_read().and_then(|data| night_of(&data))
 }
 
-/// Airplane mode and night light for the quick panel's chips; None where Crest cannot tell, and the chip then opens Settings.
+/// Airplane mode and night light for the quick panel's chips; None where Ridge cannot tell, and the chip then opens Settings.
 #[derive(Serialize, Debug)]
 pub struct Toggles {
     airplane: Option<bool>,
@@ -343,7 +343,7 @@ pub async fn taskbar_airplane_set(on: bool) -> Result<(), String> {
     quick::blocking(move || radio::set_airplane(on).map_err(|_| "failed".to_string())).await?
 }
 
-/// Turns night light on or off; "settings" when its blob has a shape Crest does not know.
+/// Turns night light on or off; "settings" when its blob has a shape Ridge does not know.
 #[tauri::command]
 pub async fn taskbar_night_set(on: bool) -> Result<(), String> {
     if !night_writes_supported() {

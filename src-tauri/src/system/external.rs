@@ -1,5 +1,5 @@
 //! CPU and GPU temperature and power from a monitoring program the user already runs, for PCs where Windows gives
-//! Crest no CPU temperature: HWiNFO's shared memory ("Shared Memory Support"), else LibreHardwareMonitor's (or
+//! Ridge no CPU temperature: HWiNFO's shared memory ("Shared Memory Support"), else LibreHardwareMonitor's (or
 //! OpenHardwareMonitor's) WMI namespace, else Core Temp's shared memory (the CPU only). From the first two also the fans: the
 //! CPU's, the board's fastest other one and each GPU's, for the bar's Temperatures widget. All are read on a thread of
 //! their own, so a hung WMI never stalls the sampler, which only takes the last reading. None is ever written to.
@@ -708,7 +708,7 @@ mod tests {
         use windows::Win32::Foundation::INVALID_HANDLE_VALUE;
         use windows::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, PAGE_READWRITE};
         // A mapping made here stands in for Core Temp's own, under a name no program uses.
-        let name: Vec<u16> = format!("CrestTestCoreTemp{}\0", std::process::id()).encode_utf16().collect();
+        let name: Vec<u16> = format!("RidgeTestCoreTemp{}\0", std::process::id()).encode_utf16().collect();
         let image = core_temp_image(1, 1, &[47.0], &[100], false, false, &[]);
         unsafe {
             let h = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, image.len() as u32, PCWSTR(name.as_ptr())).unwrap();

@@ -121,7 +121,7 @@ export function NotchShape({ geometry, transition, elevated, edge = "top", thin 
           borderTopRightRadius: rt,
           borderBottomLeftRadius: r,
           borderBottomRightRadius: r,
-          // Crest's own or Material's level 4 (tokens.css), both within the window's margin around the largest panel.
+          // Ridge's own or Material's level 4 (tokens.css), both within the window's margin around the largest panel.
           boxShadow: "var(--shadow-panel)",
         }}
       />

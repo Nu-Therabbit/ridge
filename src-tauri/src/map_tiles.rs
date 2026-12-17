@@ -1,5 +1,5 @@
 //! OpenStreetMap's tiles under the weather's rain map (RainMap.tsx). Fetched here rather than by the page, so each request carries
-//! a User-Agent naming Crest, as OpenStreetMap's tile usage policy asks, and kept in memory for a day, so the map shown again,
+//! a User-Agent naming Ridge, as OpenStreetMap's tile usage policy asks, and kept in memory for a day, so the map shown again,
 //! here or in a bar, asks for nothing new.
 
 use std::collections::HashMap;
@@ -10,7 +10,7 @@ use base64::Engine;
 
 use crate::net_error;
 
-const USER_AGENT: &str = concat!("Crest/", env!("CARGO_PKG_VERSION"), " (+https://github.com/andrealo20/crest)");
+const USER_AGENT: &str = concat!("Ridge/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Nu-Therabbit/ridge)");
 /// Tiles change slowly; OpenStreetMap asks apps to keep them at least this long.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
 /// A map is 16 tiles at most (rain.ts `mapTiles`): room for a few places.
@@ -74,6 +74,6 @@ mod tests {
 
     #[test]
     fn the_user_agent_names_crest_and_its_version() {
-        assert!(USER_AGENT.starts_with("Crest/") && USER_AGENT.contains("github.com/andrealo20/crest"));
+        assert!(USER_AGENT.starts_with("Ridge/") && USER_AGENT.contains("github.com/Nu-Therabbit/ridge"));
     }
 }

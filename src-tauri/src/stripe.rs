@@ -130,7 +130,7 @@ fn status_error(status: reqwest::StatusCode) -> String {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest").build().map_err(|_| "failed".to_string())
+    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Ridge").build().map_err(|_| "failed".to_string())
 }
 
 /// Every page of a Stripe list at `url` (which already has its query), up to MAX_PAGES, through `starting_after`.

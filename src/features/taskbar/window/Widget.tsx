@@ -298,7 +298,7 @@ function useSlices(keys: (keyof BarFeed)[]): BarFeed {
 }
 
 /**
- * A widget on Crest's bar: a bar button holding the part, sized with the bar's icons by CSS zoom, which keeps the text sharp and
+ * A widget on Ridge's bar: a bar button holding the part, sized with the bar's icons by CSS zoom, which keeps the text sharp and
  * the room real. Its content is the button's description, so a screen reader says the value after the name.
  */
 export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointerDown }: {
@@ -359,7 +359,7 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
       width={widgetWidth(width, k, pill?.pad ?? null)}
       describedBy={desc}
       onClick={(e) => {
-        // The pointer in the face's own px, from the 30 px cell as drawn: at zoom k, and in the panel above the bar at Crest's scale too.
+        // The pointer in the face's own px, from the 30 px cell as drawn: at zoom k, and in the panel above the bar at Ridge's scale too.
         // None by keyboard or while the icon shows.
         const cell = document.getElementById(desc), r = cell?.getBoundingClientRect();
         const x = r && r.width > 0 && drawn && e.detail > 0 ? ((e.clientX - r.left) * width) / r.width : null;

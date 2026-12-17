@@ -1,4 +1,4 @@
-//! Crest's bar on the other monitors: every monitor but the primary gets a window of its own, `taskbar-1`, `taskbar-2` and so
+//! Ridge's bar on the other monitors: every monitor but the primary gets a window of its own, `taskbar-1`, `taskbar-2` and so
 //! on, from the primary's template with the same page (bar.rs `build`). They come and go with the monitors (`sync`: when the
 //! bar turns on or off, and at the mirror's monitor check), stand along the bottom of their monitor's work area as the
 //! primary's does (`bar::put`), and show and hide each on its own (`sync_shown`): all with the hide hotkey, each over a
@@ -170,7 +170,7 @@ pub(crate) fn all() -> Vec<(String, isize)> {
     primary.into_iter().chain(bars().iter().map(|o| (o.label.clone(), o.hwnd))).collect()
 }
 
-/// The window is one of Crest's bars; a null handle never is, though the primary's reads 0 while it is off. Called on every
+/// The window is one of Ridge's bars; a null handle never is, though the primary's reads 0 while it is off. Called on every
 /// foreground change and display poll, so it copies nothing.
 pub(crate) fn is_bar(hwnd: isize) -> bool {
     hwnd != 0 && (bar::hwnd() == hwnd || bars().iter().any(|o| o.hwnd == hwnd))

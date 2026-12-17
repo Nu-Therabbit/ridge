@@ -1,4 +1,4 @@
-//! Shell: the global shortcuts (Crest's own, the tools' own, the launcher's Alt+N and the bar's Windows keys from
+//! Shell: the global shortcuts (Ridge's own, the tools' own, the launcher's Alt+N and the bar's Windows keys from
 //! taskbar/keys.rs, all in one registry), a
 //! second launch, and the crash log.
 //!
@@ -9,7 +9,7 @@
 //! A tool's own shortcut opens the notch on that tool (`notch://tool`); the page closes it when that tool already shows.
 //!
 //! Crash log: panics and uncaught frontend errors are appended to crash.log in the app's log folder
-//! (%LOCALAPPDATA%\io.github.andrealo20.crest\logs, or data\logs in a portable copy), rolled to crash.old.log past 512 KB.
+//! (%LOCALAPPDATA%\io.github.nu-therabbit.ridge\logs, or ridge-data\logs in a portable copy), rolled to crash.old.log past 512 KB.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -41,7 +41,7 @@ struct Bound {
     find: Option<Shortcut>,
     /// The microphone mute (mic.rs).
     mic: Option<Shortcut>,
-    /// The search of Crest's bar (taskbar/keys.rs `pressed`).
+    /// The search of Ridge's bar (taskbar/keys.rs `pressed`).
     search: Option<Shortcut>,
     /// Completing the bar's Next to-do objective without opening the notch.
     todo_done: Option<Shortcut>,
@@ -51,7 +51,7 @@ struct Bound {
     launch: Vec<(Shortcut, String)>,
     /// The bar's Windows keys (taskbar/keys.rs) and the name of each.
     taskbar: Vec<(Shortcut, String)>,
-    /// The tray's "Open Crest" item, which shows the open shortcut.
+    /// The tray's "Open Ridge" item, which shows the open shortcut.
     tray_open: Option<MenuItem<Wry>>,
     /// Its text in the interface language ("" = English) and the shortcut shown after it.
     open_text: String,
@@ -108,7 +108,7 @@ fn parse(text: &str) -> Option<Shortcut> {
 }
 
 fn label_text(text: &str, label: &str) -> String {
-    let text = if text.is_empty() { "Open Crest" } else { text };
+    let text = if text.is_empty() { "Open Ridge" } else { text };
     if label.is_empty() { text.into() } else { format!("{text}\t{label}") }
 }
 
@@ -141,11 +141,11 @@ fn bind_arrows(app: &AppHandle, text: &str, slots: &mut Vec<(Shortcut, &'static 
     "active"
 }
 
-/// Replaces Crest's shortcuts with the saved ones. Async: registration waits for the main thread.
+/// Replaces Ridge's shortcuts with the saved ones. Async: registration waits for the main thread.
 #[tauri::command]
 pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_, Hotkeys>) -> Result<HotkeyStatus, String> {
     // Not locked while registering: that waits for the main thread, where the shortcut handler locks too.
-    // Only Crest's own keys are taken out; the launcher's stay as they are (`bind_launch`).
+    // Only Ridge's own keys are taken out; the launcher's stay as they are (`bind_launch`).
     let (open, hide, resize, find, mic, search, todo_done, tools) = {
         let mut b = state.0.lock().unwrap();
         (b.open.take(), b.hide.take(), std::mem::take(&mut b.resize), b.find.take(), b.mic.take(), b.search.take(), b.todo_done.take(), std::mem::take(&mut b.tools))
@@ -165,7 +165,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         todo_done: bind(&app, &config.todo_done, &mut todo_done),
         tools: HashMap::new(),
     };
-    // After Crest's own, which the frontend never lets a tool take.
+    // After Ridge's own, which the frontend never lets a tool take.
     let mut tools = Vec::new();
     for tool in config.tools {
         let mut slot = None;
@@ -184,10 +184,10 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
 }
 
 /// The launcher's Alt+N keys (launcher.rs): frees the ones held before and registers these, each
-/// opening its app id. Per key whether Windows gave it (false = another program, or a Crest shortcut, holds it).
+/// opening its app id. Per key whether Windows gave it (false = another program, or a Ridge shortcut, holds it).
 pub fn bind_launch(app: &AppHandle, keys: Vec<(Shortcut, String)>) -> Vec<bool> {
     let state = app.state::<Hotkeys>();
-    // A Crest shortcut on a launch key yields to it (hotkeys.ts does the same), even before `hotkeys_apply` runs.
+    // A Ridge shortcut on a launch key yields to it (hotkeys.ts does the same), even before `hotkeys_apply` runs.
     // The resize arrows can never be an Alt+digit key.
     let old: Vec<Shortcut> = {
         let mut b = state.0.lock().unwrap();
@@ -209,7 +209,7 @@ pub fn bind_launch(app: &AppHandle, keys: Vec<(Shortcut, String)>) -> Vec<bool> 
     ok
 }
 
-/// The bar's Windows keys (taskbar/keys.rs): frees the ones held before and registers these. Crest's own shortcuts do not yield:
+/// The bar's Windows keys (taskbar/keys.rs): frees the ones held before and registers these. Ridge's own shortcuts do not yield:
 /// one the user put on Win+T keeps it, and the bar's Win+T reports false.
 pub fn bind_taskbar(app: &AppHandle, keys: Vec<(Shortcut, String)>) -> Vec<bool> {
     let state = app.state::<Hotkeys>();
@@ -289,7 +289,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         let app = app.clone();
         std::thread::spawn(move || crate::mic::toggle(&app));
     } else if search {
-        // A Crest hidden with its key comes back with its bar, but nothing opens: a "hide" rule keeps its say (`bring_back`).
+        // A Ridge hidden with its key comes back with its bar, but nothing opens: a "hide" rule keeps its say (`bring_back`).
         // The bar on the monitor in front opens its search.
         display::bring_back(app);
         #[cfg(windows)]
@@ -303,7 +303,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     }
 }
 
-/// Tray "Open": bring Crest back if hidden, then open (on `tab`).
+/// Tray "Open": bring Ridge back if hidden, then open (on `tab`).
 pub fn open(app: &AppHandle, tab: Option<&str>) {
     display::unhide(app);
     let _ = app.emit("notch://open", tab);
@@ -315,7 +315,7 @@ pub fn notch_open(tab: Option<String>, app: AppHandle) {
     open(&app, tab.as_deref());
 }
 
-/// A second launch of Crest brings back a Crest hidden with the shortcut and opens the settings window. The notch does
+/// A second launch of Ridge brings back a Ridge hidden with the shortcut and opens the settings window. The notch does
 /// not open, so a "hide" rule keeps hiding it (display::bring_back, not unhide).
 pub fn second_launch(app: &AppHandle) {
     display::bring_back(app);
@@ -327,7 +327,7 @@ pub fn set_tray_open(app: &App, item: MenuItem<Wry>) {
     app.state::<Hotkeys>().0.lock().unwrap().tray_open = Some(item);
 }
 
-/// The "Open Crest" item in the interface language (lib.rs `tray_texts`).
+/// The "Open Ridge" item in the interface language (lib.rs `tray_texts`).
 pub fn set_open_text(app: &AppHandle, text: String) {
     let state = app.state::<Hotkeys>();
     let mut b = state.0.lock().unwrap();
@@ -337,16 +337,13 @@ pub fn set_open_text(app: &AppHandle, text: String) {
     }
 }
 
-/// At start: credentials copied from the old prefix, crash log, the default open shortcut.
+/// At start: crash log, the default open shortcut.
 pub fn init(app: &App) {
-    if let Ok(dir) = crate::portable::app_data_dir(app.handle()) {
-        crate::secrets::migrate_legacy(&dir);
-    }
     // A portable copy keeps its log in its own folder.
     if let Some(dir) = crate::portable::data_dir().map(|d| d.join("logs")).or_else(|| app.path().app_log_dir().ok()) {
         install_crash_log(dir);
     }
-    // If another app owns the shortcut, Crest still runs, just without it.
+    // If another app owns the shortcut, Ridge still runs, just without it.
     let mut open = None;
     let _ = bind(app.handle(), DEFAULT_OPEN, &mut open);
     let state = app.state::<Hotkeys>();
@@ -355,7 +352,7 @@ pub fn init(app: &App) {
     b.open_label = DEFAULT_OPEN.into();
 }
 
-/// The tray's "Open Crest" text before the frontend has sent the saved shortcut.
+/// The tray's "Open Ridge" text before the frontend has sent the saved shortcut.
 pub fn default_open_label() -> String {
     label_text("", DEFAULT_OPEN)
 }
@@ -398,5 +395,5 @@ fn write_entry(dir: &Path, text: &str) -> std::io::Result<()> {
     let stamp = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     #[cfg(not(windows))]
     let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
-    writeln!(file, "[{stamp}] Crest {} {}", env!("CARGO_PKG_VERSION"), text.trim_end())
+    writeln!(file, "[{stamp}] Ridge {} {}", env!("CARGO_PKG_VERSION"), text.trim_end())
 }

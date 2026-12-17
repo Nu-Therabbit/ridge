@@ -7,7 +7,7 @@ const MASK = `${pixelGrid()}, ${RISE_FADE}`;
 const WAVES = riseWaves();
 
 /**
- * Behind the search's field: Crest's colours in small square pixels that stand still, lit by waves rising from the bottom and gone
+ * Behind the search's field: Ridge's colours in small square pixels that stand still, lit by waves rising from the bottom and gone
  * before the top (glow.ts), so the text stays clear. SearchPanel puts it under the field's card; it fades in and out with the search.
  */
 export function SearchGlow() {

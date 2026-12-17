@@ -133,7 +133,7 @@ test("a saved System card draws from the last accent read before the system answ
   accentEvent({ accent: "#ff5500", dark: false });
   assert.equal(dataset.theme, "light");
   assert.equal(vars["--color-primary"], primary("#ff5500", false));
-  // Back to Light in the Crest style, where the next test starts.
+  // Back to Light in the Ridge style, where the next test starts.
   settings.set({ ...settings.get(), themes: { ...settings.get().themes, id: "light", design: "crest" } });
 });
 
@@ -156,7 +156,7 @@ test("apply() draws again when the Style or the system's contrast changes, and t
   const store = (await import("./store.ts")) as typeof import("./store");
   store.startThemes();
   const seen = () => [dataset.design, design.get(), motion, vars["--color-notch"], vars["--color-primary"], store.darkInk()["--color-notch"], store.darkInk()["--color-primary"], vars["--font-sans"], family, spacing, tabular];
-  // Light in the Crest style; the black closed notch keeps Dark's ink, and the row measures as before.
+  // Light in the Ridge style; the black closed notch keeps Dark's ink, and the row measures as before.
   const crest = ["crest", "crest", "crest", "#fafafc", "#1d1d1f", "#000000", "rgb(255 255 255 / 0.96)", FONTS.inter, FONTS.inter, 0.11, false];
   assert.deepEqual(seen(), crest);
   // Light's seed: a light panel, and on the closed notch the dark scheme of the same seed. Captions without tracking, tabular text from the page.
@@ -226,14 +226,14 @@ test("a crossfade draws in its callback, and one that runs after a newer apply()
   finish();
   await settle();
   assert.equal("designSwitching" in dataset, false);
-  // And back to Crest through a crossfade too.
+  // And back to Ridge through a crossfade too.
   pick("crest");
   pending.shift()!();
   assert.equal(dataset.design, "crest");
   assert.deepEqual([vars["--font-sans"], family, spacing, tabular], [FONTS.inter, FONTS.inter, 0.11, false]);
   finish();
   await settle();
-  // Material, then back to Crest before the engine calls back: Crest draws at once, and the late callback must not bring Material back.
+  // Material, then back to Ridge before the engine calls back: Ridge draws at once, and the late callback must not bring Material back.
   pick("material");
   pick("crest");
   pending.forEach((update) => update());
@@ -256,7 +256,7 @@ test("an older crossfade that ends while a newer one runs leaves the colours' bl
     },
   });
   crossfades = true;
-  // Crest, Material, Crest, Material in quick succession: each change starts its crossfade before the last one has ended.
+  // Ridge, Material, Ridge, Material in quick succession: each change starts its crossfade before the last one has ended.
   pick("material");
   pending.shift()!();
   pick("crest");
@@ -284,7 +284,7 @@ test("a preview counts only under Material, in the settings window with focus, w
   assert.equal(previewFor(null, ok), null);
 });
 
-test("a preview draws its theme under Material and back, without writing the settings, and the Crest style ignores it", async () => {
+test("a preview draws its theme under Material and back, without writing the settings, and the Ridge style ignores it", async () => {
   const store = (await import("./store.ts")) as typeof import("./store");
   const theme = (id: string) => BUILT_IN_THEMES.find((t) => t.id === id)!;
   store.startThemes();
@@ -299,7 +299,7 @@ test("a preview draws its theme under Material and back, without writing the set
   store.previewTheme.set(null);
   assert.equal(vars["--color-notch"], light);
   assert.equal(writes, 0);
-  // Another window puts the Style on Crest while the preview is still set: the saved theme shows, not the preview.
+  // Another window puts the Style on Ridge while the preview is still set: the saved theme shows, not the preview.
   store.previewTheme.set(theme("dracula"));
   pick("crest");
   assert.equal(vars["--color-notch"], resolveTheme(theme("light")).vars["--color-notch"]);

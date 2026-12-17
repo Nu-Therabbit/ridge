@@ -29,10 +29,10 @@ use tauri::WebviewWindow;
 
 /// Run through XWayland on a Wayland session. A native Wayland window can't choose its place, stay on top or hide from
 /// Alt+Tab (and GNOME has no layer-shell), while an X11 window can; the pointer is not needed for hover (input.rs).
-/// `CREST_WAYLAND=1` keeps native Wayland, and so does a GDK_BACKEND already set. Must run before GTK starts, from main.
+/// `RIDGE_WAYLAND=1` keeps native Wayland, and so does a GDK_BACKEND already set. Must run before GTK starts, from main.
 pub fn prefer_x11() {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
-    if wayland && std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("CREST_WAYLAND").is_none() {
+    if wayland && std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() && std::env::var_os("RIDGE_WAYLAND").is_none() {
         std::env::set_var("GDK_BACKEND", "x11");
         SET_BY_CREST.store(true, Ordering::Relaxed);
     }
@@ -41,7 +41,7 @@ pub fn prefer_x11() {
 /// Whether `prefer_x11` put GDK_BACKEND there, and not the user.
 pub(crate) static SET_BY_CREST: AtomicBool = AtomicBool::new(false);
 
-/// What Crest starts must not inherit the GDK_BACKEND it set for itself: a browser opened from a link would run under XWayland too.
+/// What Ridge starts must not inherit the GDK_BACKEND it set for itself: a browser opened from a link would run under XWayland too.
 /// One the user set is theirs and stays.
 pub fn own_environment_out(command: &mut Command) {
     if SET_BY_CREST.load(Ordering::Relaxed) {
@@ -49,7 +49,7 @@ pub fn own_environment_out(command: &mut Command) {
     }
 }
 
-/// Desktops whose window manager already keeps an always-on-top, skip-taskbar window floating and out of the way. Crest's
+/// Desktops whose window manager already keeps an always-on-top, skip-taskbar window floating and out of the way. Ridge's
 /// behaviour there is as tested and stays as it is.
 const FULL_DESKTOPS: [&str; 14] = ["gnome", "ubuntu", "kde", "plasma", "xfce", "x-cinnamon", "cinnamon", "mate", "lxqt", "lxde", "budgie", "pantheon", "deepin", "cosmic"];
 
@@ -57,7 +57,7 @@ const FULL_DESKTOPS: [&str; 14] = ["gnome", "ubuntu", "kde", "plasma", "xfce", "
 ///
 /// A tiling window manager (i3, Sway, Hyprland, bspwm ...) tiles an ordinary window, which is wrong for an overlay at the screen
 /// edge. Those managers float a window of one of the dialog-like types, so on a desktop that is not one of FULL_DESKTOPS the
-/// notch is a `utility` window. `CREST_WINDOW_TYPE` (normal, utility, dock, notification, splash, dialog) overrides this.
+/// notch is a `utility` window. `RIDGE_WINDOW_TYPE` (normal, utility, dock, notification, splash, dialog) overrides this.
 pub fn window_type(desktop: &str, choice: Option<&str>) -> Option<gtk::gdk::WindowTypeHint> {
     use gtk::gdk::WindowTypeHint as Hint;
     match choice.map(str::to_ascii_lowercase).as_deref() {
@@ -76,7 +76,7 @@ pub fn window_type(desktop: &str, choice: Option<&str>) -> Option<gtk::gdk::Wind
 /// Sets the window type before the window is shown (the manager reads it when the window is mapped).
 pub fn apply_window_hints(window: &WebviewWindow) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let choice = std::env::var("CREST_WINDOW_TYPE").ok();
+    let choice = std::env::var("RIDGE_WINDOW_TYPE").ok();
     if let (Some(hint), Ok(gtk_window)) = (window_type(&desktop, choice.as_deref()), window.gtk_window()) {
         gtk::prelude::GtkWindowExt::set_type_hint(&gtk_window, hint);
     }
@@ -128,7 +128,7 @@ pub fn activate_pid(_: i32) -> bool {
     false
 }
 
-/// Whether Crest may press keys in other apps (a paste from the history). Not on Linux yet.
+/// Whether Ridge may press keys in other apps (a paste from the history). Not on Linux yet.
 pub fn may_press_keys() -> bool {
     false
 }

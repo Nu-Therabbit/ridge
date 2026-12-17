@@ -14,7 +14,7 @@ import { creditOf, screenOf, setWallpaper, useWallNow, wallShow } from "./store"
 import { THUMBS } from "./thumbs";
 
 /*
- * Wallpapers: Crest's collection or a folder, a click on a picture to set it on every screen or the one chosen in Monitor, the fit
+ * Wallpapers: Ridge's collection or a folder, a click on a picture to set it on every screen or the one chosen in Monitor, the fit
  * and the automatic change. A picture of the collection comes from GitHub the first time it is used; Download fetches the rest at
  * once, Remove deletes them. The tool follows the wallpaper while it is open (store.ts followWall).
  */

@@ -31,7 +31,7 @@ pub struct Found {
 /// Lyrics of a song from `source` ("kugou" or "netease"); None when the source has none.
 #[tauri::command]
 pub async fn lyrics_fetch(source: String, title: String, artist: String, duration: f64) -> Result<Option<Found>, String> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).user_agent("Crest").build().map_err(|_| UNAVAILABLE)?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).user_agent("Ridge").build().map_err(|_| UNAVAILABLE)?;
     let keyword = format!("{} {}", artist.trim(), title.trim()).trim().to_string();
     match source.as_str() {
         "kugou" => kugou(&client, &keyword, &title, duration).await,

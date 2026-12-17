@@ -228,7 +228,7 @@ test("the contour files keep the style's CSS rules and credit Stellaria, whose h
   const src = read("./contours.ts");
   // The header up to the first import, without its comment marks, on one line.
   const head = src.slice(0, src.indexOf("import ")).replace(/^\/\/ ?/gm, "").replace(/\s+/g, " ");
-  for (const s of ["Adapted from Stellaria (GPL-3.0", "dcc2f10", "hash3", "Modified for Crest, 2026-11-21"]) assert.ok(head.includes(s), s);
+  for (const s of ["Adapted from Stellaria (GPL-3.0", "dcc2f10", "hash3", "Modified for Ridge, 2026-11-21"]) assert.ok(head.includes(s), s);
   // The first two lines of hash3 are David Hoskins's integer hash: his MIT notice, as in Hash without Sine, in the header and in licenses/.
   const notice = read("../../../licenses/HashWithoutSine-MIT.txt").replace(/\s+/g, " ");
   for (const s of [

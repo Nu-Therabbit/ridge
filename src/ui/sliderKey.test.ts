@@ -57,7 +57,7 @@ test("the slider listens to the wheel only under Material and acts only when the
   const effect = slider.match(/useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[([^\]]*)\]\);/g)?.find((e) => e.includes('addEventListener("wheel"'));
   assert.ok(effect, "the wheel listener is registered in a useEffect");
   const exit = effect.indexOf("if (!material) return");
-  assert.ok(exit >= 0 && exit < effect.indexOf('addEventListener("wheel"'), "the effect leaves before registering under Crest");
+  assert.ok(exit >= 0 && exit < effect.indexOf('addEventListener("wheel"'), "the effect leaves before registering under Ridge");
   assert.match(effect, /addEventListener\("wheel", [^)]*\{ passive: false \}\)/);
   assert.ok(effect.includes('removeEventListener("wheel"'));
   assert.match(effect, /\}, \[[^\]]*\bmaterial\b[^\]]*\]\);$/);

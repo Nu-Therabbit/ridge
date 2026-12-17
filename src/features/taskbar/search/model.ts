@@ -68,7 +68,7 @@ export const GROUP_LIMIT: Record<HitKind, number> = { answer: 1, app: 5, tool: 3
 /** The rows in group order, each group cut to its limit, in the order its source gave them. */
 export const arrange = (hits: Hit[]): Hit[] => ORDER.flatMap((kind) => hits.filter((h) => h.kind === kind).slice(0, GROUP_LIMIT[kind]));
 
-/** What is on this PC or in Crest: a sure one of these is what Enter runs. */
+/** What is on this PC or in Ridge: a sure one of these is what Enter runs. */
 const LOCAL: ReadonlySet<HitKind> = new Set(["answer", "app", "tool", "setting", "widget", "file"]);
 
 /**

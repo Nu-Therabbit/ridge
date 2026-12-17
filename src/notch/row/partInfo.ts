@@ -7,7 +7,7 @@ import type { Hue } from "../../features/themes/hues";
 import { DiscordLogo, LeetcodeLogo } from "../../ui/brands";
 import type { PartId } from "./parts";
 
-/** Each part's name (a key for t()), icon and hue, as the settings list them; Crest's bar shows a resting widget as its icon. */
+/** Each part's name (a key for t()), icon and hue, as the settings list them; Ridge's bar shows a resting widget as its icon. */
 export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> = {
   timer: { label: "Timer", icon: Timer, hue: "orange" },
   discord: { label: "Discord", icon: DiscordLogo, hue: "indigo" },
@@ -19,7 +19,7 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   github: { label: "GitHub heute", icon: GithubLogo, hue: "violet" },
   leetcode: { label: "LeetCode heute", icon: LeetcodeLogo, hue: "amber" },
   calendar: { label: "Nächster Termin", icon: CalendarBlank, hue: "red" },
-  script: { label: "Skript-Anzeigen (crest-notify)", icon: TerminalWindow, hue: "slate" },
+  script: { label: "Skript-Anzeigen (ridge-notify)", icon: TerminalWindow, hue: "slate" },
   downloads: { label: "Downloads", icon: DownloadSimple, hue: "teal" },
   weather: { label: "Wetter", icon: CloudSun, hue: "sky" },
   disk: { label: "Speicherplatz", icon: HardDrives, hue: "slate" },

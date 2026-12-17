@@ -8,7 +8,7 @@ use gtk::gdk;
 
 static CHANGES: AtomicU32 = AtomicU32::new(1);
 static PRIVATE: AtomicBool = AtomicBool::new(false);
-/// The next change is Crest putting something private there (a one-time code): the history leaves it out.
+/// The next change is Ridge putting something private there (a one-time code): the history leaves it out.
 static PRIVATE_NEXT: AtomicBool = AtomicBool::new(false);
 
 /// What password managers add to what they copy, so it stays out of the history (KeePassXC, Bitwarden, KDE's Klipper convention).

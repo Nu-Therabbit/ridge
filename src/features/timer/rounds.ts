@@ -36,7 +36,7 @@ export const runningSpan = (t: { mode: string; endsAt: number | null; duration: 
 
 /**
  * Whether a finished round is written: while Screen Time records, or while the Day timeline is on in the closed row or in one of the
- * zones of Crest's bar, turned on (hidden for now, over a full-screen app, still counts). A round is no work hour kept without that
+ * zones of Ridge's bar, turned on (hidden for now, over a full-screen app, still counts). A round is no work hour kept without that
  * consent.
  */
 export const roundsWanted = (s: {

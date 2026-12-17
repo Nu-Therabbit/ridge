@@ -38,7 +38,7 @@ export function TimerWindow() {
     return () => window.clearTimeout(id);
   }, [s.finished, alarm.duration]);
 
-  // Remember where the user put it; Rust checks the spot is still on a monitor next time. A move Crest makes itself, as the
+  // Remember where the user put it; Rust checks the spot is still on a monitor next time. A move Ridge makes itself, as the
   // window follows Windows' Text size, is announced first and not saved, so a reopen does not drift (moves.ts).
   useEffect(() => {
     if (!isNative) return;

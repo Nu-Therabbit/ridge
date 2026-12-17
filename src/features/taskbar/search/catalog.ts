@@ -1,4 +1,4 @@
-// Apps, Crest's tools and the bar's widgets by name, for the bar's search. The panel hands in the lists (the Launcher's apps, the
+// Apps, Ridge's tools and the bar's widgets by name, for the bar's search. The panel hands in the lists (the Launcher's apps, the
 // tools that are on, the widgets with their names from partInfo), so this stays pure. Pure.
 
 import type { LauncherApp } from "../../launcher/apps.ts";
@@ -28,7 +28,7 @@ export interface Named<Id extends string = string> {
   label: string;
 }
 
-/** A name as the interface shows it (`tr`) and in Crest's other languages (`others`), so a name typed in any of them is found. */
+/** A name as the interface shows it (`tr`) and in Ridge's other languages (`others`), so a name typed in any of them is found. */
 interface Names {
   tr: Tr;
   others: (key: string) => readonly string[];
@@ -47,7 +47,7 @@ export function appHits(apps: LauncherApp[], query: string, running: (id: string
   }));
 }
 
-/** The entries whose name, in any of Crest's languages, holds every word; names starting with the first word first. */
+/** The entries whose name, in any of Ridge's languages, holds every word; names starting with the first word first. */
 function byName<T extends Named>(query: string, list: readonly T[], { tr, others }: Names): T[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];

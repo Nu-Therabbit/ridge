@@ -4,10 +4,10 @@
 //! Windows keeps them in the user's notification database (`wpndatabase.db`, SQLite in WAL mode, owned by WpnUserService). While
 //! the bar runs, a thread watches that folder; half a second after its writes stop, and once a minute in case a change went
 //! unnoticed, it compares the database's and its WAL's size and last-write time with those of its last copy. Only when they
-//! differ, or ten minutes after that copy, does it copy both into a folder of Crest's own, read the badges from the copy and
+//! differ, or ten minutes after that copy, does it copy both into a folder of Ridge's own, read the badges from the copy and
 //! delete it: the files are a few MB, and copying them every minute would write GBs a day for data that rarely changes.
 //! The live files are only ever opened for reading with every kind of sharing allowed, so the service never meets a lock of
-//! Crest's: a SQLite reader on the live files would write its read marks into their -shm and could hold back a checkpoint.
+//! Ridge's: a SQLite reader on the live files would write its read marks into their -shm and could hold back a checkpoint.
 //! Windows' own SQLite (winsqlite3.dll) reads the copy; without it there are no badges. The bars get `taskbar://badges`, the
 //! badges by lower-case AppUserModelID, each time they change.
 
@@ -287,7 +287,7 @@ fn sqlite() -> Option<&'static Sqlite> {
 const SQLITE_OK: i32 = 0;
 const SQLITE_ROW: i32 = 100;
 const SQLITE_DONE: i32 = 101;
-/// Read-write: the copy's WAL is folded into a new -shm on opening. Only Crest's copy is ever opened.
+/// Read-write: the copy's WAL is folded into a new -shm on opening. Only Ridge's copy is ever opened.
 const SQLITE_OPEN_READWRITE: i32 = 0x2;
 const QUERY: &str = "SELECT h.PrimaryId, n.Payload, n.ExpiryTime, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'badge'";
 

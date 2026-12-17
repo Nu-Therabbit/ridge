@@ -6,9 +6,9 @@
 //! its text, then passes the very same message on to Explorer's own taskband (`MSTaskSwWClass`, the `TaskbandHWND` of
 //! Explorer's `Shell_TrayWnd`) and returns its answer, so Windows' taskbar stays current for when it shows again. This is not a
 //! documented API: whatever fails here fails silently and the message still goes on. Explorer's own property is never touched,
-//! so a Crest that ends however it ends leaves Windows as it was. Nothing is written to disk.
+//! so a Ridge that ends however it ends leaves Windows as it was. Nothing is written to disk.
 //!
-//! The proxy is made once, on a thread of its own, and lives as long as Crest (`proxy`): an app's `ITaskbarList3` keeps the handle
+//! The proxy is made once, on a thread of its own, and lives as long as Ridge (`proxy`): an app's `ITaskbarList3` keeps the handle
 //! it read from the property, so a proxy made again would have a new one and the app would go on writing to the old (#161). While
 //! no spy carries the property it only passes messages on.
 //!
@@ -211,7 +211,7 @@ fn shellhook() -> u32 {
     *HOOK.get_or_init(|| unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) })
 }
 
-/// The proxy, made the first time on a thread of its own, which runs its messages for as long as Crest runs; it is never destroyed.
+/// The proxy, made the first time on a thread of its own, which runs its messages for as long as Ridge runs; it is never destroyed.
 /// None if it could not be made.
 fn proxy() -> Option<HWND> {
     let made = *PROXY.get_or_init(|| {
@@ -274,7 +274,7 @@ pub(super) fn announce_buttons() {
     }
 }
 
-/// The same notify once the spy is gone (tray.rs `vanish`): apps report again to Explorer, whose copy of a block made for Crest
+/// The same notify once the spy is gone (tray.rs `vanish`): apps report again to Explorer, whose copy of a block made for Ridge
 /// (thumbnail buttons, tooltips, the overlay's text) may have been lost on the way.
 pub(super) fn tell_buttons() {
     let msg = unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) };
@@ -291,12 +291,12 @@ unsafe fn window() -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
         CLASS.call_once(|| {
-            let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("CrestTaskband"), ..Default::default() };
+            let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("RidgeTaskband"), ..Default::default() };
             if RegisterClassW(&class) == 0 {
                 eprintln!("taskband: window class failed: {}", windows::core::Error::from_thread());
             }
         });
-        CreateWindowExW(WS_EX_TOOLWINDOW, w!("CrestTaskband"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
+        CreateWindowExW(WS_EX_TOOLWINDOW, w!("RidgeTaskband"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
             .inspect_err(|e| eprintln!("taskband: window failed: {e}"))
             .ok()
     }
@@ -328,14 +328,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         return answer;
     }
-    // Nothing ends the proxy: it lives as long as Crest (`proxy`).
+    // Nothing ends the proxy: it lives as long as Ridge (`proxy`).
     if msg == WM_CLOSE {
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Keeps what Crest shows of a message, for a window that is still there.
+/// Keeps what Ridge shows of a message, for a window that is still there.
 unsafe fn read(proxy: HWND, op: Op, wparam: WPARAM, lparam: LPARAM) {
     if op == Op::Forward {
         return;
@@ -346,7 +346,7 @@ unsafe fn read(proxy: HWND, op: Op, wparam: WPARAM, lparam: LPARAM) {
         return;
     }
     // Read before the lock: a shared block is mapped from another process. Never for a sender below medium integrity, which
-    // could name a section of Crest's own and have it shown.
+    // could name a section of Ridge's own and have it shown.
     let tip = match op {
         Op::OverlayTip if crate::notify_wire::pid_token(pid).is_some_and(|(_, level)| level >= 0x2000) => {
             Some(unsafe { shared_tip(lparam.0, [std::process::id(), pid]) }.unwrap_or_default())
@@ -390,7 +390,7 @@ unsafe fn read(proxy: HWND, op: Op, wparam: WPARAM, lparam: LPARAM) {
     arm(proxy);
 }
 
-/// The string in a shared block, cut at `TIP_UNITS`: mapped for each process of `pids` in turn (Crest's, as the app makes the
+/// The string in a shared block, cut at `TIP_UNITS`: mapped for each process of `pids` in turn (Ridge's, as the app makes the
 /// block for the process of the `TaskbandHWND` it found, then the sender's),
 /// the first that maps it wins. A view is at least a page, so the read stays inside it.
 unsafe fn shared_tip(block: isize, pids: [u32; 2]) -> Option<String> {

@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NCHITTEST, WNDCLASSW, WS_POPUP,
 };
 
-const CLASS: PCWSTR = w!("CrestGenie");
+const CLASS: PCWSTR = w!("RidgeGenie");
 static REGISTER: Once = Once::new();
 /// However the spring is set, an animation never runs longer.
 pub(super) const LONGEST: Duration = Duration::from_millis(1500);

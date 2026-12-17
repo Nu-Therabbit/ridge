@@ -121,7 +121,7 @@ static LAST: LazyLock<Mutex<Last>> = LazyLock::new(Mutex::default);
 static ICONS: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
 /// The window in front, never a bar: a click on a bar leaves in front the app the click acts on (`toggle`).
 static FOREGROUND: AtomicIsize = AtomicIsize::new(0);
-/// The last listed window in front, for when Start has held the front since (`release`); 0 once the desktop or a Crest window
+/// The last listed window in front, for when Start has held the front since (`release`); 0 once the desktop or a Ridge window
 /// came after it, as then there is no app to go back to.
 static LAST_APP: AtomicIsize = AtomicIsize::new(0);
 
@@ -155,7 +155,7 @@ fn reorder(order: &[isize], ids: &[isize]) -> Vec<isize> {
 }
 
 /// A preview dragged in its card: listed windows of one app, 2 to 64 of them, that the calling bar shows, in their new order. The
-/// list keeps it until Crest restarts.
+/// list keeps it until Ridge restarts.
 #[tauri::command]
 pub fn taskbar_window_order(window: WebviewWindow, ids: Vec<isize>) -> Result<(), String> {
     super::bar::from_bar(&window)?;
@@ -245,7 +245,7 @@ struct Look {
     visible: bool,
     /// Hidden by the system: on another virtual desktop, a suspended Store app.
     cloaked: bool,
-    /// One of Crest's own windows.
+    /// One of Ridge's own windows.
     own: bool,
     owned: bool,
     ex: u32,
@@ -255,7 +255,7 @@ struct Look {
     deleted: bool,
 }
 
-/// Whether a window gets a button: visible, not cloaked, not Crest's, not a tool window, and marked for the taskbar
+/// Whether a window gets a button: visible, not cloaked, not Ridge's, not a tool window, and marked for the taskbar
 /// (WS_EX_APPWINDOW) or unowned and activatable; a shell surface only as a Store app's frame; and not taken off the taskbar by its
 /// app (`ITaskList_Deleted`, set by `ITaskbarList::DeleteTab`, undocumented).
 fn eligible(look: &Look) -> bool {
@@ -334,7 +334,7 @@ fn stand_in(ghosts: &mut HashMap<isize, isize>, new: isize, old: isize) {
 }
 
 /// The listed window in front: the foreground window, or the window that owns it (a Save dialog). None for the desktop and
-/// for Crest's windows.
+/// for Ridge's windows.
 fn active_of(foreground: isize, root_owner: isize, listed: &[isize]) -> Option<isize> {
     [foreground, root_owner].into_iter().find(|h| listed.contains(h))
 }
@@ -412,7 +412,7 @@ pub(super) fn arm() {
 }
 
 /// A window event (mod.rs `on_event`). The window in front is kept, unless it is a bar; a listed one is also the last app, and
-/// the desktop or a Crest window clears it. Start and the other shell windows leave it as it is.
+/// the desktop or a Ridge window clears it. Start and the other shell windows leave it as it is.
 pub(super) fn on_event(event: u32, hwnd: HWND) {
     let id = hwnd.0 as isize;
     if event == EVENT_SYSTEM_FOREGROUND {
@@ -545,7 +545,7 @@ impl Track {
         if let Some(active) = active {
             self.flashing.remove(&active);
             // Also a window listed only now, after its own foreground event (a new app). Never after a clear: `active` is the
-            // listed window in front now, and the desktop or a Crest window in front gives none.
+            // listed window in front now, and the desktop or a Ridge window in front gives none.
             LAST_APP.store(active, Ordering::SeqCst);
         }
         // Read once per process.
@@ -651,7 +651,7 @@ fn active_seen(live: (isize, isize), seen: (isize, isize), listed: &[isize]) -> 
     active_of(live.0, live.1, listed).or_else(|| active_of(seen.0, seen.1, listed))
 }
 
-/// The title. Another process's window gives it without a message, so a hung app never holds the thread; Crest's own windows,
+/// The title. Another process's window gives it without a message, so a hung app never holds the thread; Ridge's own windows,
 /// which would get one, are never listed.
 fn title(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
@@ -907,7 +907,7 @@ pub fn taskbar_release() {
 }
 
 /// The keyboard goes back to the app in front, or to the last one if only Start has been in front since; to none after the
-/// desktop or a Crest window (`LAST_APP`). On the main thread: `taskbar_release`, the Start button's click that closed
+/// desktop or a Ridge window (`LAST_APP`). On the main thread: `taskbar_release`, the Start button's click that closed
 /// Start (start.rs) and a paste from the bar's Clipboard (clipboard.rs). Returns the window brought forward, None when none was.
 pub(crate) fn release() -> Option<isize> {
     let listed: Vec<isize> = last().pids.iter().map(|&(h, _)| h).collect();
@@ -1061,7 +1061,7 @@ fn close(hwnd: HWND, pid: u32, listed: &[isize]) -> Result<(), String> {
     command(hwnd, SC_CLOSE, listed)
 }
 
-/// Whether End task may end process `pid`: never Crest itself, never the shell's explorer.exe (it draws the desktop, and File
+/// Whether End task may end process `pid`: never Ridge itself, never the shell's explorer.exe (it draws the desktop, and File
 /// Explorer's windows usually live in it), never ApplicationFrameHost, which every Store app's frame shares (`frame_host`: a
 /// frame whose app process was not found).
 fn may_end(pid: u32, own: u32, shell: u32, frame_host: bool) -> bool {
@@ -1198,7 +1198,7 @@ mod tests {
         assert!(!eligible(&l(WS_EX_TOOLWINDOW.0 | WS_EX_APPWINDOW.0, false)));
         assert!(!eligible(&Look { cloaked: true, ..l(0, false) }));
         assert!(!eligible(&Look { visible: false, ..l(0, false) }));
-        assert!(!eligible(&Look { own: true, ..l(WS_EX_APPWINDOW.0, false) })); // Crest's own windows
+        assert!(!eligible(&Look { own: true, ..l(WS_EX_APPWINDOW.0, false) })); // Ridge's own windows
         assert!(!eligible(&Look { immersive: true, ..l(0, false) })); // a shell surface without WS_EX_WINDOWEDGE
         assert!(eligible(&Look { immersive: true, ..l(WS_EX_WINDOWEDGE.0, false) })); // a UWP app frame
     }
@@ -1269,14 +1269,14 @@ otepad.exe", root), None);
     fn the_app_in_front_is_the_listed_window_or_its_owner() {
         assert_eq!(active_of(7, 7, &[7, 8]), Some(7));
         assert_eq!(active_of(9, 8, &[7, 8]), Some(8)); // an owned Save dialog
-        assert_eq!(active_of(5, 5, &[7, 8]), None); // the desktop or a Crest window
+        assert_eq!(active_of(5, 5, &[7, 8]), None); // the desktop or a Ridge window
     }
 
     #[test]
     fn the_window_windows_has_in_front_wins_over_a_stale_foreground_event() {
         // #175: the last event named another window, but the restored app is in front: it is the active one.
         assert_eq!(active_seen((7, 7), (5, 5), &[7, 8]), Some(7));
-        // A bar or a Crest window in front: the last app the events named stays active.
+        // A bar or a Ridge window in front: the last app the events named stays active.
         assert_eq!(active_seen((3, 3), (8, 8), &[7, 8]), Some(8));
         assert_eq!(active_seen((3, 3), (5, 5), &[7, 8]), None);
     }
@@ -1330,7 +1330,7 @@ otepad.exe", root), None);
 
     #[test]
     fn end_task_spares_crest_the_shell_and_the_frame_host() {
-        assert!(!may_end(10, 10, 20, false)); // Crest
+        assert!(!may_end(10, 10, 20, false)); // Ridge
         assert!(!may_end(20, 10, 20, false)); // the shell's explorer.exe
         assert!(!may_end(30, 10, 20, true)); // ApplicationFrameHost
         assert!(may_end(30, 10, 20, false));

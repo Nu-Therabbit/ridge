@@ -10,7 +10,7 @@ import { lang, t } from "../../i18n";
 import { Empty } from "../../ui/controls";
 import { API, allowNotice, clampSize, pageUrl, parseRequest, permitted, plainText, toolId, type PluginManifest, type PluginRequest } from "./model";
 
-/** The theme tokens a page gets: Crest's colour variables by their short name, and the font. */
+/** The theme tokens a page gets: Ridge's colour variables by their short name, and the font. */
 const TOKENS = ["accent", "label", "label-2", "label-3", "label-4", "fill-1", "fill-2", "fill-3", "separator", "elevated", "notch", "link", "green", "orange", "red", "yellow"];
 
 function themeTokens(): Record<string, string> {
@@ -68,7 +68,7 @@ function handler(m: PluginManifest) {
 }
 
 /**
- * A plugin's page in a sandboxed frame: scripts run, but with an opaque origin, so it reaches nothing of Crest's
+ * A plugin's page in a sandboxed frame: scripts run, but with an opaque origin, so it reaches nothing of Ridge's
  * (no storage, no cookies, no Tauri bridge). Messages count only when they come from this frame's window; each is
  * checked (model.ts) before anything runs. The page loads fresh each time the tool opens.
  */

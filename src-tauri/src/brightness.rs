@@ -9,7 +9,7 @@
 //!   panel. For a moment after that, changes are taken as the new baseline, so the closed notch doesn't announce what the slider
 //!   just did. With "same brightness on every screen" on (`all`) it sets every monitor the same way, its own first; another monitor
 //!   that takes neither is left out for a minute, so a drag does not wait on it at every write (#102). With it on, a change made
-//!   outside Crest (Windows' slider or the brightness keys on the panel, a monitor's buttons while DDC/CI is read) moves the
+//!   outside Ridge (Windows' slider or the brightness keys on the panel, a monitor's buttons while DDC/CI is read) moves the
 //!   other screens to the same level (`follow`, #134).
 
 use std::collections::HashMap;
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(targets(7, &[3, 7], true, |m| m == 7), vec![7, 3]);
     }
 
-    /// A change made outside Crest on one screen (Windows' slider, the brightness keys): the others follow it, that one is left as
+    /// A change made outside Ridge on one screen (Windows' slider, the brightness keys): the others follow it, that one is left as
     /// it is, so its own event never comes back as another change (#134).
     #[test]
     fn an_outside_change_moves_only_the_other_screens() {

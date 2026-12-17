@@ -12,7 +12,7 @@ test("the taskbar's Appearance opens with the style in use, linking to Notch ›
   const row = src.slice(start, src.indexOf("</Row>", start));
   assert.match(row, /^<Row icon="style" label=\{t\("Stil"\)\} hint=\{t\("Gilt für die ganze App; ändern unter Themen"\)\}>/);
   assert.ok(row.includes('onClick={() => nav.set({ tabId: "settings", section: "design" })}'));
-  assert.ok(row.includes('{appDesign === "material" ? "Material" : "Crest"}'));
+  assert.ok(row.includes('{appDesign === "material" ? "Material" : "Ridge"}'));
   const look = src.slice(src.indexOf("export function TaskbarLook("), group);
   assert.match(look, /const appDesign = design\.use\(\);/);
 });

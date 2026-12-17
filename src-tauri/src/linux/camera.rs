@@ -1,26 +1,26 @@
 //! The Camera tool on Linux. The page shows the camera with the browser's own `getUserMedia` (the same on every platform), so all
 //! the backend does is let the webview do it: WebKitGTK ships with media capture off and asks a permission handler for everything
-//! else, so it is switched on and the handler answers for Crest's own page and for the camera only.
+//! else, so it is switched on and the handler answers for Ridge's own page and for the camera only.
 
 use tauri::WebviewWindow;
 use webkit2gtk::glib::prelude::Cast;
 use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, UserMediaPermissionRequestExt, WebViewExt};
 
 /// The origin of `uri`, "scheme://host[:port]": up to the first `/`, `?` or `#` after the scheme. A user part (`user@host`) stays in
-/// it, so it never equals an origin of Crest's.
+/// it, so it never equals an origin of Ridge's.
 fn origin(uri: &str) -> Option<&str> {
     let after = uri.find("://")? + 3;
     let end = uri[after..].find(['/', '?', '#']).map_or(uri.len(), |i| after + i);
     Some(&uri[..end])
 }
 
-/// Whether `uri` is a page of Crest itself, by its exact origin: the app's own, or the dev server in a debug build only. A prefix
+/// Whether `uri` is a page of Ridge itself, by its exact origin: the app's own, or the dev server in a debug build only. A prefix
 /// would let `http://tauri.localhost.example.com` or `http://localhost:1420@example.com` through.
 fn own_page(uri: &str) -> bool {
     matches!(origin(uri), Some("tauri://localhost" | "http://tauri.localhost")) || (cfg!(debug_assertions) && origin(uri) == Some("http://localhost:1420"))
 }
 
-/// Allows a video-only media request from Crest's own page; the microphone and anything from another page is refused.
+/// Allows a video-only media request from Ridge's own page; the microphone and anything from another page is refused.
 fn allowed(uri: &str, video: bool, audio: bool) -> bool {
     own_page(uri) && video && !audio
 }
@@ -68,7 +68,7 @@ mod tests {
         assert!(!own_page("http://localhost:1420@example.com/"), "a user part before another host");
         assert!(!own_page("http://localhost:14200/"), "another port");
         assert!(!own_page("https://tauri.localhost/"), "another scheme");
-        // The dev server is Crest's only in a debug build.
+        // The dev server is Ridge's only in a debug build.
         assert_eq!(own_page("http://localhost:1420/"), cfg!(debug_assertions));
     }
 }

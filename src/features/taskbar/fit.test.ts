@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FIT_MARGIN, fitBar, splitApps, type Fit, type FitEntry, type FitMeasure } from "./fit.ts";
 
 const e = (id: string, w: number, gives?: FitEntry["gives"]): FitEntry => ({ id, w, gives });
-// A floating bar on a 1440 px screen (1440 - 2 * 4 - 8), Start before the apps, the Crest button on the right, apps 40 px or 30 narrow.
+// A floating bar on a 1440 px screen (1440 - 2 * 4 - 8), Start before the apps, the Ridge button on the right, apps 40 px or 30 narrow.
 const bar = (o: Partial<FitMeasure> = {}): FitMeasure => ({
   inner: 1424, gap: 2, row: false, apps: "center", count: 0, full: 40, compact: 30, split: null,
   zones: { left: [], center: [e("start", 40)], right: [e("crest", 40)] },
@@ -12,7 +12,7 @@ const bar = (o: Partial<FitMeasure> = {}): FitMeasure => ({
 const fit = (mode: Fit["mode"], visible: number, o: Partial<Fit> = {}): Fit => ({ mode, visible, trayBack: false, hide: [], split: false, label: 0, ...o });
 
 test("the apps keep their full size while they fit, then narrow, then the last ones go behind the button", () => {
-  // 1424 - 40 (Start) - 40 (Crest) = 1344: 32 full apps take 1344, 42 narrow 1344, 43 do not.
+  // 1424 - 40 (Start) - 40 (Ridge) = 1344: 32 full apps take 1344, 42 narrow 1344, 43 do not.
   assert.deepEqual(fitBar(bar({ count: 32 }), null), fit("full", 32));
   assert.deepEqual(fitBar(bar({ count: 33 }), null), fit("compact", 33));
   assert.deepEqual(fitBar(bar({ count: 43 }), null), fit("overflow", 41));
@@ -22,7 +22,7 @@ test("the centre moves aside before its apps fold: each side counts once, so the
   const right = [e("weather", 66, "widget"), e("clock", 86, "widget"), e("crest", 40)];
   // 1424 - (66 + 2 + 86 + 2 + 40) - 40 = 1188: 28 full apps take 1176.
   assert.deepEqual(fitBar(bar({ count: 28, zones: { left: [], center: [e("start", 40)], right } }), null), fit("full", 28));
-  // A wide left zone, Crest alone on the right: counted twice it left 116 px, two apps and "…"; once, all five fit in full.
+  // A wide left zone, Ridge alone on the right: counted twice it left 116 px, two apps and "…"; once, all five fit in full.
   const left = [e("rings", 300, "widget"), e("sys:searchbox", 130, "widget"), e("weather", 200, "widget")];
   assert.deepEqual(fitBar(bar({ count: 5, zones: { left, center: [e("start", 40)], right: [e("crest", 40)] } }), null), fit("full", 5));
 });

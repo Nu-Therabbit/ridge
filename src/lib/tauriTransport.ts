@@ -6,7 +6,7 @@ import { sendAction, type BridgeAction, type Transport } from "./bridge";
 import { isTaskbarWindow } from "./windowKind";
 
 /*
- * The bridge's transport over Tauri events, between Crest's windows. A listen registers asynchronously: `ready` waits for
+ * The bridge's transport over Tauri events, between Ridge's windows. A listen registers asynchronously: `ready` waits for
  * every one started so far and each emit waits for it, so a hello is never answered before this window listens for the answer.
  * In the browser there is no other window: it does nothing.
  */

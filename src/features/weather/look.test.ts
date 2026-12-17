@@ -65,7 +65,7 @@ test("the Material weather renders again only when the fit changes, and keeps th
   assert.ok(material.includes('<span className="ms-0.5 text-caption font-medium text-label-2">{unit}</span>'));
 });
 
-test("the Material weather leaves Crest's skies, heat bar and hover behind", () => {
+test("the Material weather leaves Ridge's skies, heat bar and hover behind", () => {
   for (const part of ["sky(", "heat(", "hover:opacity-80", ":hover", "blur(", "color-mix(", "linear(", ":dir("]) assert.ok(!material.includes(part), part);
   assert.doesNotMatch(material, /\b(bg|text|fill|stroke|ring|border)-[\w-]+\/\d/);
 });

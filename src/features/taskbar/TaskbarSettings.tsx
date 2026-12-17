@@ -31,7 +31,7 @@ import { StartMark } from "./window/StartMark";
 import { SYS_INFO } from "./window/SysItems";
 
 /*
- * Settings → Taskbar: the pages of Crest's bar, behind the settings window's Notch | Taskbar switch (SettingsView lists them). They
+ * Settings → Taskbar: the pages of Ridge's bar, behind the settings window's Notch | Taskbar switch (SettingsView lists them). They
  * only save: the notch applies the bar's settings to Rust (store.ts) and the bar redraws on them.
  */
 
@@ -47,12 +47,12 @@ export function useTaskbarShown(): boolean {
 /** The bar's zones, physical: left stays left in a right-to-left language. */
 const ZONES: Zone[] = ["left", "center", "right"];
 const ZONE_LABEL: Record<Zone, string> = { left: "Linke Seite", center: "Mitte", right: "Rechte Seite" };
-/** What the bar draws for each fixed item: Windows' Start button, the apps' buttons, the button of the Crest menu, the notification area and Stato. A widget has its part's name, a tool button its tool's, a Windows button its own (SysItems.tsx SYS_INFO). */
-const ITEM_LABEL: Record<Exclude<BarItem, PartId | ToolItem | SysItem>, string> = { start: "Startmenü", apps: "Apps und Fenster", crest: "Crest-Menü", tray: "Infobereich", status: "Status" };
+/** What the bar draws for each fixed item: Windows' Start button, the apps' buttons, the button of the Ridge menu, the notification area and Stato. A widget has its part's name, a tool button its tool's, a Windows button its own (SysItems.tsx SYS_INFO). */
+const ITEM_LABEL: Record<Exclude<BarItem, PartId | ToolItem | SysItem>, string> = { start: "Startmenü", apps: "Apps und Fenster", crest: "Ridge-Menü", tray: "Infobereich", status: "Status" };
 const SHAPE_LABEL: Record<BarShape, string> = { docked: "Angedockt", floating: "Schwebend", capsule: "Kapsel", tiles: "Kacheln" };
 const COMBINE_LABEL: Record<Combine, string> = { always: "Immer", full: "Wenn die Taskleiste voll ist", never: "Nie" };
 const EMPTY_DOUBLE_LABEL: Record<EmptyDouble, string> = { none: "Nichts", desktop: "Desktop anzeigen", taskmgr: "Task-Manager" };
-const STATUS_STYLE_LABEL: Record<StatusStyle, string> = { apple: "iPhone und Mac", windows: "Windows 11", icons: "Crest-Symbole", cells: "Zellen" };
+const STATUS_STYLE_LABEL: Record<StatusStyle, string> = { apple: "iPhone und Mac", windows: "Windows 11", icons: "Ridge-Symbole", cells: "Zellen" };
 /** Stato's three glyphs in Taskbar → General, each with its own style. */
 const STATUS_ICON_ROWS: [keyof StatusIcons, RowSymbol, string][] = [["net", "wifi", "WLAN"], ["sound", "volume_up", "Lautstärke"], ["battery", "battery_full", "Akku"]];
 const APPS_ON_LABEL: Record<AppsOn, string> = { all: "Allen Taskleisten", main: "Haupttaskleiste und Taskleiste mit dem Fenster", own: "Taskleiste mit dem Fenster" };
@@ -65,19 +65,19 @@ export function TaskbarSwitch() {
   return (
     <Row
       icon="dock_to_bottom"
-      label={t("Crest-Taskleiste")}
+      label={t("Ridge-Taskleiste")}
       hint={
         <>
-          {t("Blendet die Windows-Taskleiste aus und zeigt die von Crest auf jedem Bildschirm. Ausgeschaltet oder wenn Crest endet, kommt die von Windows zurück")}
+          {t("Blendet die Windows-Taskleiste aus und zeigt die von Ridge auf jedem Bildschirm. Ausgeschaltet oder wenn Ridge endet, kommt die von Windows zurück")}
           {store && (
             <span className="mt-1 block">
-              {t("Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus")}
+              {t("Schalte die Leiste aus, bevor du Ridge deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus")}
             </span>
           )}
         </>
       }
     >
-      <Switch label={t("Crest-Taskleiste")} checked={enabled} onChange={(on) => setTaskbar({ enabled: on })} />
+      <Switch label={t("Ridge-Taskleiste")} checked={enabled} onChange={(on) => setTaskbar({ enabled: on })} />
     </Row>
   );
 }
@@ -109,7 +109,7 @@ export function TaskbarGeneral() {
           : keys === "later"
             ? t("Windows behält diese Tasten bis zur nächsten Anmeldung, dann gehen sie an die Leiste")
             : keys === "failed"
-              ? t("Crest konnte diese Tasten nicht übernehmen, sie bleiben bei Windows")
+              ? t("Ridge konnte diese Tasten nicht übernehmen, sie bleiben bei Windows")
               : null;
   return (
     <Group id="settings-taskbar">
@@ -245,7 +245,7 @@ export function TaskbarGeneral() {
   );
 }
 
-/** Taskbar → Items: what each zone of the bar holds, in order. A row's menu moves the item to the end of another zone, a widget before the Crest button. */
+/** Taskbar → Items: what each zone of the bar holds, in order. A row's menu moves the item to the end of another zone, a widget before the Ridge button. */
 export function TaskbarItems() {
   const { zones: saved, shape } = settings.use().taskbar;
   // No row for a tool button the bar does not offer: another window gets the raw JSON from a storage event, without normalizeZones (storeCore.ts:51-57).
@@ -315,7 +315,7 @@ export function TaskbarItems() {
                   </MoveButton>
                 </div>
                 <div onPointerDown={(e) => e.stopPropagation()}>
-                  {/* The menu also reports its current zone when picked again, which would send the item to that zone's end. A widget goes in as "+" puts it, before the Crest button. */}
+                  {/* The menu also reports its current zone when picked again, which would send the item to that zone's end. A widget goes in as "+" puts it, before the Ridge button. */}
                   <Select
                     width="w-36"
                     value={zone}
@@ -335,7 +335,7 @@ export function TaskbarItems() {
   );
 }
 
-/** An item's icon: Crest's mark, the Start icon chosen under Appearance, the apps' window, the tray's ^, Stato's Wi-Fi, a widget's part as the settings show it, a tool's or a Windows button's icon. A new fixed item does not compile without one. */
+/** An item's icon: Ridge's mark, the Start icon chosen under Appearance, the apps' window, the tray's ^, Stato's Wi-Fi, a widget's part as the settings show it, a tool's or a Windows button's icon. A new fixed item does not compile without one. */
 function ItemIcon({ id }: { id: BarItem }) {
   const { startIcon } = settings.use().taskbar;
   if (isWidget(id)) {
@@ -471,7 +471,7 @@ export function TaskbarLook() {
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
-  const startLabel: Record<StartIcon, string> = { windows: "Windows", crest: "Crest", dots: t("Punkte"), rocket: t("Rakete"), sparkle: t("Funkeln"), star: t("Stern") };
+  const startLabel: Record<StartIcon, string> = { windows: "Windows", crest: "Ridge", dots: t("Punkte"), rocket: t("Rakete"), sparkle: t("Funkeln"), star: t("Stern") };
   const fps = settings.use().themes.glassFps;
   const theme = activeTheme.use();
   const appDesign = design.use();
@@ -494,7 +494,7 @@ export function TaskbarLook() {
   return (
     <Group id="settings-taskbar-look">
       <Row icon="style" label={t("Stil")} hint={t("Gilt für die ganze App; ändern unter Themen")}>
-        <Button onClick={() => nav.set({ tabId: "settings", section: "design" })}>{appDesign === "material" ? "Material" : "Crest"}</Button>
+        <Button onClick={() => nav.set({ tabId: "settings", section: "design" })}>{appDesign === "material" ? "Material" : "Ridge"}</Button>
       </Row>
       <Row icon="open_with" label={t("Position")} hint={t("Gilt für die Leiste auf jedem Bildschirm. Die Notch weicht dem Rand der Leiste aus. Start und die Bereiche von Windows öffnen sich weiter am Rand der Windows-Taskleiste")}>
         <Segmented<BarEdge>
@@ -587,7 +587,7 @@ export function TaskbarLook() {
               {t("Zeigt live, was hinter der Taskleiste liegt, bis zu {n}-mal pro Sekunde. Solange das an ist, fehlt die Taskleiste in Screenshots, Aufnahmen und Bildschirmfreigaben.", { n: fps })}
               <WindowsBlockNote />
               {plus && <span className="mt-1 block">{t("Mit {name} ist der Inhalt der Taskleiste immer weiß, und der Hintergrund gilt nicht", { name })}</span>}
-              <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Crest sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
+              <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Ridge sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
               <span className="mt-1 flex items-start gap-1 text-caution">
                 <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
                 {t("Braucht mehr Akku: Windows hat bei jeder Änderung auf dem Bildschirm mehr Arbeit")}

@@ -70,7 +70,7 @@ export function CalendarView() {
   const from = picked ?? startOfDay(now);
   const pick = (d: number) => setPicked(d === startOfDay(now) ? null : d);
 
-  // The month shows without a calendar too: the clock on Crest's bar opens here, and people look there for the date.
+  // The month shows without a calendar too: the clock on Ridge's bar opens here, and people look there for the date.
   if (!sources.length) {
     return (
       <div className="flex h-full gap-5 px-5 pt-1 pb-2">
@@ -80,7 +80,7 @@ export function CalendarView() {
           <Empty
             icon={CalendarBlank}
             title={t("Kein Kalender verbunden")}
-            text={t("Füge einen ICS-Link (Google, Outlook, iCloud) oder ein CalDAV-Konto hinzu. Crest liest nur.")}
+            text={t("Füge einen ICS-Link (Google, Outlook, iCloud) oder ein CalDAV-Konto hinzu. Ridge liest nur.")}
             action={<Button onClick={() => navigate("settings", "calendar")}>{t("Kalender hinzufügen")}</Button>}
           />
         </div>

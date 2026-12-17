@@ -11,7 +11,7 @@ import { GLASS, parseTint } from "../../notch/glass/params.ts";
 /** A box on the page, CSS px. */
 export interface Box { x: number; y: number; w: number; h: number }
 
-/** gap: the room under and beside a bar off the edge; tileGap: between tiles; radius: Crest's corners of a floating bar and a tile; maxTiles: the tiles the shader draws as glass. */
+/** gap: the room under and beside a bar off the edge; tileGap: between tiles; radius: Ridge's corners of a floating bar and a tile; maxTiles: the tiles the shader draws as glass. */
 export const LOOK = { gap: 4, tileGap: 6, radius: 12, maxTiles: 24 } as const;
 
 /** The room between two items in a zone: 6 px, the tiles' own gap on Tiles. */
@@ -34,7 +34,7 @@ export function cornerButtons<T>(shape: BarShape, left: readonly T[], right: rea
 }
 
 /**
- * Whose look the bar's surface, corners and ink wear: Crest's, Material's (`themes.design`, with its own corners) or Liquid
+ * Whose look the bar's surface, corners and ink wear: Ridge's, Material's (`themes.design`, with its own corners) or Liquid
  * Glass + (`taskbar.glassLook`), which outranks Material on the bar's surface, its corners and its ink (the closed notch's ink,
  * `darkInk()`) only; marks, names, menus and panels keep `themes.design`'s style whatever it is.
  */

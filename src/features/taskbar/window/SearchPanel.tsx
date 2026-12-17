@@ -77,7 +77,7 @@ export function SearchPanel() {
   const [askOn, setAskOn] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [recent, setRecent] = useState(loadRecent);
-  // The names the search reads in every one of Crest's languages; English alone until they are in.
+  // The names the search reads in every one of Ridge's languages; English alone until they are in.
   const [everyLanguage, setEveryLanguage] = useState<Map<string, string[]> | null>(null);
   const asking = useRef<AbortController | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -362,7 +362,7 @@ export function SearchPanel() {
             asking.current?.abort();
             setThinking(false);
           }}
-          placeholder={t("Apps, Dateien, Widgets, Rechnungen, oder sag Crest, was es tun soll")}
+          placeholder={t("Apps, Dateien, Widgets, Rechnungen, oder sag Ridge, was es tun soll")}
           width="flex-1"
           autoFocus
           invalid={!!outcome?.error}

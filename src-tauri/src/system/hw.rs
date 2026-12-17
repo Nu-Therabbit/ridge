@@ -1,4 +1,4 @@
-//! Readings that need no administrator rights and no driver of Crest's own: graphics temperatures and fans (D3DKMT, as Task
+//! Readings that need no administrator rights and no driver of Ridge's own: graphics temperatures and fans (D3DKMT, as Task
 //! Manager), NVIDIA board power, temperature and fan (NVML from System32, desktops only), the machine's battery (WinRT
 //! report + GetSystemPowerStatus), and internal drives with SSD temperatures (storage properties, on a thread of their
 //! own). The same drives, without temperatures, for the bar's disk space widget (`bar_drives`). Raw values only; src/features/system/*.ts decides what they mean.

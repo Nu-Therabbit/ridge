@@ -98,7 +98,7 @@ export function openUnread(slot: number | null): void {
     .catch(() => {});
 }
 
-/** A row for each picked app and one for Windows' notification centre, over the widget's Crest menu rows. */
+/** A row for each picked app and one for Windows' notification centre, over the widget's Ridge menu rows. */
 export function UnreadRows({ close }: { close: () => void; openTool: (tool: string) => void }) {
   const apps = barFeed.use().unread ?? [];
   const run = (action: () => void) => () => {

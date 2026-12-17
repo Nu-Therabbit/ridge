@@ -3,7 +3,7 @@ import { diskSize } from "../../system/format";
 import { lowSpace, usedShare, type DiskDrive } from "../disks";
 
 /*
- * The disk space widget on Crest's bar: each drive it draws (barDisks) as its letter and free space over a bar filled to its use,
+ * The disk space widget on Ridge's bar: each drive it draws (barDisks) as its letter and free space over a bar filled to its use,
  * red under 10 % free. Fixed widths for the widest figure, so a drive filling up moves no neighbour.
  */
 

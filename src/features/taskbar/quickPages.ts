@@ -97,7 +97,7 @@ export function btRows(view: BtView, count: number): number {
   return view === "list" ? count : 1;
 }
 
-/** Device batteries: red at this or less. Crest cannot tell a device charging, and earbuds at 20 % last under an hour. */
+/** Device batteries: red at this or less. Ridge cannot tell a device charging, and earbuds at 20 % last under an hour. */
 export const BT_LOW = 20;
 /** The rings the `devices` version draws at most. */
 export const BT_RINGS = 4;

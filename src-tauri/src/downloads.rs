@@ -1,5 +1,5 @@
 //! Downloads in progress in the user's Downloads folder, for the closed row's Downloads part and the notice when one is done.
-//! Browsers write to a partial file and rename it at the end. Crest watches the folder's file names (not its subfolders) with
+//! Browsers write to a partial file and rename it at the end. Ridge watches the folder's file names (not its subfolders) with
 //! ReadDirectoryChangesW and reads the partial files' sizes once a second while one exists; with none the thread only waits.
 //! There is no reliable total size, so there is no percentage either.
 

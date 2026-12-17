@@ -226,7 +226,7 @@ pub async fn usage_tokens(app: AppHandle) -> Result<logs::TokenReport, String> {
     .map_err(|e| e.to_string())
 }
 
-/// As Crest quits: the token state read since its last write. A refresh still running keeps the lock, and its state.
+/// As Ridge quits: the token state read since its last write. A refresh still running keeps the lock, and its state.
 pub fn save_tokens(app: &AppHandle) {
     let state = app.state::<UsageState>();
     let Ok(mut cache) = state.logs.try_lock() else { return };
@@ -735,7 +735,7 @@ fn run_agy() -> Result<String, Fail> {
 
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let installed = local.as_ref().map(|dir| dir.join("agy").join("bin").join("agy.exe"));
-    // winget's install adds its folder to PATH, which a Crest started before it does not have yet.
+    // winget's install adds its folder to PATH, which a Ridge started before it does not have yet.
     let winget = local.as_deref().filter(|_| cfg!(windows)).and_then(winget_agy);
     // A Mac app opened from the Finder has no shell PATH: also where Homebrew and installers put the CLI.
     let mac: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin/agy", "/usr/local/bin/agy"] } else { &[] };
@@ -1090,7 +1090,7 @@ fn save_disk_cache(app: &AppHandle, state: &UsageState) {
 // ---------- Helpers ----------
 
 /// On a Mac, Claude Code keeps its sign-in in the Keychain ("Claude Code-credentials", the same JSON as the file on
-/// Windows). macOS asks once whether Crest may read it.
+/// Windows). macOS asks once whether Ridge may read it.
 #[cfg(target_os = "macos")]
 fn claude_keychain() -> Option<Value> {
     let user = std::env::var("USER").ok()?;

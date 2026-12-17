@@ -160,7 +160,7 @@ fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
 pub async fn translate_download(from: String, to: String, app: AppHandle) -> Result<u64, String> {
     let dir = pair_dir(&app, &from, &to)?;
     let root = root(&app)?;
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).user_agent("Crest").build().map_err(|_| "unavailable")?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).user_agent("Ridge").build().map_err(|_| "unavailable")?;
     let engine = root.join("engine.wasm");
     if !std::fs::metadata(&engine).is_ok_and(|m| m.len() == ENGINE_SIZE) {
         write(&engine, &fetch(&client, ENGINE, ENGINE_SHA256, ENGINE_SIZE).await?)?;

@@ -261,7 +261,7 @@ pub fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         // Interactive Brokers rejects requests without a User-Agent.
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|e| format!("network:{e}"))
 }

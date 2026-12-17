@@ -53,7 +53,7 @@ export function liveForDock(on: boolean) {
   resync();
 }
 
-/** The browser demo draws Crest's bar in the notch's page (src/dev/demoBar.tsx): its Liquid Glass wants the live copy there too. */
+/** The browser demo draws Ridge's bar in the notch's page (src/dev/demoBar.tsx): its Liquid Glass wants the live copy there too. */
 export function liveForBar(on: boolean) {
   if (on === barWants) return;
   barWants = on;
@@ -222,8 +222,8 @@ export function startGlassLive(wants: () => boolean = notchWants) {
       liveSupport.set({ supported: true, reason: null });
     });
   } else {
-    // Rust answers "failed" when it could not tell this time (WinRT failing as Crest starts): asked again a few times, or the
-    // switch would be gone until Crest restarts with the setting saved on.
+    // Rust answers "failed" when it could not tell this time (WinRT failing as Ridge starts): asked again a few times, or the
+    // switch would be gone until Ridge restarts with the setting saved on.
     const ask = (left: number) =>
       void glassLive.supported().then(
         (s) => {
