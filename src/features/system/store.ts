@@ -7,7 +7,7 @@ import { settings } from "../../settings/store";
 import { onBarShows } from "../taskbar/barPanels";
 import { variantOf } from "../taskbar/model";
 import { systemWant } from "../taskbar/systemWidgets";
-import { fullscreen, gamingLive } from "./gaming";
+import { fullscreen, fullscreenAny, gamingLive } from "./gaming";
 import { addGpuLines, filled, historySteps } from "./interval";
 import { shownLoads } from "../../notch/row/parts";
 import { buildBattery, discharge, type BatterySample } from "./battery";
@@ -222,7 +222,8 @@ function rhythm(): [ms: number, full: boolean, gpu: boolean] {
   if (shown.get() > 0) return [s.system.interval * SECOND, true, true];
   // Temperatures alone: one read per point of its line, a fifth of the background's reads.
   if (!wantedBesidesTemps()) return [TEMP_STEP_MS, false, false];
-  const gaming = gamingLive(s.gaming.mode, fullscreen.get());
+  const target = s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor;
+  const gaming = gamingLive(s.gaming.mode, fullscreen.get(), target, fullscreenAny.get());
   const inRow = rowVisible.get() && (s.closed.parts.readings || gaming), onBar = barParts.get().includes("readings");
   // Gaming puts the GPU in the row even with the readings part off.
   const gpu = (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
@@ -261,6 +262,7 @@ export function startSystemPolling() {
   rowVisible.subscribe(apply);
   barParts.subscribe(apply);
   fullscreen.subscribe(apply);
+  fullscreenAny.subscribe(apply);
   // A bar's panel showing Hardware counts as one more shown view: the notch reads for it as for its own, at the tab's interval with
   // the process list, since the bar may not read system_stats itself and gets these values from the notch.
   onBarShows("system", (on) => shown.set((n) => n + (on ? 1 : -1)));

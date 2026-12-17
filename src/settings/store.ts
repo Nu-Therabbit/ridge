@@ -19,6 +19,7 @@ import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../featu
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
 import { DOCK_DEFAULTS, dockBesideBar, normalizeDock, type Dock } from "../notch/edge";
 import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
+import { normalizeGamingMonitor, type GamingMonitor } from "../features/system/gamingRules";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
@@ -98,8 +99,8 @@ export interface Settings {
   closed: ClosedSettings;
   /** Size of the closed notch, capsule and line, and the line's distance from the edge (src/notch/collapsed.ts). */
   closedSize: ClosedSize;
-  /** Gaming mode: FPS + load in the closed notch: off, only in fullscreen, or always. */
-  gaming: { mode: "off" | "fullscreen" | "on" };
+  /** Gaming mode: FPS + load in the closed notch: off, only in fullscreen, or always; `monitor` chooses which screen shows it in multi-monitor setups. */
+  gaming: { mode: "off" | "fullscreen" | "on"; monitor: GamingMonitor };
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
   /** Discord call in the notch (local RPC, on = Discord tool enabled). The client secret is stored with the secrets. */
@@ -242,7 +243,7 @@ const defaults: Settings = {
   display: { visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
   closed: CLOSED_DEFAULTS,
   closedSize: CLOSED_SIZE_DEFAULTS,
-  gaming: { mode: "off" },
+  gaming: { mode: "off", monitor: "fullscreen" },
   privacyDots: false,
   discord: { clientId: "" },
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
@@ -386,7 +387,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       brightnessAll: s.display?.brightnessAll === true,
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
       y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode) },
-    gaming: { ...defaults.gaming, ...s.gaming },
+    gaming: { ...defaults.gaming, ...s.gaming, monitor: normalizeGamingMonitor(s.gaming?.monitor) },
     discord: { ...defaults.discord, ...s.discord },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },

@@ -579,6 +579,7 @@ export const display = {
     if (isNative) void invoke("mirror_picture_set", { picture, rect });
   },
   fullscreen: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen") : Promise.resolve(false)),
+  fullscreenAny: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen_any") : Promise.resolve(false)),
   /**
    * While an indicator shows everywhere (status alerts), brings out the window that a rule or the hide shortcut keeps hidden, without
    * taking the focus or the pointer; false hides it again. Nothing happens while the window shows anyway.
@@ -594,6 +595,11 @@ export const display = {
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {
     if (!isNative) return () => {};
     const off = listen<boolean>("notch://fullscreen", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  onFullscreenAny: (handler: (on: boolean) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<boolean>("notch://fullscreen-any", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
 };

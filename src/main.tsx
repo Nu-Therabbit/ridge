@@ -91,7 +91,7 @@ let lastScale = 100;
 const syncDisplay = () => {
   const { display, gaming, behavior } = settings.get();
   const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale, behavior.behind]);
-  const key = `${rules}|${display.monitor}|${display.monitorMode}|${display.offset}|${placementKey()}|${gaming.mode}|${JSON.stringify(roomStrips())}`;
+  const key = `${rules}|${display.monitor}|${display.monitorMode}|${display.offset}|${placementKey()}|${gaming.mode}|${gaming.monitor}|${JSON.stringify(roomStrips())}`;
   if (key === lastDisplay) return;
   lastDisplay = key;
   // The monitor's size in CSS px changes with the panel scale: until it is read again (once Rust has the new one, same command queue)
