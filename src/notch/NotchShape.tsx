@@ -1,4 +1,4 @@
-import { createContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useTransform, type MotionValue, type Transition } from "motion/react";
 import type { NotchGeometry } from "./geometry";
 import { across, uprightCss, type Edge } from "./edge";
@@ -49,6 +49,7 @@ export function NotchShape({ geometry, transition, elevated, edge = "top", thin 
   const ear = useMotionValue(geometry.ear);
   const rt = useMotionValue(geometry.rt);
   const shadow = useMotionValue(elevated ? 1 : 0);
+  const [showShadow, setShowShadow] = useState(elevated);
   const earOffset = useTransform(ear, (e) => -e + 0.5); // 0.5px overlap against hairlines
   // Whole device pixels: the shape is centered, so an odd or fractional size puts its edges
   // (and the cover pinned to them) on subpixels that shift every frame, which reads as jitter.
@@ -72,7 +73,20 @@ export function NotchShape({ geometry, transition, elevated, edge = "top", thin 
   }, [geometry.w, geometry.h, geometry.r, geometry.ear, geometry.rt, transition, w, h, r, ear, rt]);
 
   useEffect(() => {
-    const c = animate(shadow, elevated ? 1 : 0, { duration: 0.3, ease: [0.23, 1, 0.32, 1] });
+    if (elevated) {
+      setShowShadow(true);
+    } else if (shadow.get() === 0) {
+      setShowShadow(false);
+      return;
+    }
+    const c = animate(shadow, elevated ? 1 : 0, {
+      duration: 0.3,
+      ease: [0.23, 1, 0.32, 1],
+      onComplete: () => {
+        // Unmount the shadow layer once faded out so fractional DPR in WebView2 never leaves a vertical box-shadow fringe below the closed line (#186).
+        if (!elevated) setShowShadow(false);
+      },
+    });
     return () => c.stop();
   }, [elevated, shadow]);
 
@@ -112,19 +126,21 @@ export function NotchShape({ geometry, transition, elevated, edge = "top", thin 
             "radial-gradient(circle farthest-side at 100% 100%, transparent calc(100% - 0.75px), var(--shape) 100%)",
         }}
       />
-      <motion.div
-        aria-hidden
-        className="absolute inset-0"
-        style={{
-          opacity: shadow,
-          borderTopLeftRadius: rt,
-          borderTopRightRadius: rt,
-          borderBottomLeftRadius: r,
-          borderBottomRightRadius: r,
-          // Crest's own or Material's level 4 (tokens.css), both within the window's margin around the largest panel.
-          boxShadow: "var(--shadow-panel)",
-        }}
-      />
+      {showShadow && (
+        <motion.div
+          aria-hidden
+          className="absolute inset-0"
+          style={{
+            opacity: shadow,
+            borderTopLeftRadius: rt,
+            borderTopRightRadius: rt,
+            borderBottomLeftRadius: r,
+            borderBottomRightRadius: r,
+            // Crest's own or Material's level 4 (tokens.css), both within the window's margin around the largest panel.
+            boxShadow: "var(--shadow-panel)",
+          }}
+        />
+      )}
       <motion.div
         // clip instead of hidden: no scroll container, so focus/scrollIntoView can't shift the content.
         className="absolute inset-0 overflow-clip bg-(--shape)"
