@@ -12,9 +12,12 @@
 //! A forward waits on Explorer at most `FORWARD_MS`, so no app waits long on a busy Explorer through Crest. Crest's own appbar
 //! calls (explorer.rs, auto-hide) are the exception: they wait for Explorer's answer as they did before the spy.
 //!
-//! The icons that pass are kept for the bars (`apply`), all but Crest's own, with their pictures, which a worker thread makes
-//! from a copy of each app's icon. The bars hear the list `EMIT_MS` after it changes, and a click on one reaches its app as from
-//! Windows' tray (`taskbar_tray_click`). Without the spy's window there are no icons.
+//! The icons that pass are kept for the bars (`apply_with_pending`), all but Crest's own, with their pictures, which a worker thread
+//! makes from a copy of each app's icon. The bars hear the list `EMIT_MS` after it changes, and a click on one reaches its app as from
+//! Windows' tray (`taskbar_tray_click`). Beyond the initial `TaskbarCreated` broadcast (`announce`), an icon first learned via
+//! `NIM_MODIFY` without a known version or callback posts a targeted `TaskbarCreated` (`ask_reregister`) to its window once Explorer
+//! accepts the change (or does not answer), so the app can re-register with its callback and version. Without the spy's window there
+//! are no icons.
 //!
 //! The spy runs while a zone holds the tray (`taskbar_tray_on`) and the bar's thread runs (mod.rs). Its thread never waits on the
 //! main thread, never takes explorer's lock and holds no lock across a forward, during which the messages sent to it run (an
@@ -583,7 +586,7 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
             if COPYING.with_borrow(|c| c.as_deref() == Some(bytes)) {
                 return 1;
             }
-            keep(spy, op, icon);
+            let reregister = keep(spy, op, icon);
             // Another program's tray keeps its icons too; Explorer's answer is the one that goes back.
             let outer = COPYING.replace(Some(bytes.to_vec()));
             for other in other_trays() {
@@ -601,6 +604,9 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
                 let copy = COPYDATASTRUCT { dwData: data.dwData, cbData: again.len() as u32, lpData: again.as_ptr() as *mut _ };
                 return forward(WM_COPYDATA, wparam, LPARAM(&copy as *const COPYDATASTRUCT as isize), false);
             }
+            if let Some(hwnd) = should_reregister(reregister, answer) {
+                ask_reregister(hwnd);
+            }
             answer.unwrap_or(0)
         }
         Msg::Other => forward(WM_COPYDATA, wparam, lparam, false),
@@ -608,9 +614,16 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
 }
 
 /// Whether Explorer said no to adding an icon. Explorer refuses an add of an icon it has (the same window and id, or GUID),
-/// and it has every icon: the spy passes each one on, and only Crest's own `TaskbarCreated` (`announce`) asks for them again.
+/// and it has every icon: the spy passes each one on, and Crest's `TaskbarCreated` messages (`announce` and `ask_reregister`)
+/// are what ask apps to register them again.
 fn add_refused(op: IconOp, answer: Option<isize>) -> bool {
     op == IconOp::Add && answer == Some(0)
+}
+
+/// Whether a targeted `TaskbarCreated` should go out after Explorer has answered the `NIM_MODIFY`: skipped when Explorer
+/// explicitly refused (`Some(0)`), since Explorer does not have that icon; still sent on a non-zero answer or `None`.
+fn should_reregister(hwnd: Option<u32>, answer: Option<isize>) -> Option<u32> {
+    hwnd.filter(|_| answer != Some(0))
 }
 
 /// Whether an icon message that apps send again on `TaskbarCreated` never reached Explorer: none answered in time, or there
@@ -619,8 +632,8 @@ fn unheard(op: IconOp, answer: Option<isize>) -> bool {
     answer.is_none() && matches!(op, IconOp::Add | IconOp::Modify | IconOp::SetVersion)
 }
 
-/// Asks one icon's owning window to re-register via a targeted `TaskbarCreated` (debounced per window),
-/// so an icon first learned from `NIM_MODIFY` without its `NIM_ADD`/`NIM_SETVERSION` can send its callback and version (#224).
+/// Asks one icon's owning window to re-register via a targeted `TaskbarCreated` (debounced per window), posted asynchronously
+/// so the app handles it after its own `Shell_NotifyIcon` call returns (#224).
 fn ask_reregister(hwnd: u32) {
     if hwnd == 0 {
         return;
@@ -639,13 +652,14 @@ fn ask_reregister(hwnd: u32) {
     }
     let msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if msg != 0 {
-        let _ = unsafe { SendNotifyMessageW(handle(hwnd), msg, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostMessageW(Some(handle(hwnd)), msg, WPARAM(0), LPARAM(0)) };
     }
 }
 
 /// An icon message into the store. The app may destroy its icon once its call returns, so the picture is copied here and made
-/// into a PNG on the worker; a handle that cannot be copied leaves the picture there is, and 0 takes it away.
-fn keep(spy: HWND, op: IconOp, data: IconData) {
+/// into a PNG on the worker; a handle that cannot be copied leaves the picture there is, and 0 takes it away. Returns the owning
+/// window handle when `copy_data` should ask it to re-register after Explorer answers.
+fn keep(spy: HWND, op: IconOp, data: IconData) -> Option<u32> {
     let owner = window_pid(handle(data.hwnd));
     let picture = data.hicon.filter(|_| matches!(op, IconOp::Add | IconOp::Modify));
     let asked = data.key.clone();
@@ -656,23 +670,21 @@ fn keep(spy: HWND, op: IconOp, data: IconData) {
         prune(store);
         (changed, reregister, find(&store.icons, &asked).map(|i| store.icons[i].key.clone()))
     };
-    if let Some(hwnd) = reregister {
-        ask_reregister(hwnd);
-    }
     if changed {
         arm(spy);
     }
-    let (Some(key), Some(picture)) = (key, picture) else { return };
+    let (Some(key), Some(picture)) = (key, picture) else { return reregister };
     let copy = match picture {
         0 => None,
         // Sign-extended as a window handle (`handle`).
         h => match unsafe { CopyIcon(HICON(h as i32 as isize as _)) } {
             Ok(copy) => Some(Copied(copy)),
-            Err(_) => return,
+            Err(_) => return reregister,
         },
     };
     // A worker that has ended hands the copy back in the error, which drops and destroys it.
     WORKER.with_borrow(|worker| worker.as_ref().map(|w| w.send((key, copy))));
+    reregister
 }
 
 /// Applies an icon message to the icons (convenience wrapper without pending versions for tests).
@@ -690,8 +702,10 @@ fn take_pending(pending: &mut Vec<(IconKey, u32)>, key: &IconKey, hwnd: u32, uid
     Some(pending.remove(pos).1)
 }
 
-/// Applies an icon message to the icons, remembering `NIM_SETVERSION` for unknown icons until they appear and
-/// returning `Some(hwnd)` when an unknown icon is first learned via `NIM_MODIFY` without a known version/callback (#224).
+/// Applies an icon message to the icons, as Windows' tray does: an add or a change of an icon it does not have adds it, if its
+/// window is there and is not Crest's (`own_pid`) nor Windows' own (`windows_own`); a version is kept for the clicks (and a
+/// `NIM_SETVERSION` seen before its icon appears is held in `pending` until it does). Returns whether what the bars show changed,
+/// and `Some(hwnd)` when an unknown icon is first learned via `NIM_MODIFY` without a known version or callback (#224).
 fn apply_with_pending(
     icons: &mut Vec<Entry>,
     pending: &mut Vec<(IconKey, u32)>,
@@ -1223,5 +1237,13 @@ mod tests {
         assert_eq!(pending.len(), 1);
         apply_with_pending(&mut icons, &mut pending, IconOp::Delete, IconData { key: IconKey::Id { hwnd: 0x9999, uid: 1 }, hwnd: 0x9999, uid: 1, ..icon(None, None) }, APP, CREST);
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn reregister_is_skipped_only_when_explorer_refuses_the_modify() {
+        assert_eq!(should_reregister(Some(0x1234), Some(0)), None);
+        assert_eq!(should_reregister(Some(0x1234), Some(1)), Some(0x1234));
+        assert_eq!(should_reregister(Some(0x1234), None), Some(0x1234));
+        assert_eq!(should_reregister(None, Some(1)), None);
     }
 }
