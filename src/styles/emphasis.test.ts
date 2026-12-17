@@ -32,7 +32,7 @@ test("no whole bg-label paints an emphasis, the Dock's mark aside", () => {
 test("a primary fill never carries black ink, and notch-coloured ink gives way to on-primary under Material", () => {
   assert.deepEqual(strings().filter(({ s }) => PRIMARY.test(s) && /\btext-black\b/.test(s)).map(({ file, s }) => `${file}: ${s}`), []);
   const notch = strings().filter(({ s }) => PRIMARY.test(s) && /\btext-notch\b/.test(s));
-  assert.ok(notch.length >= 2);
+  assert.ok(notch.length >= 1);
   for (const { file, s } of notch) assert.ok(s.includes("material:text-on-primary"), `${file}: ${s}`);
 });
 

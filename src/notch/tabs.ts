@@ -14,7 +14,6 @@ import {
   GearSix,
   Gift,
   HandWaving,
-  Hourglass,
   MagnifyingGlass,
   RocketLaunch,
   SquaresFour,
@@ -25,7 +24,6 @@ import {
   type Icon,
 } from "../ui/iconset";
 import type { Hue } from "../features/themes/hues";
-import { DiscordLogo } from "../ui/brands";
 import { OverviewView } from "../features/overview/OverviewView";
 import { NowPlayingView } from "../features/now-playing/NowPlayingView";
 import { MIN_HEIGHT as MUSIC_MIN_H } from "../features/now-playing/coverSize";
@@ -39,7 +37,6 @@ import { ConvertView } from "../features/convert/ConvertView";
 import { UsageView } from "../features/usage/UsageView";
 import { WeatherView } from "../features/weather/WeatherView";
 import { SystemView } from "../features/system/SystemView";
-import { DiscordView } from "../features/discord/DiscordView";
 import { WaterView } from "../features/water/WaterView";
 import { ScratchpadView } from "../features/scratchpad/ScratchpadView";
 import { QUOTE_LINE_H } from "../features/quotes/QuoteLine";
@@ -68,15 +65,14 @@ import { TeleprompterView } from "../features/teleprompter/TeleprompterView";
 import { Robot } from "../ui/iconset";
 import { AgentsView } from "../features/agents/AgentsView";
 import { CalcView } from "../features/calc/CalcView";
-import { ScreenTimeView } from "../features/screentime/ScreenTimeView";
 import { Translate } from "../ui/iconset";
 import { TranslateView } from "../features/translate/TranslateView";
 import { isMac, isLinux, noWinApis } from "../platform/native";
 
 /** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
-/** Tools whose backend has no Linux version yet (screen time answers "unsupported" there). */
-const NOT_ON_LINUX = new Set(["screentime"]);
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "launcher", "notices", "capture", "recorder", "camera"]);
+/** Tools whose backend has no Linux version yet. */
+const NOT_ON_LINUX = new Set<string>();
+const WINDOWS_ONLY = new Set(["shelf", "system", "launcher", "notices", "capture", "recorder", "camera"]);
 
 /** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
 const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
@@ -124,7 +120,6 @@ export const tabs: NotchTab[] = ([
   { id: "usage", hue: "purple", label: "AI-Nutzung", icon: Gauge, size: { w: 600, h: 320 }, View: UsageView },
   { id: "weather", hue: "sky", label: "Wetter", icon: CloudSun, size: { w: 640, h: 330 }, View: WeatherView },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: SystemView },
-  { id: "discord", hue: "indigo", label: "Discord", icon: DiscordLogo, size: { w: 520, h: 210 }, View: DiscordView },
   { id: "water", hue: "cyan", label: "Wasser", icon: Drop, size: { w: 520, h: 236 }, View: WaterView },
   { id: "scratchpad", hue: "lime", label: "Code-Notizblock", icon: Code, size: { w: 600, h: 320 }, View: ScratchpadView },
   { id: "launcher", hue: "orange", label: "Launcher", icon: RocketLaunch, size: { w: 520, h: 210 }, View: LauncherView },
@@ -140,7 +135,6 @@ export const tabs: NotchTab[] = ([
   { id: "teleprompter", hue: "amber", label: "Prompter", icon: Scroll, size: { w: 560, h: 340 }, View: TeleprompterView },
   { id: "agents", hue: "indigo", label: "Agents", icon: Robot, size: { w: 560, h: 320 }, View: AgentsView },
   { id: "calc", hue: "indigo", label: "Rechner", icon: Calculator, size: { w: 600, h: 320 }, View: CalcView },
-  { id: "screentime", hue: "purple", label: "Bildschirmzeit", icon: Hourglass, size: { w: 600, h: 340 }, View: ScreenTimeView },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
 ] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id) || (isLinux && LINUX_TOOLS.has(t.id))) && !(isLinux && NOT_ON_LINUX.has(t.id)));
 

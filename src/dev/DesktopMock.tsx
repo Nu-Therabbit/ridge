@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { media, useNowPlaying } from "../platform/media";
 import { demoOpen } from "../platform/native";
-import { mockApps, mockDiscord, mockPrivacy, mockStatus } from "../platform/services";
+import { mockApps, mockPrivacy, mockStatus } from "../platform/services";
 import { settings, updateSettings, type Settings } from "../settings/store";
 import { demoBarOffered } from "../features/taskbar/store";
 import { bare, demo, framed, showcase, wall } from "./showcase-data";
@@ -66,7 +66,6 @@ export function DesktopMock() {
         <DevButton onClick={media.toggle}>{np?.isPlaying ? "Pause" : "Play"}</DevButton>
         <DevButton onClick={media.next}>Next song</DevButton>
         <DevButton onClick={switchSource}>Switch source</DevButton>
-        <DevButton onClick={() => mockDiscord.toggleCall()}>Discord call</DevButton>
         <DevButton onClick={() => (mockPrivacy.mic = !mockPrivacy.mic)}>Mic</DevButton>
         <DevButton onClick={() => (mockPrivacy.screen = !mockPrivacy.screen)}>Recording</DevButton>
         <DevButton onClick={mockStatus.unplug}>Unplug</DevButton>

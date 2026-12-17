@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretDown, Coffee, Eye, EyeSlash, Moon, MusicNoteSimple, SkipForward, Timer } from "../../ui/iconset";
-import { DiscordLogo } from "../../ui/brands";
 import { isMac, noWinApis } from "../../platform/native";
 import { content, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
@@ -12,8 +11,6 @@ import { togglePresentation, usePresenting } from "../privacy/store";
 import { media, useNowPlaying } from "../../platform/media";
 import { systemControls, type FocusState } from "../../platform/services";
 import { MIXER_MAX_ROWS, MIXER_ROW } from "../now-playing/Mixer";
-import { discordToolOn, useDiscordCall } from "../discord/store";
-import { Equalizer } from "../now-playing/Equalizer";
 import { ARTWORK_LAYOUT_ID, PlayPauseIcon } from "../now-playing/NowPlayingView";
 import { formatClock, timer, useRemaining } from "../timer/store";
 import { Look, clockFace } from "../timer/Look";
@@ -165,12 +162,9 @@ function Header({ clock, weather: weatherOn }: { clock: boolean; weather: boolea
 
 const ROW_CONTROL = "pressable pressable-fill flex size-8 items-center justify-center rounded-full text-label";
 
-/** What's running, in the same priority as the closed notch: timer, call, music. */
+/** What's running, in the same priority as the closed notch: timer, music. */
 function Activity() {
   const np = useNowPlaying();
-  // The bar's Discord widget can hold a call with the tool off; then the row keeps the music, as opening the notch does (live.tsx).
-  const discordOn = discordToolOn(settings.use());
-  const call = useDiscordCall();
   const tm = timer.use();
   const remaining = useRemaining();
   const timerLive = tm.endsAt !== null || tm.finished;
@@ -183,15 +177,6 @@ function Activity() {
       icon: <Timer size={18} weight="bold" className={tm.mode === "focus" ? "text-orange" : "text-green"} />,
       title: tm.finished ? t(tm.mode === "focus" ? "Fokus abgelaufen" : "Pause abgelaufen") : t(tm.mode === "focus" ? "Fokus" : "Pause"),
       detail: tm.finished ? t("Zum Schließen öffnen") : t("noch {time}", { time: formatClock(remaining) }),
-    };
-  } else if (call && discordOn) {
-    item = {
-      key: "discord",
-      tab: "discord",
-      icon: <DiscordLogo size={18} weight="fill" className="text-label" />,
-      title: call.channelName,
-      detail: [call.guildName, t(call.members.length === 1 ? "{n} Person" : "{n} Personen", { n: call.members.length })].filter(Boolean).join(" · "),
-      trailing: <Equalizer playing={call.members.some((m) => m.speaking)} tint="bg-green" levels={false} />,
     };
   } else if (np) {
     item = {

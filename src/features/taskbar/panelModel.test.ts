@@ -4,11 +4,11 @@ import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quic
 
 const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
-test("the eleven widget tools open in the bar, and the Calculator with the tools that run whole there", () => {
+test("the nine widget tools open in the bar, and the Calculator with the tools that run whole there", () => {
   for (const id of BAR_TOOLS) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of ["capture", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(BAR_TOOLS.length, 11);
-  assert.equal(BAR_TOOLS.at(-1), "screentime");
+  assert.equal(BAR_TOOLS.length, 9);
+  assert.equal(BAR_TOOLS.at(-1), "calendar");
   assert.ok(PANEL_TOOLS.includes("calc") && opensInBar(tool("calc")));
 });
 
@@ -178,7 +178,7 @@ test("the six tools on saved stores and the Converter open in the panel too, the
   for (const id of saved) assert.equal(BAR_TOOLS.includes(id), false, id);
   // The full-screen tools and Find on screen, a page, stay in the notch.
   for (const id of ["capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(PANEL_TOOLS.length, 25);
+  assert.equal(PANEL_TOOLS.length, 23);
 });
 
 test("the pinned tools that work in the bar's window open in its panel too, with nothing of the notch's", () => {

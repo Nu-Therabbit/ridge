@@ -241,8 +241,6 @@ export type WidgetVariants = {
   bluetooth: "lowest" | "devices";
   keepawake: "icon" | "left";
   unread: "badge" | "each";
-  screentime: "total" | "apps" | "hourly";
-  timeline: "fullday" | "ahead";
 };
 export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVariants[K][] } = {
   weather: ["temp", "icon", "condition", "hours", "details", "forecast", "sun"],
@@ -261,8 +259,6 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   bluetooth: ["lowest", "devices"],
   keepawake: ["icon", "left"],
   unread: ["badge", "each"],
-  screentime: ["total", "apps", "hourly"],
-  timeline: ["fullday", "ahead"],
 };
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

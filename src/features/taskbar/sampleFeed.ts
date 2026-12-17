@@ -29,19 +29,11 @@ const dayAt = (n: number) => {
 };
 const day = dayAt(0);
 
-/** A coloured initial, as the showcase's avatars. */
-const avatar = (name: string) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl(150 55% 48%)"/><text x="32" y="43" font-size="30" font-family="sans-serif" fill="#fff" text-anchor="middle">${name.slice(0, 1).toUpperCase()}</text></svg>`)}`;
-
 /** CPU % over the last 30 s, the mockup's line. */
 const SPARK = [12, 15, 14, 22, 30, 26, 18, 16, 20, 34, 41, 28, 22, 19, 17, 24, 21, 15, 13, 18, 25, 23, 19, 16, 14, 17, 20, 18, 16, 18];
 /** Download and upload over the last 30 s, bytes/s: two bursts and a quiet stretch. */
 const NET_DOWN = [120, 140, 160, 900, 2100, 1800, 1300, 600, 300, 200, 180, 160, 700, 1500, 1800, 1200, 500, 250, 200, 180, 160, 150, 400, 1100, 1600, 1000, 450, 260, 900, 2400].map((k) => k * 1000);
 const NET_UP = [20, 25, 30, 60, 150, 140, 90, 40, 30, 25, 20, 20, 50, 110, 140, 90, 40, 25, 20, 20, 18, 18, 35, 80, 120, 70, 35, 25, 60, 180].map((k) => k * 1000);
-/** Today's Screen Time per hour, 3 h 05 min from 8 to 14:30. */
-const SCREEN_HOURS = Array.from({ length: 24 }, (_, h) => [0, 0, 0, 0, 0, 0, 0, 0, 1800, 3000, 2400, 1500, 600, 1200, 600][h] ?? 0);
-/** A time today, as the sample's day. */
-const todayAt = (h: number, m = 0) => new Date(SAMPLE_AT).setHours(h, m, 0, 0);
 /** The CPU's and the GPU's last 10 minutes, a point each 15 s: slow waves between 48 and 74 °C and between 40 and 62. */
 const CPU_TEMPS = Array.from({ length: 40 }, (_, i) => Math.round(61 + 13 * Math.sin(i / 6)));
 const GPU_TEMPS = Array.from({ length: 40 }, (_, i) => Math.round(51 + 11 * Math.sin(i / 7 + 1)));
@@ -90,16 +82,6 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
     readings,
     spark: SPARK,
     next: { text: `14:30 ${t("Besprechung")}`, color: "var(--color-link)" },
-    call: {
-      channelId: "1",
-      channelName: "Launch Prep",
-      guildName: "Pixel Forge",
-      guildIcon: null,
-      mute: false,
-      deaf: false,
-      speaking: false,
-      members: [{ id: "2", name: "mira.codes", avatar: avatar("mira.codes"), speaking: true, muted: false }],
-    },
     disks: [
       { letter: "C:", name: "Windows", total: 953 * 1024 ** 3, free: 214 * 1024 ** 3, removable: false, system: true },
       { letter: "D:", name: "Data", total: 1863 * 1024 ** 3, free: 140 * 1024 ** 3, removable: false, system: false },
@@ -123,23 +105,6 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
       ],
     },
     currency: { from: "GBP", to: "EUR", rate: 1.1835 },
-    // The same three apps as the Top apps.
-    screenTime: {
-      total: 11100,
-      apps: [
-        { key: "code.exe", name: "Visual Studio Code", path: null, secs: 6000 },
-        { key: "chrome.exe", name: "Google Chrome", path: null, secs: 3900 },
-        { key: "spotify.exe", name: "Spotify", path: null, secs: 1200 },
-      ],
-      hours: SCREEN_HOURS,
-    },
-    timeline: {
-      events: [
-        { start: todayAt(11), end: todayAt(11, 30), color: "var(--color-blue)" },
-        { start: todayAt(15), end: todayAt(16), color: "var(--color-green)" },
-      ],
-      hours: SCREEN_HOURS,
-    },
     // Two apps with notifications waiting and one at zero, so the previews show both versions and the zero.
     unread: [
       { id: WHATSAPP, name: "WhatsApp", count: 3 },

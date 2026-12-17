@@ -1,7 +1,7 @@
 import { demoOpen } from "../platform/native";
 import { bare, sampleAvatar } from "./showcase-data";
 import { media } from "../platform/media";
-import { mockAsk, mockDiscord, mockNotice, mockPrivacy, mockStatus, demoOffer } from "../platform/services";
+import { mockAsk, mockNotice, mockStatus, demoOffer } from "../platform/services";
 import { settings, updateSettings, type Settings } from "../settings/store";
 import { nav, navigate } from "../notch/nav";
 import { pinned } from "../notch/useNotchState";
@@ -45,7 +45,7 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  * Host -> demo (postMessage on the iframe's window):
  *   { cmd: "navigate", tool }   open the notch on a tool (a tool id, or settings | setup | whatsnew | find)
  *   { cmd: "open" } { cmd: "close" }
- *   { cmd: "notice", kind }     timer ask capture status-unplug status-bt volume brightness capslock mic call todo
+ *   { cmd: "notice", kind }     timer ask capture status-unplug status-bt volume brightness capslock mic todo
  *                               water calendar quota live song whatsnew recording
  *   { cmd: "play" } { cmd: "pause" }
  *   { cmd: "lang", code } { cmd: "style", style: notch | capsule | line } { cmd: "edge", edge: top | bottom | left | right }
@@ -69,7 +69,7 @@ const params = new URLSearchParams(location.search);
 /** The dock, in an order that shows the best first. Every tool is on, the Windows-only ones included. */
 const DEMO_TOOLS = [
   "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather", "usage", "system",
-  "calendar", "discord", "notices", "capture", "recorder", "camera", "launcher", "water", "scratchpad",
+  "calendar", "notices", "capture", "recorder", "camera", "launcher", "water", "scratchpad",
 ];
 
 /** A finger has no hover: the notch opens on a tap, and an open one stays until a tap outside. */
@@ -128,7 +128,7 @@ export function startDemo() {
       ...s.closed,
       // The equalizer right after the cover, so the song reads as one group.
       order: ["equalizer", ...PART_IDS.filter((id) => id !== "equalizer")],
-      parts: { ...s.closed.parts, timer: true, discord: true, rings: true, title: false, readings: true, equalizer: true, clock: true, calendar: false, script: true, weather: true },
+      parts: { ...s.closed.parts, timer: true, rings: true, title: false, readings: true, equalizer: true, clock: true, calendar: false, script: true, weather: true },
       readings: { ...s.closed.readings, cpu: true, ram: true, gpu: true },
       // ?eyes shows the eyes (#91), following the pointer over the page; the site's stage keeps its row as it is.
       eyes: params.has("eyes"),
@@ -154,9 +154,6 @@ export function startDemo() {
     style.textContent = '[class*="group-hover:opacity-100"] { opacity: 1 !important; }';
     document.head.append(style);
   }
-
-  // The microphone dot follows the call.
-  mockDiscord.subscribe((d) => (mockPrivacy.mic = !!d.call));
 
   if (bare) pauseOffscreen();
 
@@ -319,9 +316,6 @@ function notice(kind: string) {
       return mockStatus.capsLock();
     case "mic":
       return mockStatus.mic();
-    case "call":
-      if (mockDiscord.get().call) return;
-      return mockDiscord.toggleCall();
     case "todo":
       return todoActions.add("Call the dentist", Date.now() - 1000);
     case "water":

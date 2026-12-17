@@ -144,11 +144,10 @@ export const addableTools = (zones: Record<Zone, BarItem[]>, tools: readonly Too
 
 /**
  * The widgets the notch's stores run for the bar (barParts): all of them while the bar is on and its sources run (feed.tsx: it shows,
- * or it slid away less than SLIDE_KEEP_MS ago), none while it is off, and otherwise only Discord, which stays connected: each connect
- * is a login with a token refresh, and a failed one asks for consent again.
+ * or it slid away less than SLIDE_KEEP_MS ago), none otherwise.
  */
 export const barPartsFor = (widgets: PartId[], on: boolean, shown: boolean): PartId[] =>
-  !on ? [] : shown ? widgets : widgets.filter((id) => id === "discord");
+  on && shown ? widgets : [];
 
 /** Whether a widget on the bar other than Weather draws the weather now (`weather`): the clock's Time and weather, the date's week. */
 export const weatherWanted = (parts: readonly PartId[], variants: unknown): boolean =>

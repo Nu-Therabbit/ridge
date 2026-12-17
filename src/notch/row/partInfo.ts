@@ -1,16 +1,14 @@
 import {
   AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cpu, Gauge,
-  GlobeHemisphereWest, HardDrives, Hourglass, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
+  GlobeHemisphereWest, HardDrives, Microphone, MusicNote, NotePencil, NumberSquareOne, TerminalWindow, Thermometer, Timer, Waveform,
   type Icon,
 } from "../../ui/iconset";
 import type { Hue } from "../../features/themes/hues";
-import { DiscordLogo } from "../../ui/brands";
 import type { PartId } from "./parts";
 
 /** Each part's name (a key for t()), icon and hue, as the settings list them; Ridge's bar shows a resting widget as its icon. */
 export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> = {
   timer: { label: "Timer", icon: Timer, hue: "orange" },
-  discord: { label: "Discord", icon: DiscordLogo, hue: "indigo" },
   rings: { label: "AI-Nutzung", icon: ChartDonut, hue: "purple" },
   title: { label: "Songtitel", icon: MusicNote, hue: "pink" },
   readings: { label: "Auslastung", icon: Cpu, hue: "red" },
@@ -34,6 +32,4 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   bluetooth: { label: "Geräteakkus", icon: Bluetooth, hue: "blue" },
   keepawake: { label: "Wach halten", icon: Coffee, hue: "amber" },
   unread: { label: "Ungelesen", icon: ChatCircle, hue: "red" },
-  screentime: { label: "Bildschirmzeit", icon: Hourglass, hue: "purple" },
-  timeline: { label: "Tagesverlauf", icon: SunHorizon, hue: "amber" },
 };

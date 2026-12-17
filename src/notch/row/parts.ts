@@ -1,6 +1,6 @@
 // Settings model of the closed notch's row: which parts show and in what order. Pure, so the saved shape can be repaired (and tested) without the app around it.
 
-export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", ] as const;
+export const PART_IDS = ["timer", "rings", "title", "readings", "equalizer", "clock", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread", ] as const;
 export type PartId = (typeof PART_IDS)[number];
 /** Widgets of Ridge's bar alone: the closed row draws nothing for them, and its settings do not list them. */
 export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "keepawake", "unread"];
@@ -25,7 +25,7 @@ export interface StatusAlerts {
 
 export const CLOSED_DEFAULTS: ClosedSettings = {
   order: [...PART_IDS],
-  parts: { timer: true, discord: true, rings: true, title: false, readings: false, equalizer: true, clock: false, calendar: false, script: false, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, temps: false, bluetooth: false, keepawake: false, unread: false, screentime: false, timeline: false },
+  parts: { timer: true, rings: true, title: false, readings: false, equalizer: true, clock: false, calendar: false, script: false, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, temps: false, bluetooth: false, keepawake: false, unread: false },
   readings: { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false },
   clockSeconds: false, clockDate: false, lineProgress: true, quotaAlerts: true,
   statusAlerts: {
@@ -57,8 +57,8 @@ export function normalizeClosed(saved: unknown): ClosedSettings {
 /** "title · artist"; with only one of them, just that one. */
 export const trackCaption = (title: string, artist: string) => [title.trim(), artist.trim()].filter(Boolean).join(" · ");
 
-/** The parts that stay beside a sung line of the lyrics-only row: a running timer, a Discord call, and the readings while gaming mode is live (#214). */
-export const besideLyric = (id: PartId, gaming: boolean) => id === "timer" || id === "discord" || (gaming && id === "readings");
+/** The parts that stay beside a sung line of the lyrics-only row: a running timer, and the readings while gaming mode is live (#214). */
+export const besideLyric = (id: PartId, gaming: boolean) => id === "timer" || (gaming && id === "readings");
 
 /**
  * Lyrics anywhere in the closed notch: in the title part, or the lyrics-only row (Lyrics in the closed notch, Settings > Display >
@@ -93,12 +93,8 @@ export function partTool(part: string): string | null {
     case "awake":
     case "bluetooth":
       return "overview";
-    case "screentime":
-    case "timeline":
-      return "screentime";
     case "weather":
       return "weather";
-    case "discord":
     case "calendar":
       return part;
     default:

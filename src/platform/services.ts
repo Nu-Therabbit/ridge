@@ -21,7 +21,7 @@ import type { BtDevice, WifiList } from "../features/taskbar/quickPages";
 import type { BarSeen } from "../features/taskbar/widgets";
 import type { Favorite } from "../features/launcher/apps";
 import bundledChangelog from "../changelog.json";
-import { demo, photo, sample, sampleAvatar, screenshot, showcaseCall, showcaseFileSizes } from "../dev/showcase-data";
+import { demo, photo, sample, screenshot, showcaseFileSizes } from "../dev/showcase-data";
 import { demoFiles, demoPaste } from "./drop";
 
 /*
@@ -31,7 +31,7 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "ai.openrouter" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret;
+export type SecretName = "ai.openrouter" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
@@ -781,110 +781,6 @@ export const mockPrivacy: PrivacyState = { mic: false, camera: false, screen: fa
 export function fetchPrivacy(): Promise<PrivacyState> {
   return isNative ? invoke<PrivacyState>("privacy_state") : Promise.resolve({ ...mockPrivacy });
 }
-
-// ---------- Discord ----------
-
-export interface DiscordMember {
-  id: string;
-  name: string;
-  avatar: string;
-  speaking: boolean;
-  muted: boolean;
-}
-
-export interface DiscordCall {
-  channelId: string;
-  channelName: string;
-  guildName: string | null;
-  guildIcon: string | null;
-  mute: boolean;
-  deaf: boolean;
-  /** You are speaking right now. */
-  speaking: boolean;
-  members: DiscordMember[];
-}
-
-export interface DiscordSnapshot {
-  /** off | no-config | no-client | connecting | authorizing | ready | error */
-  status: string;
-  error: string | null;
-  call: DiscordCall | null;
-}
-
-export type DiscordAction = "mute" | "deafen" | "leave";
-
-export const discord = {
-  configure: (enabled: boolean, clientId: string) => {
-    if (isNative) void invoke("discord_configure", { enabled, clientId });
-  },
-  state: (): Promise<DiscordSnapshot> => (isNative ? invoke<DiscordSnapshot>("discord_state") : Promise.resolve(mockDiscord.get())),
-  action: (action: DiscordAction) => {
-    if (isNative) return void invoke("discord_action", { action });
-    mockDiscord.act(action);
-  },
-  onState: (handler: (s: DiscordSnapshot) => void): (() => void) => {
-    if (!isNative) return mockDiscord.subscribe(handler);
-    const off = listen<DiscordSnapshot>("discord://state", (e) => handler(e.payload));
-    return () => void off.then((f) => f());
-  },
-};
-
-/** Browser: a sample call, started/ended from the dev panel. */
-export const mockDiscord = (() => {
-  // The demo draws its own avatars: nothing is fetched from Discord's servers.
-  const avatar = (n: number, name = "") => (demo ? sampleAvatar(name, n) : `https://cdn.discordapp.com/embed/avatars/${n}.png`);
-  let state: DiscordSnapshot = { status: "ready", error: null, call: null };
-  const listeners = new Set<(s: DiscordSnapshot) => void>();
-  const emit = () => listeners.forEach((l) => l(state));
-  let talk: ReturnType<typeof setInterval> | undefined;
-  const set = (call: DiscordCall | null) => {
-    state = { ...state, call };
-    emit();
-  };
-  return {
-    get: () => state,
-    subscribe(l: (s: DiscordSnapshot) => void) {
-      listeners.add(l);
-      return () => void listeners.delete(l);
-    },
-    toggleCall() {
-      clearInterval(talk);
-      if (state.call) return set(null);
-      set({
-        channelId: "1",
-        channelName: sample ? showcaseCall.channelName : "Zocken",
-        guildName: sample ? showcaseCall.guildName : "Die Runde",
-        guildIcon: null,
-        mute: false,
-        deaf: false,
-        speaking: false,
-        members: sample
-          ? showcaseCall.members.map((m) => ({ id: m.id, name: m.name, avatar: avatar(m.avatar, m.name), speaking: false, muted: m.id === "3" }))
-          : [
-              { id: "1", name: "Du", avatar: avatar(0), speaking: false, muted: false },
-              { id: "2", name: "Mara", avatar: avatar(1), speaking: false, muted: false },
-              { id: "3", name: "Jonas", avatar: avatar(2), speaking: false, muted: true },
-              { id: "4", name: "Lea", avatar: avatar(3), speaking: false, muted: false },
-            ],
-      });
-      // Take turns speaking so the rings are visible.
-      let i = 0;
-      talk = setInterval(() => {
-        if (!state.call) return;
-        i++;
-        const who = (sample ? ["2", "4", "2", "1"] : ["1", "2", "4", ""])[i % 4];
-        set({ ...state.call, speaking: who === "1" && !state.call.mute, members: state.call.members.map((m) => ({ ...m, speaking: m.id === who && !m.muted && !(m.id === "1" && state.call!.mute) })) });
-      }, 1400);
-    },
-    act(action: DiscordAction) {
-      const c = state.call;
-      if (!c) return;
-      if (action === "leave") return this.toggleCall();
-      if (action === "mute") set({ ...c, mute: !c.mute, members: c.members.map((m) => (m.id === "1" ? { ...m, muted: !c.mute || c.deaf } : m)) });
-      if (action === "deafen") set({ ...c, deaf: !c.deaf, mute: !c.deaf ? true : c.mute });
-    },
-  };
-})();
 
 // ---------- Overview: volume + Windows focus ----------
 
@@ -1987,36 +1883,6 @@ export const coexistence = {
     return listen<boolean>("coexistence://paused", (e) => handler(e.payload));
   },
 };
-// ---------- Screen Time (src-tauri/src/screentime.rs) ----------
-
-/** One app's day: its name, its exe's path (null on a Mac) and its seconds in front for each local hour, 24 of them. */
-export interface ScreenApp { name: string; path: string | null; h: number[] }
-/** A local day ("YYYY-MM-DD") of Screen Time, its apps by the exe's lower-case file name ("" for the others past 300). */
-export interface ScreenDay { date: string; apps: Record<string, ScreenApp> }
-
-/** A sample day in the browser: three apps from 8 to 14. */
-const sampleScreenDay = (date: string): ScreenDay => {
-  const hours = (secs: number[]) => Array.from({ length: 24 }, (_, i) => (i >= 8 && i < 8 + secs.length ? secs[i - 8] : 0));
-  return {
-    date,
-    apps: {
-      "code.exe": { name: "Visual Studio Code", path: null, h: hours([1200, 3100, 2900, 1800, 0, 2400]) },
-      "chrome.exe": { name: "Google Chrome", path: null, h: hours([900, 400, 600, 1500, 1200, 700]) },
-      "spotify.exe": { name: "Spotify", path: null, h: hours([300, 0, 0, 0, 900, 0]) },
-    },
-  };
-};
-
-/** Screen Time's recording (screentime.rs): errors are short codes ("bad-range", "app-data", "unsupported"). */
-export const screenTime = {
-  /** Starts or stops recording; also deletes the days past the 30 kept. The notch only. */
-  set: (on: boolean): Promise<void> => (isNative ? invoke("screentime_set", { on }) : Promise.resolve()),
-  /** The days from `from` to `to` ("YYYY-MM-DD", 31 at most), the days without a record left out; in the browser the last day as a sample. */
-  days: (from: string, to: string): Promise<ScreenDay[]> => (isNative ? invoke<ScreenDay[]>("screentime_days", { from, to }) : Promise.resolve([sampleScreenDay(to)])),
-  /** Deletes every day kept; the count goes on from now while it records. */
-  clear: (): Promise<void> => (isNative ? invoke("screentime_clear") : Promise.resolve()),
-};
-
 // ---------- Colour ----------
 
 /**

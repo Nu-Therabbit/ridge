@@ -12,9 +12,7 @@ import type { Hit, Tr } from "./model.ts";
 export const WIDGET_TOOLS: Record<string, string> = {
   timer: "Timer",
   weather: "Wetter",
-  discord: "Discord",
   calendar: "Kalender",
-  screentime: "Bildschirmzeit",
 };
 
 /** A tool's name (a t() key): toolInfo's (handed in, it loads icons), else WIDGET_TOOLS'; undefined for a plugin's, which has its own. */

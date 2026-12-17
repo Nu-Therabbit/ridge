@@ -15,7 +15,6 @@ import { useNowPlaying } from "../../platform/media";
 import { isNative, noWinApis } from "../../platform/native";
 import { taskbar } from "../../platform/services";
 import { settings } from "../../settings/store";
-import { useDiscordCall } from "../discord/store";
 import { history, scriptParts } from "../notices/store";
 import { RELEASE_CAPTURE_MS } from "../now-playing/Equalizer";
 import { useLyricLine } from "../now-playing/lyrics";
@@ -25,7 +24,6 @@ import { usage, useUsageViewer } from "../usage/store";
 import { nextHours } from "../weather/hours";
 import { isStale } from "../weather/stale";
 import { useForecast } from "../weather/store";
-import { ScreenTimeSource, TimelineSource } from "../screentime/sources";
 import { anyBarTool, barPanels, onBarShows } from "./barPanels";
 import { EMPTY_FEED, barFeed, feedStores, noticeCount, panelOpen, panelStores } from "./barStores";
 import { BluetoothSource, TempsSource } from "./deviceSources";
@@ -170,11 +168,6 @@ function CalendarSource() {
 
 
 
-function DiscordSource() {
-  useSlice("call", useDiscordCall());
-  return null;
-}
-
 function ScriptSource() {
   useSlice("script", scriptParts.use());
   return null;
@@ -217,7 +210,6 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   rings: RingsSource,
   readings: ReadingsSource,
   calendar: CalendarSource,
-  discord: DiscordSource,
   script: ScriptSource,
   disk: DiskSource,
   processes: ProcessesSource,
@@ -226,8 +218,6 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   temps: TempsSource,
   bluetooth: BluetoothSource,
   unread: UnreadSource,
-  screentime: ScreenTimeSource,
-  timeline: TimelineSource,
 };
 
 /**

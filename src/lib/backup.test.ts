@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyPendingRestore, BACKUP_FORMAT, collectBackup, PENDING_KEY, readBackup, scheduleRestore, type StorageLike } from "./backup.ts";
-import { CLOSED_DEFAULTS, normalizeClosed } from "../notch/row/parts.ts";
+import { normalizeClosed } from "../notch/row/parts.ts";
 import { normalizeTaskbar } from "../features/taskbar/model.ts";
 import { normalizeNotices } from "../features/notices/rules.ts";
 import { normalizeWindow } from "../features/window/model.ts";
@@ -455,12 +455,10 @@ test("the features that change Windows load off from any imported settings, what
   }
 });
 
-test("a removed module's parts and download alerts load off from an import, even where their defaults are on", () => {
-  // The defaults this guards against: a deleted value would load as these.
-  assert.equal(CLOSED_DEFAULTS.parts.discord, true);
+test("a removed module's parts and download alerts are gone from an import", () => {
   for (const shape of [{}, { closed: { parts: { discord: true, downloads: true, timer: false }, downloadAlerts: true } }]) {
     const { closed } = loaded(importedSettings(shape));
-    assert.equal(closed.parts.discord, false);
+    assert.equal("discord" in closed.parts, false);
     assert.equal("downloads" in closed.parts, false);
     assert.equal("downloadAlerts" in closed, false);
   }

@@ -60,13 +60,11 @@ import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards
 import type { RowSymbol } from "../../ui/materialNames";
 import { BAR_ONLY, closedLyrics, closedLyricsPatch, type ClosedSettings, type PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
-import { discordState, reconnectDiscord } from "../discord/store";
 import { fps, useFpsPolling } from "../system/gaming";
 import { PlaceSearch } from "../weather/WeatherView";
 import { ClockLookSettings, TimerLookSettings } from "../timer/LookSettings";
 import { focusSounds, type FocusSound } from "../timer/focusSound";
 import { ProductivitySettings } from "../water/WaterSettings";
-import { ScreenTimeSettings } from "../screentime/ScreenTimeSettings";
 import { BreaksSettings } from "../breaks/BreaksSettings";
 import { MusicSettings } from "../now-playing/MusicSettings";
 import { setMusic } from "../now-playing/music";
@@ -179,7 +177,6 @@ const sectionPage: Record<string, PageId> = {
   usage: "ai",
   accounts: "accounts",
   tools: "tools",
-  discord: "accounts",
   todos: "tools",
   water: "tools",
   themes: "themes",
@@ -703,7 +700,6 @@ function PageContent({ page }: { page: PageId }) {
           <Tools />
           {!isMac && <SystemSettings />}
           <ProductivitySettings />
-          <ScreenTimeSettings />
           {findTab("launcher") && <LauncherSettings />}
           <ClipboardSettings />
           <TranslateSettings />
@@ -730,7 +726,6 @@ function PageContent({ page }: { page: PageId }) {
       )}
       {page === "accounts" && (
         <>
-          {findTab("discord") && <Discord />}
           <CalendarSettings />
           <KeysNote />
         </>
@@ -853,7 +848,6 @@ function DiagnosticsRow() {
         errors: [
           ["update", u.phase === "error" ? "check-failed" : null],
           ["fps", fps.get().error],
-          ["discord", discordState.get().error],
         ],
       });
       await navigator.clipboard.writeText(text);
@@ -1328,27 +1322,24 @@ function ShapePreview({ d }: { d: string }) {
   );
 }
 
-/** Closed-row parts fed by Windows-only code (hardware readings, the Discord tool, the Bluetooth batteries). */
-const NO_MAC_PARTS = new Set<PartId>(["readings", "discord", "bluetooth"]);
-/** On Linux the hardware readings and the Bluetooth batteries have a backend; the Discord tool does not. */
-const NO_LINUX_PARTS = new Set<PartId>(["discord"]);
+/** Closed-row parts fed by Windows-only code (hardware readings, the Bluetooth batteries). */
+const NO_MAC_PARTS = new Set<PartId>(["readings", "bluetooth"]);
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {
-  const { closed: c, music, tools, notices, dock, screenTime } = settings.use();
+  const { closed: c, music, tools, notices, dock } = settings.use();
   const [dragging, setDragging] = useState<PartId | null>(null);
   const setClosed = (patch: (cur: ClosedSettings) => Partial<ClosedSettings>) => updateSettings((cur) => ({ closed: { ...cur.closed, ...patch(cur.closed) } }));
   // Only these always show; battery, power and temperature can be missing, so they cannot keep the part alone. The network
   // counts too, so the part can show only the download and upload speed (issue #11).
   const mainReadings = ["cpu", "ram", "gpu", "net"] as const;
-  const shown = c.order.filter((id) => !BAR_ONLY.includes(id) && !(isMac && NO_MAC_PARTS.has(id)) && !(isLinux && NO_LINUX_PARTS.has(id)));
+  const shown = c.order.filter((id) => !BAR_ONLY.includes(id) && !(isMac && NO_MAC_PARTS.has(id)));
   const readingsOn = mainReadings.filter((k) => c.readings[k]).length;
   const iconColors = useIconColors();
   // What a part shows nothing without; the part itself says so while it is on.
   const needs: Partial<Record<PartId, string | false>> = {
     calendar: !tools.some((x) => x.id === "calendar" && x.enabled) && t("Braucht das Tool Kalender"),
     script: !(notices.enabled && notices.cli) && t("Braucht Live-Mitteilungen und ridge-notify"),
-    screentime: !screenTime.on && t("Bildschirmzeit ist aus"),
   };
 
   return (
@@ -1438,41 +1429,6 @@ function Presentation() {
       )}
       {/* Linux can't keep a window out of what other apps capture. */}
       {!isLinux && <HideFromSharingRow />}
-    </Group>
-  );
-}
-
-const discordStatus: Record<string, string> = {
-  off: "Aus, Tool „Discord“ einschalten",
-  "no-config": "Client-ID und Secret fehlen",
-  "no-client": "Discord läuft nicht",
-  connecting: "Verbinde …",
-  authorizing: "In Discord bestätigen",
-  ready: "Verbunden",
-  error: "Fehler",
-};
-
-/** Discord call: your own app in the developer portal (the only way Discord grants voice scopes). */
-function Discord() {
-  const s = settings.use();
-  const state = discordState.use();
-  const [id, setId] = useState(s.discord.clientId);
-  const save = () => updateSettings({ discord: { clientId: id.trim() } });
-  return (
-    <Group title="Discord" id="settings-discord">
-      <Row icon="cable" label={t("Status")} hint={state.error ? tBackend(state.error) : undefined}>
-        <span className={`text-caption ${state.status === "ready" ? "text-green" : "text-label-2"}`}>{t(discordStatus[state.status] ?? state.status)}</span>
-      </Row>
-      <Row icon="badge" label={t("Client-ID")}>
-        <div className="flex items-center gap-1.5">
-          <TextField value={id} onChange={setId} onSubmit={save} placeholder="123456789012345678" width="w-40" />
-          {id.trim() !== s.discord.clientId && <Button onClick={save}>{t("Sichern")}</Button>}
-        </div>
-      </Row>
-      <SecretRow name="discord.secret" icon="key" label={t("Client-Secret")} onSaved={reconnectDiscord} />
-      <div className="px-3 py-2 text-caption text-label-3">
-        {t("discord.com/developers → New Application → OAuth2: Client-ID und Client-Secret kopieren und unter Redirects http://localhost eintragen und speichern. Beim ersten Verbinden fragt Discord einmal nach.")}
-      </div>
     </Group>
   );
 }

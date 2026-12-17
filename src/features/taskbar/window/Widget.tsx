@@ -6,7 +6,6 @@ import { Marquee } from "../../../notch/row/Marquee";
 import { fontEpoch, measureText } from "../../../notch/row/measure";
 import { partInfo } from "../../../notch/row/partInfo";
 import type { PartId } from "../../../notch/row/parts";
-import { DISCORD_WIDTH, DiscordPart } from "../../../notch/row/parts/DiscordPart";
 import { NextEventPart, nextEventWidth } from "../../../notch/row/parts/NextEventPart";
 import { READING_GAP, ReadingView, readingWidth } from "../../../notch/row/parts/Readings";
 import { RING, RING_GAP, Ring } from "../../../notch/row/parts/Rings";
@@ -31,7 +30,6 @@ import { pillWidget, widgetScale, widgetWidth } from "../widgets";
 import { barDisks } from "../disks";
 import { DiskFace, disksWidth } from "./DiskFaces";
 import { ANALOG, BarAnalog, BarClock, BarZones, barClockWidth, zonesWidth } from "./BarClock";
-import { dayPart, useDay, type DayOwn } from "./DayFaces";
 import { Item, useHovered, type ItemProps } from "./Item";
 import { ReadingBars, ReadingLine, barsWidth, lineWidth } from "./ReadingFaces";
 import { marketPart } from "./MarketFaces";
@@ -66,8 +64,6 @@ export interface WidgetContext {
   track?: NowPlaying | null;
   /** What the stopwatch, the next to-do and the note preview read from their saved stores. */
   own?: Own;
-  /** What the Day timeline reads in the bar's own window (DayFaces.tsx). */
-  day?: DayOwn;
   at?: number;
   sample?: boolean;
 }
@@ -156,8 +152,6 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
     }
     case "calendar":
       return f.next && { node: <NextEventPart text={f.next.text} color={f.next.color} />, width: nextEventWidth(f.next.text) };
-    case "discord":
-      return f.call && { node: <DiscordPart call={f.call} paused={paused} />, width: DISCORD_WIDTH };
     case "disk": {
       const list = barDisks(f.disks, variantOf(variants, "disk"));
       return list.length ? { node: <DiskFace list={list} />, width: disksWidth(list) } : null;
@@ -188,9 +182,6 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
       return marketPart(ctx);
     case "unread":
       return unreadPart(ctx);
-    case "screentime":
-    case "timeline":
-      return dayPart(id, ctx);
   }
 }
 
@@ -229,7 +220,6 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   rings: ["rings"],
   readings: ["readings", "spark", "netSpark"],
   calendar: ["next"],
-  discord: ["call"],
   script: ["script"],
   disk: ["disks"],
   processes: ["topApps"],
@@ -246,8 +236,6 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   bluetooth: ["btDevices"],
   keepawake: [],
   unread: ["unread"],
-  screentime: ["screenTime"],
-  timeline: ["timeline"],
 };
 
 /**
@@ -285,7 +273,6 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   const zones = normalizeZones(clocks.use());
   const track = useTrack(id);
   const own = useOwn(id, paused);
-  const day = useDay(id, paused);
   const desc = useId();
   const k = widgetScale(taskbar.height, taskbar.iconSize, taskbar.widgetSize);
   const { node, width, drawn, tip, weatherFrom } = widgetBody(id, {
@@ -302,7 +289,6 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
     zones,
     track,
     own,
-    day,
   });
   // By the bar's shape, not by this cell's tile: a hidden widget drawn without one in the hidden items' panel keeps its width on the bar.
   const pill = pillWidget(id, taskbar.shape === "tiles") ? statusPill(taskbar.height) : null;

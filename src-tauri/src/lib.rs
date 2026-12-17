@@ -21,8 +21,6 @@ mod controls;
 #[cfg(windows)]
 mod quick;
 pub mod convert;
-#[cfg(windows)]
-mod discord;
 // On a Mac these keep parts only Windows reads yet (screen rules, mirrors, the launcher keys).
 #[cfg_attr(not(windows), allow(dead_code))]
 mod display;
@@ -72,7 +70,6 @@ mod phone_share;
 mod rates;
 mod qr;
 mod romanize;
-mod screentime;
 mod standby;
 mod translate;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -161,7 +158,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 const SETTINGS_DENIED: &[&str] = &[
     "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
-    "notices_banners", "notices_sounds", "discord_configure", "sharing_hide", "keep_awake_set",
+    "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
@@ -170,7 +167,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
     "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
-    "taskbar_disk_scan", "taskbar_disk_scan_stop", "screentime_set",
+    "taskbar_disk_scan", "taskbar_disk_scan_stop",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
     "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
 ];
@@ -189,8 +186,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
 /// tools in its panel read or do on a click, the Converter's public rates among them (`currency_rates`), and the pinned tools that run
 /// there whole: which keys are stored (never a key's value), Agents, Colour's picker, the Clipboard's history, the Launcher's
-/// apps, the Recorder (sound only, capture/mod.rs `capture_start`) and Screen Time's days (`screentime_days`, never recording or
-/// deleting them). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
+/// apps and the Recorder (sound only, capture/mod.rs `capture_start`). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
 const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_hit_rects", "taskbar_windows", "taskbar_window", "taskbar_icons", "taskbar_release", "launcher_open", "launcher_icons",
@@ -198,7 +194,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
-    "calendar_open_link", "discord_action", "usage_tokens", "usage_renew_claude",
+    "calendar_open_link", "usage_tokens", "usage_renew_claude",
     "map_tile",
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
@@ -219,7 +215,6 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "clipboard_read", "clipboard_open_qr",
     "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
-    "screentime_days",
 ];
 
 /// The notch window may call every command; the settings, timer, mirror and bar windows only what they need. Tauri lets every
@@ -357,7 +352,6 @@ pub fn run() {
         .manage(system::SystemState::default())
         .manage(resources::ResourcesState::default())
         .manage(mirror::MirrorState::default())
-        .manage(discord::DiscordState::default())
         .manage(launcher::LauncherState::default())
         .manage(notices::NoticesState::default())
         .manage(capture::CaptureState::default());
@@ -383,9 +377,6 @@ pub fn run() {
             hit_test::set_passthrough,
             hit_test::notch_pointer,
             idle::idle_seconds,
-            screentime::screentime_set,
-            screentime::screentime_days,
-            screentime::screentime_clear,
             media::media_get,
             media::media_control,
             media::media_pin,
@@ -556,12 +547,6 @@ pub fn run() {
             power::power_plan_set,
             #[cfg(windows)]
             privacy::privacy_state,
-            #[cfg(windows)]
-            discord::discord_configure,
-            #[cfg(windows)]
-            discord::discord_action,
-            #[cfg(windows)]
-            discord::discord_state,
             autostart_get,
             autostart_set,
             app_quit,
@@ -976,10 +961,7 @@ pub fn run() {
                 #[cfg(windows)]
                 on_exit(app);
                 #[cfg(not(windows))]
-                {
-                    screentime::stop();
-                    usage::save_tokens(app);
-                }
+                usage::save_tokens(app);
             }
         });
 }
@@ -1000,8 +982,6 @@ fn on_exit(app: &AppHandle) {
     // Nothing pops notices up once Ridge is gone; the next start hides the banners again.
     banners::restore();
     clipboard::clear_on_exit();
-    // What Screen Time counted since its last write, a few KB.
-    screentime::stop();
     // Last, after what shows on screen: on a busy PC this writes some MB.
     usage::save_tokens(app);
 }
@@ -1424,17 +1404,17 @@ mod tests {
         assert!(!ok("settings", "taskbar_panel") && !ok("settings", "taskbar_ask") && !ok("timer", "taskbar_ask"));
         // The tools' code reads the installed translation pairs as it loads in the bar (offlineEngine.ts).
         assert!(ok("taskbar", "translate_status"));
-        // A click in the bar's Calendar or Discord (join, mute, deafen, leave), and the tokens
+        // A click in the bar's Calendar, and the tokens
         // Usage reads from the local logs while a card that shows them is on screen.
         assert!(ok("taskbar", "calendar_open_link"));
-        assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
+        assert!(ok("taskbar", "usage_tokens"));
         // Usage's "Renew in the terminal" opens a terminal of Windows' own, from the notch or the bar's panel.
         assert!(ok("notch", "usage_renew_claude") && ok("taskbar", "usage_renew_claude") && !ok("timer", "usage_renew_claude"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
         assert!(!ok("taskbar", "usage_fetch"));
         // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
-        assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "discord_state"));
+        assert!(!ok("taskbar", "calendar_fetch"));
         // The Terminal and Genie are gone: the taskbar's allow-list no longer names their commands (the settings window's deny-list
         // passes any name, and with no handler left an invoke of one fails anyway).
         assert!(["terminal_start", "terminal_write", "taskbar_buttons", "taskbar_window_animation"].iter().all(|c| !ok("taskbar", c)));
@@ -1556,10 +1536,6 @@ mod tests {
         assert!(ok("taskbar", "taskbar_preview") && ok("taskbar-1", "taskbar_preview") && !ok("settings", "taskbar_preview") && !ok("timer", "taskbar_preview"));
         // Resizing and moving the notch's window follows the notch's own page.
         assert!(!ok("settings", "display_rescale"));
-        // Screen Time: the bar's panel reads the days; recording is the notch's (the user's switch), deleting the settings'.
-        assert!(ok("taskbar", "screentime_days") && ok("taskbar-1", "screentime_days") && ok("settings", "screentime_days"));
-        assert!(!ok("taskbar", "screentime_set") && !ok("settings", "screentime_set") && ok("notch", "screentime_set"));
-        assert!(!ok("taskbar", "screentime_clear") && ok("settings", "screentime_clear"));
         // The Unread widget's app icons: an icon is no data to keep from the bar.
         assert!(ok("taskbar", "notices_icon") && ok("taskbar-1", "notices_icon"));
         // The desktop's icons, ejecting a drive and the hotspot: the bars' Windows buttons, never the settings window's.

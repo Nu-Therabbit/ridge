@@ -26,7 +26,6 @@ import { settings } from "../../settings/store";
 import { LiveArtwork } from "../../features/now-playing/LiveActivity";
 import { Equalizer, RELEASE_CAPTURE_MS } from "../../features/now-playing/Equalizer";
 import { timer } from "../../features/timer/store";
-import { useDiscordCall } from "../../features/discord/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
@@ -40,7 +39,6 @@ import { RING, Ring, ringProps, ringProviders } from "./parts/Rings";
 import { ReadingView, readingWidth, useReadings } from "./parts/Readings";
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
-import { DISCORD_WIDTH, DiscordPart } from "./parts/DiscordPart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { useBtPart } from "./parts/BtPart";
 import { isMac } from "../../platform/native";
@@ -179,12 +177,10 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   const notice = useNoticeLine();
   const s = settings.use(), closed = s.closed;
   const weather = useWeatherNow(parts && closed.parts.weather);
-  // Screen Time and the Day timeline stay out of the column: a 144 px strip would widen all of it.
   const bt = useBtPart(parts && closed.parts.bluetooth && !isMac);
   const np = useNowPlaying();
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;
-  const call = useDiscordCall();
   const rings = ringProviders(usage.use().providers);
   const readings = useReadings(closed, useGamingLive());
   const dots = usePrivacyDots();
@@ -198,7 +194,6 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   for (const id of closed.order) {
     if (!closed.parts[id] && id !== "readings") continue;
     if (id === "timer" && running) fixed.push({ id, w: timerWidth(timer.get().duration), h: 20, draw: () => <TimerPart paused={false} /> });
-    else if (id === "discord" && call) fixed.push({ id, w: DISCORD_WIDTH, h: 20, draw: () => <DiscordPart call={call} paused={false} /> });
     else if (id === "equalizer" && np && playing) fixed.push({ id, w: 16, h: 16, draw: () => <Equalizer playing={np.isPlaying} /> });
     else if (id === "weather" && weather) fixed.push({ id, w: weatherWidth(), h: 16, draw: () => <WeatherPart now={weather} /> });
     else if (id === "bluetooth" && bt) fixed.push({ id, w: bt.width, h: 16, draw: bt.draw });

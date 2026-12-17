@@ -86,13 +86,8 @@ const VARIANT_LABEL: Record<string, string> = {
   devices: "Alle Geräte",
   left: "Mit Restzeit",
   badge: "Symbol mit Zähler",
-  // Unread's second version; `apps` is Screen Time's Top apps.
+  // Unread's second version.
   each: "Jede App einzeln",
-  total: "Gesamtzeit",
-  apps: "Top-Apps",
-  hourly: "Nach Stunden",
-  fullday: "Ganzer Tag",
-  ahead: "Nächste Stunden",
   mrr: "MRR",
   visits: "Besuche",
   traffic: "Datenverkehr",
@@ -101,7 +96,6 @@ const VARIANT_LABEL: Record<string, string> = {
 /** Each widget's row symbol under Material: the Material name of its partInfo icon, as the Content and Items lists draw it; the brand logos have none and keep a symbol of their own. */
 const SYMBOL: Record<PartId, RowSymbol> = {
   timer: "timer",
-  discord: "record_voice_over",
   rings: "donut_large",
   title: "music_note",
   readings: "memory",
@@ -125,8 +119,6 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   bluetooth: "bluetooth",
   keepawake: "coffee",
   unread: "chat_bubble",
-  screentime: "hourglass_top",
-  timeline: "wb_twilight",
 };
 /** Each Windows button's row symbol under Material: the Material glyph of its own icon (SysItems.tsx SYS_INFO). */
 const SYS_SYMBOL: Record<SysId, RowSymbol> = {

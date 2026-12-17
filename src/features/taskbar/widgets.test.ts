@@ -17,9 +17,9 @@ test("a widget opens its tool; the clock, the disk widget, the time progress, th
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
   const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread"];
   const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", weather: "weather", calendar: "calendar", discord: "discord",
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", weather: "weather", calendar: "calendar",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
-    temps: "system", screentime: "screentime", timeline: "screentime",
+    temps: "system",
   };
   for (const id of PART_IDS) assert.equal(widgetTool(id), none.includes(id) ? null : tools[id as keyof typeof tools], id);
   assert.ok(isWidget("clock") && !isWidget("apps") && !isWidget("crest"));
@@ -66,10 +66,10 @@ test("a removed widget leaves the bar", () => {
   assert.deepEqual(barWidgets(TASKBAR_DEFAULTS.zones), ["weather", "clock"]);
 });
 
-test("the stores run the bar's widgets while it shows, only Discord while it hides, none while it is off", () => {
-  const widgets: PartId[] = ["weather", "discord", "clock"];
+test("the stores run the bar's widgets while it shows, none while it hides or is off", () => {
+  const widgets: PartId[] = ["weather", "clock"];
   assert.deepEqual(barPartsFor(widgets, true, true), widgets);
-  assert.deepEqual(barPartsFor(widgets, true, false), ["discord"]);
+  assert.deepEqual(barPartsFor(widgets, true, false), []);
   assert.deepEqual(barPartsFor(["weather", "clock"], true, false), []);
   assert.deepEqual(barPartsFor(widgets, false, true), []);
   assert.deepEqual(barPartsFor(widgets, false, false), []);
@@ -217,8 +217,6 @@ test("the clock's versions: time and date, time alone, analog, flip, segments, t
   assert.deepEqual(versions("bluetooth"), ["lowest", "devices"]);
   assert.deepEqual(versions("keepawake"), ["icon", "left"]);
   assert.deepEqual(versions("unread"), ["badge", "each"]);
-  assert.deepEqual(versions("screentime"), ["total", "apps", "hourly"]);
-  assert.deepEqual(versions("timeline"), ["fullday", "ahead"]);
   assert.deepEqual(widgetChoices("equalizer", true), [{ variant: null }]);
 });
 

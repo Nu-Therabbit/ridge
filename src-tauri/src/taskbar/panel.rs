@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// What the bridge may refresh (`REFRESH` in src/lib/bridge.ts).
-const REFRESH: [&str; 5] = ["usage", "calendar", "discord", "offline", "notices"];
+const REFRESH: [&str; 4] = ["usage", "calendar", "offline", "notices"];
 
 /// The tool the bar's panel shows, or None once it closes or shows something else (the tray, the apps behind …, the quick panel).
 #[tauri::command]

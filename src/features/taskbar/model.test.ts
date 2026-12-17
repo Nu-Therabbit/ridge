@@ -185,17 +185,16 @@ test("the bar's clock has its own date and seconds", () => {
 });
 
 test("each widget with versions starts on today's look", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday" });
+  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge" });
   assert.deepEqual(TASKBAR_DEFAULTS.variants, {});
 });
 
 test("the second group's versions are kept as saved, anything else dropped", () => {
-  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each", screentime: "hourly", timeline: "ahead" };
+  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each" };
   assert.deepEqual(normalizeTaskbar({ variants: all }).variants, all);
-  // Unread's second version is `each`: `apps` is Screen Time's, and VARIANT_LABEL names a version once for every widget.
-  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", timeline: "big", keepawake: "x", screentime: "apps" } }).variants, { screentime: "apps" });
+  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", temps: "big", keepawake: "x", bluetooth: "devices" } }).variants, { bluetooth: "devices" });
   assert.equal(variantOf(undefined, "unread"), "badge");
-  assert.equal(variantOf({}, "timeline"), "fullday");
+  assert.equal(variantOf({}, "temps"), "history");
 });
 
 test("the Unread widget counts WhatsApp until another pick, and a list emptied stays empty", () => {
@@ -573,9 +572,9 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
   assert.equal(barShowsBattery({ ...TASKBAR_DEFAULTS, enabled: false, zones: stato }), false);
 });
 
-test("the bar offers every tool but the five whose widget opens the same panel, and Find on screen last", () => {
+test("the bar offers every tool but the three whose widget opens the same panel, and Find on screen last", () => {
   assert.equal(TOOL_BUTTONS.length, 24);
-  for (const id of ["timer", "discord", "calendar", "weather", "screentime"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
+  for (const id of ["timer", "calendar", "weather"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
   for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "translate"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");
 });

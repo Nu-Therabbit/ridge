@@ -12,7 +12,7 @@ use windows::Win32::Security::Credentials::{
 };
 
 /// Allowed names, so the frontend can't create arbitrary entries.
-const ALLOWED: &[&str] = &["ai.openrouter", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web"];
+const ALLOWED: &[&str] = &["ai.openrouter", "usage.deepseek", "usage.zai", "usage.claude-web"];
 
 const PREFIX: &str = "Ridge/";
 
@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn targets_use_the_ridge_prefix() {
         assert_eq!(target_name("ai.openrouter").unwrap(), "Ridge/ai.openrouter");
-        assert_eq!(target_name("discord.token").unwrap(), "Ridge/discord.token");
+        assert_eq!(target_name("usage.zai").unwrap(), "Ridge/usage.zai");
         assert_eq!(target_name("calendar.k3x9a").unwrap(), "Ridge/calendar.k3x9a");
     }
 

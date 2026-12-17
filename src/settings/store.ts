@@ -91,8 +91,6 @@ export interface Settings {
   gaming: { mode: "off" | "fullscreen" | "on" };
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
-  /** Discord call in the notch (local RPC, on = Discord tool enabled). The client secret is stored with the secrets. */
-  discord: { clientId: string };
   alarm: { sound: AlarmSound; volume: number; duration: AlarmDuration };
   /** Interface language: "system" follows Windows (English when it is not one of src/i18n/core.ts). */
   lang: LanguageSetting;
@@ -189,8 +187,6 @@ export interface Settings {
   translate: { target: string };
   /** Ridge's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
-  /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
-  screenTime: { on: boolean };
 }
 
 const defaults: Settings = {
@@ -208,7 +204,6 @@ const defaults: Settings = {
   closedSize: CLOSED_SIZE_DEFAULTS,
   gaming: { mode: "off" },
   privacyDots: false,
-  discord: { clientId: "" },
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
   lang: "system",
   units: regionUnits(),
@@ -252,7 +247,6 @@ const defaults: Settings = {
   noteLists: false,
   translate: { target: "" },
   taskbar: TASKBAR_DEFAULTS,
-  screenTime: { on: false },
 };
 
 /** °F and 12 h where the Windows region uses them (US & co.), otherwise °C and 24 h. */
@@ -359,7 +353,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
       y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode) },
     gaming: { ...defaults.gaming, ...s.gaming },
-    discord: { ...defaults.discord, ...s.discord },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
@@ -409,7 +402,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
     setup: { done: s.setup ? s.setup.done === true : true },
     taskbar: normalizeTaskbar(s.taskbar),
     // Only an explicit true records: the switch is the consent.
-    screenTime: { on: s.screenTime?.on === true },
   });
 }
 
