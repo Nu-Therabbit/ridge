@@ -224,7 +224,7 @@
 "Alle löschen": "全部清除",
 "Alle Monitore": "所有螢幕",
 "Verhalten pro Monitor": "各顯示器行為",
-"Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "獨立模式會為每塊螢幕分別套用視窗規則；同步模式會將目前瀏海的行為同步到所有螢幕",
+"Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "獨立模式會為每塊螢幕分別套用視窗規則；同步模式還會在目前瀏海所在螢幕觸發規則時隱藏副本",
 "Unabhängig": "獨立",
 "Gleich": "同步",
 "Alles": "全部",

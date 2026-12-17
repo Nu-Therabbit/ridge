@@ -224,7 +224,7 @@
  "Alle löschen": "सभी साफ़ करें",
  "Alle Monitore": "सभी मॉनिटर",
  "Verhalten pro Monitor": "प्रत्येक मॉनिटर के लिए व्यवहार",
- "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "स्वतंत्र हर स्क्रीन पर विंडो नियम अलग से लागू करता है; समान सक्रिय नॉच के व्यवहार को सभी स्क्रीन पर दोहराता है",
+ "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "स्वतंत्र हर स्क्रीन पर विंडो नियम अलग से लागू करता है; समान सक्रिय नॉच की स्क्रीन पर नियम लागू होने पर प्रतियों को भी छिपाता है",
  "Unabhängig": "स्वतंत्र",
  "Gleich": "समान",
  "Alles": "सभी",

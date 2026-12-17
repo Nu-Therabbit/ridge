@@ -224,7 +224,7 @@
  "Alle löschen": "すべて消去",
  "Alle Monitore": "すべてのモニター",
  "Verhalten pro Monitor": "モニターごとの動作",
- "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "独立では各画面ごとにウィンドウ規則を適用し、統一ではアクティブなノッチの動作を全画面に反映します",
+ "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "独立では各画面ごとにウィンドウ規則を適用し、統一ではアクティブなノッチの画面に規則が適用されたときコピーも非表示にします",
  "Unabhängig": "独立",
  "Gleich": "統一",
  "Alles": "すべて",

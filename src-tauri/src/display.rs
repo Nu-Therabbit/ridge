@@ -93,7 +93,7 @@ pub struct DisplayState {
     behavior: AtomicU8,
     /// An app covers the notch's monitor in fullscreen right now, for `display_fullscreen`.
     fullscreen: AtomicBool,
-    /// The monitors (HMONITOR) of other screens where a window calls for hiding or the line, so their mirrors hide.
+    /// The monitors (HMONITOR) of other screens whose mirrors (and floating timer) hide: where a window on that screen calls for hiding or the line, or also when "same" behaviour is chosen and the notch's own monitor does.
     pub(crate) mirror_block: Mutex<Vec<isize>>,
     /// A window on the floating timer's monitor calls for the line or hiding, so the timer hides like the notch.
     timer_block: AtomicBool,
@@ -124,7 +124,7 @@ pub struct Config {
     /// "follow" (the notch goes where the pointer is) or "all" (a mirror on every other monitor); empty = the chosen monitor.
     #[serde(default)]
     pub(crate) mode: String,
-    /// With "all": "independent" (default) applies window rules per monitor; "same" mirrors the active notch's hide/line state across all monitors.
+    /// With "all": "independent" (default) applies window rules per monitor; "same" also hides every mirror (and floating timer on those monitors) whenever the notch's own monitor has a hide or line rule.
     #[serde(default)]
     #[cfg_attr(not(windows), allow(dead_code))]
     monitor_behavior: String,
@@ -942,24 +942,21 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 let _ = app.emit("notch://screen", behavior.as_str());
                 sync(&app);
             }
-            // With mirrors: in "same" mode every mirror follows the active notch's behavior; in "independent" mode each monitor evaluates its own windows.
+            // With mirrors, each monitor's windows answer for its mirror; in "same" mode, a non-normal rule on the notch's monitor also hides every other mirror.
             let mut block = Vec::new();
             if mirrors {
-                let other_monitors: Vec<isize> = crate::mirror::monitors(&app).into_iter().filter(|&m| m != monitor.0 as isize).collect();
-                if same_behavior {
-                    if behavior != Behavior::Normal {
-                        block = other_monitors;
+                for m in crate::mirror::monitors(&app).into_iter().filter(|&m| m != monitor.0 as isize) {
+                    if same_behavior && behavior != Behavior::Normal {
+                        block.push(m);
+                        continue;
                     }
-                } else {
-                    for m in other_monitors {
-                        let (near, far) = aside.entry(m).or_default();
-                        let elsewhere = HMONITOR(m as *mut _);
-                        let seen = read_foreground(ruled, own, elsewhere, near);
-                        let back = (rules.background_matters() && seen.context == Context::Desktop).then(|| read_background(ruled, own, elsewhere, far)).flatten();
-                        let rule = screen_policy::decide(&rules, (seen.context, &seen.name, &seen.path), back.as_ref().map(|b| (b.context, b.name.as_str(), b.path.as_str())), gaming);
-                        if rule != Behavior::Normal {
-                            block.push(m);
-                        }
+                    let (near, far) = aside.entry(m).or_default();
+                    let elsewhere = HMONITOR(m as *mut _);
+                    let seen = read_foreground(ruled, own, elsewhere, near);
+                    let back = (rules.background_matters() && seen.context == Context::Desktop).then(|| read_background(ruled, own, elsewhere, far)).flatten();
+                    let rule = screen_policy::decide(&rules, (seen.context, &seen.name, &seen.path), back.as_ref().map(|b| (b.context, b.name.as_str(), b.path.as_str())), gaming);
+                    if rule != Behavior::Normal {
+                        block.push(m);
                     }
                 }
             }
@@ -1202,7 +1199,7 @@ pub(crate) fn class_name(hwnd: HWND) -> String {
 }
 
 #[cfg(windows)]
-/// "C:\â€¦\Game.exe" â†’ "Game".
+/// "C:\…\Game.exe" → "Game".
 fn exe_name(path: &str) -> String {
     let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
     file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file).to_string()

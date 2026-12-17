@@ -1300,7 +1300,7 @@ function Display() {
         <Row
           icon="desktop_windows"
           label={t("Verhalten pro Monitor")}
-          hint={t("Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme")}
+          hint={t("Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift")}
         >
           <Segmented
             id="monitor-behavior"

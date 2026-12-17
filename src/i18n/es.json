@@ -224,7 +224,7 @@
  "Alle löschen": "Borrar todo",
  "Alle Monitore": "Todos los monitores",
  "Verhalten pro Monitor": "Comportamiento por monitor",
- "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "Independiente aplica las reglas de ventana a cada pantalla por separado; Igual refleja el comportamiento de la notch activa en todas las pantallas",
+ "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "Independiente aplica las reglas de ventana a cada pantalla por separado; Igual también oculta las copias cuando una regla se aplica en la pantalla de la notch activa",
  "Unabhängig": "Independiente",
  "Gleich": "Igual",
  "Alles": "Todo",

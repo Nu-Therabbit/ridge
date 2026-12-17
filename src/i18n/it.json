@@ -224,7 +224,7 @@
  "Alle löschen": "Cancella tutto",
  "Alle Monitore": "Tutti i monitor",
  "Verhalten pro Monitor": "Comportamento per monitor",
- "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "Indipendente applica le regole finestra a ogni schermo separatamente; Uguale rispecchia il comportamento della notch attiva su tutti gli schermi",
+ "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "Indipendente applica le regole finestra a ogni schermo separatamente; Uguale nasconde anche le copie quando una regola si applica sullo schermo della notch attiva",
  "Unabhängig": "Indipendente",
  "Gleich": "Uguale",
  "Alles": "Tutto",

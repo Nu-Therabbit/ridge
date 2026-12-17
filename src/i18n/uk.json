@@ -224,7 +224,7 @@
  "Alle löschen": "Очистити все",
  "Alle Monitore": "Усі монітори",
  "Verhalten pro Monitor": "Поведінка для кожного монітора",
- "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich spiegelt das Verhalten der aktiven Notch auf alle Bildschirme": "Незалежно застосовує правила вікон окремо до кожного екрана; Однаково повторює поведінку активного вирізу на всіх екранах",
+ "Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift": "Незалежно застосовує правила вікон окремо до кожного екрана; Однаково також приховує копії, коли правило діє на екрані активного вирізу",
  "Unabhängig": "Незалежно",
  "Gleich": "Однаково",
  "Alles": "Усе",
