@@ -34,10 +34,9 @@ test("the resize shortcut needs Alt and one more modifier", () => {
 test("recording a key press", () => {
   assert.equal(record("open", key("ControlLeft", { ctrlKey: true })), null);
   assert.deepEqual(record("open", key("KeyK", { ctrlKey: true, altKey: true })), { text: "Ctrl+Alt+KeyK" });
-  // German layout: the key in the US Y place types z. Windows saves what was typed, a Mac the place.
-  assert.deepEqual(record("open", key("KeyY", { key: "z", ctrlKey: true, altKey: true }), true), { text: "Ctrl+Alt+KeyZ" });
-  assert.deepEqual(record("open", key("KeyY", { key: "z", ctrlKey: true, altKey: true })), { text: "Ctrl+Alt+KeyY" });
-  assert.deepEqual(record("open", key("Digit1", { key: "&", ctrlKey: true, altKey: true }), true), { text: "Ctrl+Alt+Digit1" });
+  // German layout: the key in the US Y place types z, and what was typed is saved.
+  assert.deepEqual(record("open", key("KeyY", { key: "z", ctrlKey: true, altKey: true })), { text: "Ctrl+Alt+KeyZ" });
+  assert.deepEqual(record("open", key("Digit1", { key: "&", ctrlKey: true, altKey: true })), { text: "Ctrl+Alt+Digit1" });
   assert.deepEqual(record("open", key("KeyK")), { error: "need-modifier" });
   assert.deepEqual(record("open", key("F5")), { text: "F5" });
   assert.deepEqual(record("hide", key("IntlRo", { ctrlKey: true })), { error: "unsupported-key" });
@@ -106,31 +105,28 @@ test("labels", () => {
 
 test("Ctrl + and Ctrl - change a tool's text size and Ctrl 0 resets it, on any layout, without taking AltGr's characters", () => {
   const ev = (k: string, code: string, mods: Partial<KeyLike> = {}) => ({ ...key(code, { ctrlKey: true, ...mods }), key: k });
-  assert.equal(textStep(ev("=", "Equal"), false), 1);
-  assert.equal(textStep(ev("+", "Equal", { shiftKey: true }), false), 1);
+  assert.equal(textStep(ev("=", "Equal")), 1);
+  assert.equal(textStep(ev("+", "Equal", { shiftKey: true })), 1);
   // German and Italian keyboards have a + key of their own.
-  assert.equal(textStep(ev("+", "BracketRight"), false), 1);
-  assert.equal(textStep(ev("+", "NumpadAdd"), false), 1);
-  assert.equal(textStep(ev("-", "Minus"), false), -1);
-  assert.equal(textStep(ev("-", "NumpadSubtract"), false), -1);
-  assert.equal(textStep(ev("0", "Digit0"), false), 0);
+  assert.equal(textStep(ev("+", "BracketRight")), 1);
+  assert.equal(textStep(ev("+", "NumpadAdd")), 1);
+  assert.equal(textStep(ev("-", "Minus")), -1);
+  assert.equal(textStep(ev("-", "NumpadSubtract")), -1);
+  assert.equal(textStep(ev("0", "Digit0")), 0);
   // French: the 0 key types à without Shift.
-  assert.equal(textStep(ev("à", "Digit0"), false), 0);
-  assert.equal(textStep(ev("0", "Numpad0"), false), 0);
+  assert.equal(textStep(ev("à", "Digit0")), 0);
+  assert.equal(textStep(ev("0", "Numpad0")), 0);
   // AltGr is Ctrl+Alt: AltGr+0 types } on some layouts.
-  assert.equal(textStep(ev("}", "Digit0", { altKey: true }), false), null);
-  assert.equal(textStep(ev("+", "NumpadAdd", { ctrlKey: false }), false), null);
-  assert.equal(textStep(ev("a", "KeyA"), false), null);
-  // On a Mac it is Cmd.
-  assert.equal(textStep(ev("+", "NumpadAdd", { ctrlKey: false, metaKey: true }), true), 1);
-  assert.equal(textStep(ev("+", "NumpadAdd"), true), null);
+  assert.equal(textStep(ev("}", "Digit0", { altKey: true })), null);
+  assert.equal(textStep(ev("+", "NumpadAdd", { ctrlKey: false })), null);
+  assert.equal(textStep(ev("a", "KeyA")), null);
 });
 
 test("the text size keys leave Ctrl+Ins on the keypad alone and still grow where the = key types a letter", () => {
   const ev = (k: string, code: string, mods: Partial<KeyLike> = {}) => ({ ...key(code, { ctrlKey: true, ...mods }), key: k });
   // NumLock off: the keypad's 0 is Insert, and Ctrl+Ins copies.
-  assert.equal(textStep(ev("Insert", "Numpad0"), false), null);
+  assert.equal(textStep(ev("Insert", "Numpad0")), null);
   // Hindi INSCRIPT puts a vowel sign on the = key.
-  assert.equal(textStep(ev("ृ", "Equal"), false), 1);
-  assert.equal(textStep(ev("ü", "BracketLeft"), false), null);
+  assert.equal(textStep(ev("ृ", "Equal")), 1);
+  assert.equal(textStep(ev("ü", "BracketLeft")), null);
 });

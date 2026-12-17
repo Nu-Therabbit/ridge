@@ -86,7 +86,6 @@ import { between, changelog, markSeen, useUnseen } from "../../lib/changelog";
 import { privacy, togglePresentation, usePresenting } from "../privacy/store";
 import { english, LANGUAGE_NAMES, LANGUAGES, t, tBackend, type LanguageSetting } from "../../i18n";
 import { ChangelogList } from "../whatsnew/ChangelogList";
-import { isMac, noWinApis, isLinux } from "../../platform/native";
 import { BRIGHTNESS_STEPS, normalizeBrightnessStep } from "../overview/brightness";
 import { ThemeSettings } from "../themes/ThemeSettings";
 import { HideFromSharingRow } from "../meeting/HideFromSharingRow";
@@ -266,7 +265,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const reduced = useReducedMotion() === true;
   // Resources reads Windows' counters, and live notices have no Mac version (the tool is in WINDOWS_ONLY, src/notch/tabs.ts). The
   // Taskbar's pages show only where the bar can run.
-  const pages = allPages.filter((p) => (scopeOf(p.id) === "taskbar" ? taskbarShown : !(noWinApis && p.id === "resources") && !(isMac && p.id === "notices")));
+  const pages = allPages.filter((p) => scopeOf(p.id) !== "taskbar" || taskbarShown);
   // A page the list does not show (the Taskbar's, once they hide) falls back to its scope's first, then General.
   const page = pages.some((p) => p.id === saved[saved.scope]) ? saved[saved.scope] : (pages.find((p) => scopeOf(p.id) === saved.scope)?.id ?? "general");
   const info = pages.find((p) => p.id === page) ?? allPages[0];
@@ -697,7 +696,7 @@ function PageContent({ page }: { page: PageId }) {
       {page === "tools" && (
         <>
           <Tools />
-          {!isMac && <SystemSettings />}
+          {<SystemSettings />}
           <ProductivitySettings />
           {findTab("launcher") && <LauncherSettings />}
           <ClipboardSettings />
@@ -761,13 +760,12 @@ function Updates() {
   return (
     <Group title={t("Updates")} id="settings-updates">
       <Row icon="info" label={t("Version {v}", { v: u.current ?? "–" })} hint={status}>
-        {updatesOn && !u.external && (
+        {updatesOn && (
           <Button disabled={busy} onClick={() => void checkForUpdate()}>
             {t("Jetzt suchen")}
           </Button>
         )}
       </Row>
-      {u.external && <Row icon="update" label={t("Updates kommen von dort, wo du Ridge installiert hast")} />}
       <DiagnosticsRow />
       <PortableNote />
       <AnimatePresence initial={false}>
@@ -813,7 +811,7 @@ function Updates() {
           </motion.div>
         )}
       </AnimatePresence>
-      {updatesOn && !u.external && (
+      {updatesOn && (
         <Row icon="update" label={t("Automatisch suchen")} hint={t("Alle 4 Stunden, anonym bei GitHub, ohne deine Daten")}>
           <Switch label={t("Automatisch suchen")} checked={auto} onChange={(on) => updateSettings((cur) => ({ updates: { ...cur.updates, auto: on } }))} />
         </Row>
@@ -874,7 +872,7 @@ function KeysNote() {
   return (
     <div className="flex items-start gap-1.5 px-3 pb-1 text-caption text-label-4">
       <LockSimple size={11} weight="bold" className="mt-0.5 shrink-0" />
-      {isMac ? t("Schlüssel liegen im Schlüsselbund von macOS. Alles bleibt auf diesem Mac.") : isLinux ? t("Schlüssel liegen im Schlüsselbund des Desktops (GNOME-Schlüsselbund, KWallet oder KeePassXC). Alles bleibt auf diesem Computer.") : t("Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung. Alles bleibt auf diesem PC.")}
+      {t("Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung. Alles bleibt auf diesem PC.")}
     </div>
   );
 }
@@ -936,11 +934,9 @@ export function OpenRows() {
               />
             </Row>
             {/* Only Windows tells when an app is full screen (display.rs). */}
-            {!noWinApis && (
-              <Row icon="sports_esports" label={t("Im Vollbild nur mit Klick")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel, öffnet nur ein Klick die Notch; beim Darüberfahren zeigt sie sich nur")}>
+            {<Row icon="sports_esports" label={t("Im Vollbild nur mit Klick")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel, öffnet nur ein Klick die Notch; beim Darüberfahren zeigt sie sich nur")}>
                 <Switch label={t("Im Vollbild nur mit Klick")} checked={s.fullscreenClick} onChange={(fullscreenClick) => updateSettings({ fullscreenClick })} />
-              </Row>
-            )}
+              </Row>}
           </motion.div>
         )}
       </AnimatePresence>
@@ -984,7 +980,7 @@ export function ShortcutRow({ icon }: { icon?: RowSymbol }) {
 function General() {
   const s = settings.use();
   const [auto, setAuto] = useState<boolean | null>(null);
-  const autostartLabel = noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten");
+  const autostartLabel = t("Mit Windows starten");
   const [autoError, setAutoError] = useState<string | null>(null);
   useEffect(() => {
     void autostart.get().then(setAuto);
@@ -1078,7 +1074,7 @@ function Display() {
   const d = s.display;
   const fpsError = fps.use().error;
   // The unlock row shows once the counter has answered "no-admin", so ask while gaming mode is on, not only when a game is up.
-  useFpsPolling(!noWinApis && s.gaming.mode !== "off");
+  useFpsPolling(s.gaming.mode !== "off");
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   useEffect(() => {
     void display.monitors().then(setMonitors);
@@ -1105,20 +1101,19 @@ function Display() {
               }))
             }
             options={[
-              ...(noWinApis ? [] : [{ value: "follow", label: t("Dem Mauszeiger folgen") }, { value: "all", label: t("Alle Monitore") }]),
+              ...([{ value: "follow", label: t("Dem Mauszeiger folgen") }, { value: "all", label: t("Alle Monitore") }]),
               ...monitors.map((m, i) => ({ value: m.name, label: label(m, i) })),
             ]}
           />
         </Row>
       )}
-      {/* Linux has no brightness backend (brightness.rs, macos/brightness.rs). With one screen the switch shows only while on, so it can go off. */}
-      {!isLinux && (monitors.length > 1 || d.brightnessAll) && (
-        <Row icon="brightness_5" label={t("Gleiche Helligkeit auf allen Bildschirmen")} hint={noWinApis ? undefined : t("Der Helligkeitsregler stellt jeden Bildschirm ein: externe Monitore über DDC/CI, den Laptop-Bildschirm über Windows")}>
+      {/* With one screen the switch shows only while on, so it can go off. */}
+      {monitors.length > 1 || d.brightnessAll && (
+        <Row icon="brightness_5" label={t("Gleiche Helligkeit auf allen Bildschirmen")} hint={t("Der Helligkeitsregler stellt jeden Bildschirm ein: externe Monitore über DDC/CI, den Laptop-Bildschirm über Windows")}>
           <Switch label={t("Gleiche Helligkeit auf allen Bildschirmen")} checked={d.brightnessAll} onChange={(brightnessAll) => updateSettings((cur) => ({ display: { ...cur.display, brightnessAll } }))} />
         </Row>
       )}
-      {!isLinux && (
-        <Row icon="mouse" label={t("Mausrad am Helligkeitsregler")} hint={t("So weit bewegt eine Raste die Helligkeit")}>
+      {<Row icon="mouse" label={t("Mausrad am Helligkeitsregler")} hint={t("So weit bewegt eine Raste die Helligkeit")}>
           <Segmented
             label={t("Mausrad am Helligkeitsregler")}
             id="brightness-step"
@@ -1127,8 +1122,7 @@ function Display() {
             onChange={(v) => updateSettings((cur) => ({ display: { ...cur.display, brightnessStep: normalizeBrightnessStep(Number(v)) } }))}
             options={BRIGHTNESS_STEPS.map((n) => ({ value: String(n), label: `${n} %` }))}
           />
-        </Row>
-      )}
+        </Row>}
       <EdgeSettings />
       {(d.offset !== 0 || d.y !== 5) && (
         <Row icon="open_with" label={t("Position")} hint={t("Notch an der Kopfzeile oder geschlossen ziehen, um sie zu verschieben")}>
@@ -1139,12 +1133,10 @@ function Display() {
           </Button>
         </Row>
       )}
-      {/* A Windows appbar (src-tauri/src/notch_strip.rs); a Mac and Linux have none. */}
-      {!noWinApis && (
-        <Row icon="fit_screen" label={t("Platz für die Notch freihalten")} hint={t("Maximierte Fenster enden an der geschlossenen Notch, am oberen oder unteren Rand. Der Streifen geht über die ganze Breite des Bildschirms; Spiele im Vollbild decken ihn weiter ab")}>
+      {/* A Windows appbar (src-tauri/src/notch_strip.rs). */}
+      {<Row icon="fit_screen" label={t("Platz für die Notch freihalten")} hint={t("Maximierte Fenster enden an der geschlossenen Notch, am oberen oder unteren Rand. Der Streifen geht über die ganze Breite des Bildschirms; Spiele im Vollbild decken ihn weiter ab")}>
           <Switch label={t("Platz für die Notch freihalten")} checked={s.behavior.keepRoom} onChange={(keepRoom) => updateSettings((cur) => ({ behavior: { ...cur.behavior, keepRoom } }))} />
-        </Row>
-      )}
+        </Row>}
       <ClosedStyle />
       {/* Closed, on hover and open together (#162). */}
       <OpenRows />
@@ -1157,9 +1149,7 @@ function Display() {
         hint={
           s.display.idleStyle === "line" || across(s.dock.edge)
             ? t("Braucht Notch oder Kapsel oben oder unten: auf der Linie und an der Seite ist kein Platz für die Augen")
-            : isLinux
-              ? t("Leuchten in der geschlossenen Notch und blinzeln ab und zu")
-              : t("Leuchten in der geschlossenen Notch, blinzeln ab und zu und schauen zum Mauszeiger")
+            : t("Leuchten in der geschlossenen Notch, blinzeln ab und zu und schauen zum Mauszeiger")
         }
       >
         <Switch label={t("Augen in der Notch")} checked={s.closed.eyes} onChange={(eyes) => updateSettings((cur) => ({ closed: { ...cur.closed, eyes } }))} />
@@ -1171,10 +1161,9 @@ function Display() {
         <Switch label={t("Hinweis bei Kontingent 70 und 90 %")} checked={s.closed.quotaAlerts} onChange={(quotaAlerts) => updateSettings((cur) => ({ closed: { ...cur.closed, quotaAlerts } }))} />
       </Row>
       {/* The status events (power, network, Bluetooth, volume, brightness, lock keys) have no Mac backend; hiding Windows' own flyout is Windows' only. */}
-      {!isMac && (
-        <>
+      {<>
           <Row icon="notification_important" label={t("Statusmeldungen")} />
-          {statusAlerts.filter(([k]) => !(isLinux && k === "hideOsd")).map(([k, label, hint, icon]) => (
+          {statusAlerts.map(([k, label, hint, icon]) => (
             <Row
               key={k}
               icon={icon}
@@ -1193,17 +1182,14 @@ function Display() {
               <Switch label={t(label)} checked={s.closed.statusAlerts[k]} onChange={(v) => updateSettings((cur) => ({ closed: { ...cur.closed, statusAlerts: { ...cur.closed.statusAlerts, [k]: v } } }))} />
             </Row>
           ))}
-        </>
-      )}
+        </>}
       <Row icon="arrow_range" label={t("Federnde Notch")} hint={t("Beim Öffnen und beim Wechsel des Tools schwingen die Notch und die Fenster der Leiste kurz nach")}>
         <Switch label={t("Federnde Notch")} checked={d.bounce} onChange={(bounce) => updateSettings((cur) => ({ display: { ...cur.display, bounce } }))} />
       </Row>
       <Row icon="graphic_eq" label={t("Animationen immer zeigen")} hint={t("Equalizer und laufende Titel bewegen sich, auch wenn das System Animationen ausschaltet")}>
         <Switch label={t("Animationen immer zeigen")} checked={d.keepMotion} onChange={(keepMotion) => updateSettings((cur) => ({ display: { ...cur.display, keepMotion } }))} />
       </Row>
-      {/* Click-through needs the pointer polled, which Linux does not (linux/input.rs). */}
-      {!isLinux && (
-        <>
+      {<>
           <Row icon="filter_center_focus" label={t("Fokus-Modus mit drei Klicks")} hint={t("Drei schnelle Klicks auf die geschlossene Notch machen sie halb durchsichtig oder zur Linie und lassen Klicks durch. Drei weitere Klicks, das Öffnen per Tastenkürzel oder ein Neustart holen sie zurück.")}>
             <Switch label={t("Fokus-Modus mit drei Klicks")} checked={d.focusClicks} onChange={(focusClicks) => updateSettings((cur) => ({ display: { ...cur.display, focusClicks } }))} />
           </Row>
@@ -1225,11 +1211,9 @@ function Display() {
               />
             </Row>
           )}
-        </>
-      )}
+        </>}
       {/* Hardware readings and FPS have no Mac backend yet. */}
-      {!noWinApis && (
-        <>
+      {<>
           <Row icon="sports_esports"
             label={t("Gaming-Modus")}
             hint={t("FPS und Auslastung in der geschlossenen Notch")}
@@ -1253,14 +1237,10 @@ function Display() {
               <SignOut size={18} weight="bold" className="text-orange" />
             </Row>
           )}
-        </>
-      )}
-      {/* macOS shows its own recording dots, and Ridge cannot read the state there. */}
-      {!isMac && (
-        <Row icon="fiber_manual_record" label={t("Aufnahme-Punkte")} hint={t("Grün: Mikrofon/Kamera aktiv · Rot: Bildschirm wird aufgenommen")}>
+        </>}
+      {<Row icon="fiber_manual_record" label={t("Aufnahme-Punkte")} hint={t("Grün: Mikrofon/Kamera aktiv · Rot: Bildschirm wird aufgenommen")}>
           <Switch label={t("Aufnahme-Punkte")} checked={s.privacyDots} onChange={(privacyDots) => updateSettings({ privacyDots })} />
-        </Row>
-      )}
+        </Row>}
     </Group>
   );
 }
@@ -1322,7 +1302,6 @@ function ShapePreview({ d }: { d: string }) {
 }
 
 /** Closed-row parts fed by Windows-only code (hardware readings, the Bluetooth batteries). */
-const NO_MAC_PARTS = new Set<PartId>(["readings", "bluetooth"]);
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {
@@ -1332,7 +1311,7 @@ function ClosedParts() {
   // Only these always show; battery, power and temperature can be missing, so they cannot keep the part alone. The network
   // counts too, so the part can show only the download and upload speed (issue #11).
   const mainReadings = ["cpu", "ram", "gpu", "net"] as const;
-  const shown = c.order.filter((id) => !BAR_ONLY.includes(id) && !(isMac && NO_MAC_PARTS.has(id)));
+  const shown = c.order.filter((id) => !BAR_ONLY.includes(id));
   const readingsOn = mainReadings.filter((k) => c.readings[k]).length;
   const iconColors = useIconColors();
   // What a part shows nothing without; the part itself says so while it is on.
@@ -1344,7 +1323,6 @@ function ClosedParts() {
   return (
     <div>
       <Row icon="widgets" label={t("Inhalt")} hint={t("Gilt für Notch und Kapsel, zum Sortieren ziehen")} />
-      {/* Parts a Mac does not show keep their place at the end of the order. */}
       <Reorder.Group
         as="div"
         axis="y"
@@ -1414,20 +1392,17 @@ function Presentation() {
       >
         <Switch label={t("Präsentationsmodus")} checked={presenting} onChange={togglePresentation} />
       </Row>
-      {!noWinApis && (
-        <Row icon="screen_record" label={t("Bei Bildschirmaufnahme")} hint={t("Teams, Discord, OBS … schaltet sich danach wieder ab")}>
+      {<Row icon="screen_record" label={t("Bei Bildschirmaufnahme")} hint={t("Teams, Discord, OBS … schaltet sich danach wieder ab")}>
           <Switch
             label={t("Bei Bildschirmaufnahme")}
             checked={auto}
             onChange={(on) => updateSettings((cur) => ({ presentation: { ...cur.presentation, auto: on } }))}
           />
-        </Row>
-      )}
+        </Row>}
       {auto && recording && !presenting && (
         <Row icon="stop_screen_share" label={t("Für diese Aufnahme aus")} hint={t("Schaltet sich bei der nächsten wieder ein")} />
       )}
-      {/* Linux can't keep a window out of what other apps capture. */}
-      {!isLinux && <HideFromSharingRow />}
+      {<HideFromSharingRow />}
     </Group>
   );
 }
@@ -1614,7 +1589,7 @@ function Weather() {
 /** Show/hide tools and drag to reorder. At least one stays on. */
 function Tools() {
   const s = settings.use();
-  // Only tools this platform lists count: one hidden on a Mac cannot be the one that stays on.
+  // Only tools the notch lists count.
   const enabledCount = s.tools.filter((x) => x.enabled && findTab(x.id)).length;
   const [dragging, setDragging] = useState<string | null>(null);
 

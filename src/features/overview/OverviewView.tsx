@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretDown, Coffee, Eye, EyeSlash, Moon, MusicNoteSimple, SkipForward, Timer } from "../../ui/iconset";
-import { isMac, noWinApis } from "../../platform/native";
 import { content, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
@@ -54,7 +53,7 @@ export function OverviewView() {
   // The open list grows the notch by its rows, like the player menu in Now Playing; the brightness row by its height and gap.
   const [quick, reloadQuick] = useQuick(parts.controls);
   // Windows only (taskbar/recycle.rs); its row is counted in the tab's size (parts.ts overviewHeight), as it shows before the count is in.
-  const recycleOn = parts.recycle && !noWinApis;
+  const recycleOn = parts.recycle;
   const [bin, reloadBin] = useRecycle(recycleOn);
   // The list gets the rows left under the window's maximum (it scrolls past them).
   const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick ? CONTROLS_ROW : 0);
@@ -76,8 +75,8 @@ export function OverviewView() {
       </HeaderActions>
       {(parts.clock || parts.weather) && <Header clock={parts.clock} weather={parts.weather} />}
       {parts.activity && <Activity />}
-      {/* Focus, keep awake and volume have no backend on a Mac yet. Without the volume, the others share its room. */}
-      {!isMac && TILES.some((id) => parts[id]) && (
+      {/* Without the volume, focus and keep awake share its room. */}
+      {TILES.some((id) => parts[id]) && (
         <div className="flex gap-2">
           {parts.focus && <FocusTile grow={!parts.volume} />}
           {parts.awake && <AwakeTile grow={!parts.volume} />}

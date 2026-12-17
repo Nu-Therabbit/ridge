@@ -3,7 +3,7 @@ import { isNotchWindow, isTaskbarWindow } from "../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { noWinApis, isNative } from "./native";
+import { isNative } from "./native";
 import { settings } from "../settings/store";
 import type { BluetoothEvent, DisplayEvent, FocusEvent, LevelEvent, LockEvent, MicEvent, ModeEvent, OutputEvent, PowerState } from "../notch/row/status";
 import type { TokenReport } from "../features/usage/tokens";
@@ -567,10 +567,10 @@ export const display = {
    */
   /** The notch on screen or off (#137, display.rs `display_island`): off, it shows only while opened on purpose or for an alert. */
   island: (on: boolean) => {
-    if (isNative && !noWinApis) void invoke("display_island", { on }).catch(() => {});
+    if (isNative) void invoke("display_island", { on }).catch(() => {});
   },
   alert: (on: boolean) => {
-    if (isNative && !noWinApis) void invoke("display_alert", { on }).catch(() => {});
+    if (isNative) void invoke("display_alert", { on }).catch(() => {});
   },
   /** true while an app covers the notch's monitor in fullscreen. */
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {
@@ -821,7 +821,7 @@ export interface QuickState {
   micMuted: boolean | null;
   /** Night light; null when Ridge cannot control it. */
   nightLight: boolean | null;
-  /** Hibernation is on in Windows, so Overview shows its button (#103); always false on a Mac. */
+  /** Hibernation is on in Windows, so Overview shows its button (#103). */
   hibernate: boolean;
 }
 export type PowerAction = "lock" | "sleep" | "hibernate" | "restart" | "shutdown" | "displayOff";
@@ -925,9 +925,9 @@ export const mixer = {
 /** Ridge's own processes now (src-tauri/src/resources.rs): RAM as Task Manager counts it, CPU of all cores, GPU's busiest engine. */
 export interface ResourcesNow { ramMb: number; cpuPercent: number; gpuPercent: number; crestMb: number; webviewMb: number; graphicsMb: number }
 
-/** Settings → Resources' live figures; null where nothing reads them (a Mac, Linux, the browser). */
+/** Settings → Resources' live figures; null where nothing reads them (the browser). */
 export const resources = {
-  now: (): Promise<ResourcesNow | null> => (isNative && !noWinApis ? invoke<ResourcesNow | null>("resources_now") : Promise.resolve(null)),
+  now: (): Promise<ResourcesNow | null> => (isNative ? invoke<ResourcesNow | null>("resources_now") : Promise.resolve(null)),
 };
 
 export const systemControls = {
@@ -977,7 +977,6 @@ export const systemControls = {
   },
   /** Turns the displays off without suspending Windows; only the Windows native build supports this action. */
   power: (action: PowerAction): Promise<void> => {
-    if (isNative && noWinApis && action === "displayOff") return Promise.reject(new Error("unsupported"));
     return isNative ? invoke("quick_power", { action }) : Promise.resolve();
   },
   outputs: (): Promise<AudioOutput[]> => (isNative ? invoke<AudioOutput[]>("audio_outputs") : Promise.resolve(mockOutputs.map((o) => ({ ...o })))),
@@ -1684,20 +1683,20 @@ export const noticeSource = {
    * Turns Windows' own banners off (or back on) for these apps; their notices still reach Ridge (banners.rs).
    * Rejects with "settings" in the Store build, which opened Windows' notification settings instead.
    */
-  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
+  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
   /** Windows' own notification sound off for these apps while Ridge plays its own (banners.rs); rejects in the Store build. */
-  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
+  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
   /** Asks for a sound file and keeps a copy in Ridge's data folder; its name, or null when cancelled. Rejects with "format" or "size". */
-  pickSound: (): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
+  pickSound: (): Promise<string | null> => (isNative ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
   /** The kept sound file's bytes; rejects with "none" when there is no copy. */
-  readSound: (): Promise<ArrayBuffer> => (isNative && !noWinApis ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
+  readSound: (): Promise<ArrayBuffer> => (isNative ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
   /**
    * Opens the app a Windows notice came from, on its start page; false when Windows has no app by that id (a system notification, a tray icon's balloon).
    * With the notice's time, Snipping Tool opens on the capture taken with it (issue #198).
    */
   openApp: (appId: string, at?: number): Promise<boolean> => (isNative ? invoke("notices_open_app", { appId, at }).then(() => true, () => false) : Promise.resolve(true)),
-  /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none, on a Mac and in the browser. */
-  icon: (appId: string): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
+  /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none and in the browser. */
+  icon: (appId: string): Promise<string | null> => (isNative ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
   /** A notice's one-time code on the clipboard, kept out of every clipboard history and emptied after 30 s unless something else was copied. The browser has only the plain clipboard. */
   copyCode: (code: string): Promise<void> => (isNative ? invoke<void>("notices_copy_code", { code }) : navigator.clipboard.writeText(code)),
   onNotice: (handler: (n: IncomingNotice) => void): (() => void) => {
@@ -1876,18 +1875,17 @@ export const windowShell = {
 
 /** Whether Ridge pauses the features that change Windows while another notch app runs (src-tauri/src/coexistence.rs). */
 export const coexistence = {
-  paused: (): Promise<boolean> => (isNative && !noWinApis ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
+  paused: (): Promise<boolean> => (isNative ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
   /** Resolves once listening. */
   onPaused: async (handler: (paused: boolean) => void): Promise<() => void> => {
-    if (!isNative || noWinApis) return () => {};
+    if (!isNative) return () => {};
     return listen<boolean>("coexistence://paused", (e) => handler(e.payload));
   },
 };
 // ---------- Colour ----------
 
 /**
- * The Colour tool's pick from the screen: Ridge's own eyedropper on Windows (capture/eyedropper.rs), AppKit's colour sampler on
- * a Mac (macos/colour.rs). "#rrggbb", or null when cancelled. Not in the browser, which has its own (src/features/colour/store.ts).
+ * The Colour tool's pick from the screen: Ridge's own eyedropper (capture/eyedropper.rs). "#rrggbb", or null when cancelled. Not in the browser, which has its own (src/features/colour/store.ts).
  */
 export const screenColour = {
   pick: (): Promise<string | null> => (isNative ? invoke<string | null>("colour_pick") : Promise.resolve(null)),

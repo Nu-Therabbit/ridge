@@ -10,7 +10,6 @@ import { closedLive } from "./ClosedResize";
 import { focusMode } from "./focus";
 import { spotFor } from "./follow";
 import { roomMonitors, roomReach } from "./room";
-import { noWinApis } from "../platform/native";
 import { monitorMetrics, monitors, placedMonitor, reloadMonitor, sharedSpan } from "./monitor";
 import { viewZoom } from "./viewZoom";
 import { holdOpen, type NotchStatus } from "./useNotchState";
@@ -69,7 +68,7 @@ export const placementKey = () => {
  * when it is saved.
  */
 export function roomStrips(s = settings.get()): { monitor: string; reach: number; top: boolean }[] {
-  if (noWinApis || !s.behavior.keepRoom) return [];
+  if (!s.behavior.keepRoom) return [];
   const style = s.display.idleStyle, edge = edgeOf(style, s.dock), all = monitors.get();
   const capsuleTop = pageCss(s.display.y), lineTop = pageCss(s.closedSize.lineTop);
   return roomMonitors(s.display.monitorMode, placedMonitor(), all).flatMap((name) => {

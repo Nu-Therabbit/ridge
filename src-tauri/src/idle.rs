@@ -1,7 +1,7 @@
 //! Seconds since the user's last keyboard or mouse input, for the break reminders (src/features/breaks).
 //!
-//! Asked for when the page wants it, never watched: no hook, no listener, nothing runs in between. Windows reads
-//! `GetLastInputInfo`, a Mac the event source's idle time (CoreGraphics, already linked for the mouse button in macos/).
+//! Asked for when the page wants it, never watched: no hook, no listener, nothing runs in between. It reads
+//! `GetLastInputInfo`.
 
 #[tauri::command]
 pub fn idle_seconds() -> Result<u64, String> {
@@ -26,31 +26,6 @@ pub(crate) fn read() -> Result<u64, String> {
     }
     // SAFETY: no arguments, no state.
     Ok(u64::from(idle_ms(unsafe { GetTickCount64() }, info.dwTime)) / 1000)
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn read() -> Result<u64, String> {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
-    }
-    // SAFETY: plain value arguments. Combined session state (0) and any input event (kCGAnyInputEventType, all bits set).
-    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-    if seconds.is_finite() && seconds >= 0.0 {
-        Ok(seconds as u64)
-    } else {
-        Err("failed".into())
-    }
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn read() -> Result<u64, String> {
-    crate::linux::idle::read()
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn read() -> Result<u64, String> {
-    Err("unsupported".into())
 }
 
 #[cfg(test)]

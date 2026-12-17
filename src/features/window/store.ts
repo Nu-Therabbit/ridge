@@ -1,7 +1,6 @@
 import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
-import { noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type ScreenBehavior } from "../../platform/services";
 import { settings, updateSettings, type Settings } from "../../settings/store";
 import { hotkeysPaused } from "../launcher/shortcuts";
@@ -49,7 +48,7 @@ export function takenByLauncher(s: Settings = settings.get()): string[] {
 
 /** Ridge's shortcuts as they can be registered: Find on screen and the taskbar's own shortcuts are Windows-only. */
 export function usableHotkeys(s: Settings = settings.get()): Record<HotkeyKind, string> {
-  return noWinApis ? { ...s.behavior.hotkeys, find: "", search: "", todoDone: "" } : s.behavior.hotkeys;
+  return s.behavior.hotkeys;
 }
 
 /** The tools' own shortcuts that can work now, `[tool id, shortcut]`: tools that are on, in dock order. */
@@ -63,8 +62,8 @@ function applyHotkeys() {
   const h = usableHotkeys(), launcher = takenByLauncher(), tools = activeToolHotkeys();
   const s = settings.get();
   // The bar's search only with the bar on, and resting over a full-screen app or in gaming mode as Alt+1..6 do: those keep Alt+Space.
-  const barSearch = !noWinApis && s.taskbar.enabled && !hotkeysPaused(s.gaming.mode, fullscreen.get());
-  const barTodo = !noWinApis && todoOnBar(s.taskbar);
+  const barSearch = s.taskbar.enabled && !hotkeysPaused(s.gaming.mode, fullscreen.get());
+  const barTodo = todoOnBar(s.taskbar);
   const key = `${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
@@ -107,8 +106,6 @@ export function startCrashLog() {
   // Only the first line: a rejected value can carry a whole response body.
   window.addEventListener("unhandledrejection", (e) => {
     const reason = String(e.reason).split("\n")[0];
-    // A Mac or Linux has no handler for the Windows-only commands, which some stores call at start: expected, not worth a crash.log line.
-    if (noWinApis && /^Command \S+ not found$/.test(reason)) return;
     log(`unhandled rejection: ${reason}`);
   });
 }
@@ -118,7 +115,7 @@ export function startWindowBehavior() {
   void windowShell.screen().then((b) => screen.set(b));
   windowShell.onScreen((b) => screen.set(b));
   windowShell.onTodoDoneKey(() => {
-    if (!noWinApis && todoOnBar(settings.get().taskbar)) todoActions.doneNext();
+    if (todoOnBar(settings.get().taskbar)) todoActions.doneNext();
   });
   applyHotkeys();
   settings.subscribe(applyHotkeys);

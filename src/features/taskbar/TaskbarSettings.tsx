@@ -9,7 +9,7 @@ import { liveSupport } from "../../notch/glass/live";
 import { nav } from "../../notch/nav";
 import type { PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
-import { isNative, noWinApis } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { build, taskbar, type KeysStatus } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { CrestMark } from "../../ui/CrestMark";
@@ -41,7 +41,7 @@ export function useTaskbarShown(): boolean {
   const demo = demoBarOffered.use();
   const [offered, setOffered] = useState(false);
   useEffect(() => void build.info().then((b) => setOffered(b.taskbar)), []);
-  return taskbarShown({ native: isNative, mac: noWinApis, dev: import.meta.env.DEV, offered, enabled, demo });
+  return taskbarShown({ native: isNative, dev: import.meta.env.DEV, offered, enabled, demo });
 }
 
 /** The bar's zones, physical: left stays left in a right-to-left language. */
@@ -470,7 +470,7 @@ export function TaskbarLook() {
   const theme = activeTheme.use();
   const appDesign = design.use();
   // The glass's switch only where the live glass can run (src/notch/glass/live.ts), as in Notch → Themes.
-  const support = liveSupport.use(), live = !noWinApis && support?.supported === true;
+  const support = liveSupport.use(), live = support?.supported === true;
   // How much of the screen behind shows, as the notch's Transparency says it: the surface's veil (look.ts barVeil) on the Notch
   // surface's Dark tokens, unless the theme colours the closed notch too (useBarSurface).
   const veils = themeVeils(surface === "notch" && !theme.closedNotch ? darkInk() : theme.vars);

@@ -1,4 +1,4 @@
-//! API keys in Windows Credential Manager (on a Mac in the login Keychain, service "Ridge", account "Ridge/<name>").
+//! API keys in Windows Credential Manager.
 //!
 //! The frontend can only set, delete and check whether a key exists. Only Rust can
 //! read them (for HTTP calls), so no secret ever reaches the WebView.
@@ -61,40 +61,6 @@ fn delete_target(target: &str) {
     let target = HSTRING::from(target);
     // Not existing isn't an error.
     let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
-}
-
-#[cfg(target_os = "macos")]
-const SERVICE: &str = "Ridge";
-
-#[cfg(target_os = "macos")]
-fn read_target(target: &str) -> Option<String> {
-    String::from_utf8(security_framework::passwords::get_generic_password(SERVICE, target).ok()?).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn write_target(target: &str, value: &str) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(SERVICE, target, value.as_bytes()).map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "macos")]
-fn delete_target(target: &str) {
-    let _ = security_framework::passwords::delete_generic_password(SERVICE, target);
-}
-
-// Linux: the desktop's secret store (GNOME Keyring, KWallet, KeePassXC), through the Secret Service.
-#[cfg(target_os = "linux")]
-fn read_target(target: &str) -> Option<String> {
-    crate::linux::secrets::read(target)
-}
-
-#[cfg(target_os = "linux")]
-fn write_target(target: &str, value: &str) -> Result<(), String> {
-    crate::linux::secrets::write(target, value)
-}
-
-#[cfg(target_os = "linux")]
-fn delete_target(target: &str) {
-    crate::linux::secrets::delete(target)
 }
 
 pub fn read(name: &str) -> Option<String> {

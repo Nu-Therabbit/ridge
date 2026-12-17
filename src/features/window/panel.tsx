@@ -4,7 +4,6 @@ import { activeTool } from "../../notch/header";
 import { holdOpen } from "../../notch/useNotchState";
 import { monitor, monitorMetrics } from "../../notch/monitor";
 import { viewZoom } from "../../notch/viewZoom";
-import { isMac } from "../../platform/native";
 import { settings } from "../../settings/store";
 import { t } from "../../i18n";
 import { textStep } from "./hotkeys";
@@ -36,7 +35,7 @@ export function useToolText(id: string): number {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || activeTool.get() !== id) return;
-      const step = textStep(e, isMac);
+      const step = textStep(e);
       if (step === null) return;
       e.preventDefault();
       updateBehavior((b) => ({ textSizes: stepTextSize(b.textSizes, id, step) }));

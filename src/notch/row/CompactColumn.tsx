@@ -41,7 +41,6 @@ import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { useBtPart } from "./parts/BtPart";
-import { isMac } from "../../platform/native";
 
 interface Line { id: string; w: number; h: number; draw: () => ReactNode }
 
@@ -177,7 +176,7 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   const notice = useNoticeLine();
   const s = settings.use(), closed = s.closed;
   const weather = useWeatherNow(parts && closed.parts.weather);
-  const bt = useBtPart(parts && closed.parts.bluetooth && !isMac);
+  const bt = useBtPart(parts && closed.parts.bluetooth);
   const np = useNowPlaying();
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;

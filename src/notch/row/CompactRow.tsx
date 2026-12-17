@@ -29,7 +29,6 @@ import { Coffee } from "../../ui/iconset";
 import { t } from "../../i18n";
 import { awake } from "../../features/overview/store";
 import { useBtPart } from "./parts/BtPart";
-import { isMac } from "../../platform/native";
 import { Eyes } from "../eyes/Eyes";
 import { EYES_WIDTH } from "../eyes/gaze";
 
@@ -84,7 +83,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const weather = useWeatherNow(closed.parts.weather);
   const next = useNextEvent();
   const scripted = scriptParts.use();
-  const bt = useBtPart(closed.parts.bluetooth && !isMac);
+  const bt = useBtPart(closed.parts.bluetooth);
   const [hovered, setHovered] = useState(false);
   // The title stays while paused, like the cover; it only scrolls while playing.
   const music = s.music;

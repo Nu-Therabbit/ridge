@@ -8,7 +8,6 @@ import { design } from "../../design/design";
 import { discLook } from "./quickDisc";
 import { t } from "../../i18n";
 import { BluetoothGlyph, NetGlyph } from "../../ui/glyphs";
-import { noWinApis } from "../../platform/native";
 import { visibleOverviewPowerButtons, type OverviewPowerButton } from "./powerActions";
 import { powerButtonInfo } from "./powerButtonInfo";
 
@@ -93,7 +92,7 @@ export function QuickControls({ state, reload, powerButtons }: { state: QuickSta
       <span role="status" className="min-w-0 flex-1 truncate ps-1 text-caption text-label-3">
         {job.note}
       </span>
-      {visibleOverviewPowerButtons(powerButtons, !noWinApis, state.hibernate)
+      {visibleOverviewPowerButtons(powerButtons, state.hibernate)
         .map(({ id }) => <PowerButton key={id} action={id} {...powerButtonInfo(id)} onError={job.fail} />)}
     </div>
   );

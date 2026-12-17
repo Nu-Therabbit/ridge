@@ -5,11 +5,9 @@
 //! (DDC/CI to monitors, GPU and sensor queries, the foreground window, media, the cursor) are skipped while it lasts,
 //! and the ones that talk to monitors also wait `SETTLE` after the screen comes back, while drivers are still waking.
 //!
-//! sysevents.rs sets it on Windows from GUID_CONSOLE_DISPLAY_STATE and the suspend and resume notifications. Nothing
-//! sets it on a Mac, so there every poller keeps running as before.
+//! sysevents.rs sets it from GUID_CONSOLE_DISPLAY_STATE and the suspend and resume notifications.
 
 // Only sysevents.rs sets the state, and only on Windows.
-#![cfg_attr(not(windows), allow(dead_code))]
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

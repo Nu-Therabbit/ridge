@@ -14,8 +14,6 @@
 //! (`track`, `set_zones`), and `taskbar://hover` tells that page when the pointer comes onto one and leaves. Focus mode
 //! puts only the notch aside.
 
-// Linux has no pointer to poll (linux/input.rs sets the window's input shape instead), so the polling half of this file is not used there.
-#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 #[cfg(windows)]
 use std::collections::HashMap;
@@ -41,14 +39,6 @@ pub struct HitRect {
 }
 
 impl HitRect {
-    /// The zone as whole logical px (CSS px times the page's zoom), rounded outwards.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    fn logical(&self, zoom: f64) -> (i32, i32, i32, i32) {
-        let (x0, y0) = ((self.x * zoom).floor(), (self.y * zoom).floor());
-        let (x1, y1) = (((self.x + self.w) * zoom).ceil(), ((self.y + self.h) * zoom).ceil());
-        (x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32)
-    }
-
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
     }
@@ -126,30 +116,12 @@ impl HitState {
         self.refresh();
     }
 
-    /// The parts of the window that take the pointer, as (x, y, w, h) in logical px; None = all of it (pinned).
-    /// Linux sets this as the window's input shape instead of polling the pointer (linux/input.rs).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub(crate) fn input_zones(&self) -> Option<Vec<(i32, i32, i32, i32)>> {
-        if *self.pinned.lock().unwrap() {
-            return None;
-        }
-        let zoom = self.zoom();
-        Some(vec![self.rect.lock().unwrap().logical(zoom)])
-    }
-
     fn zoom(&self) -> f64 {
         let z = f64::from_bits(self.zoom.load(Ordering::Relaxed));
         if z > 0.0 { z } else { 1.0 }
     }
 }
 
-/// Linux has no pointer to poll (Wayland hides it from a client), so the zones are the window's input shape.
-#[cfg(target_os = "linux")]
-fn apply_zones(window: &WebviewWindow, state: &HitState) {
-    crate::linux::input::apply(window, state.input_zones());
-}
-
-#[cfg(not(target_os = "linux"))]
 fn apply_zones(_: &WebviewWindow, _: &HitState) {}
 
 #[tauri::command]
@@ -166,16 +138,14 @@ pub fn set_passthrough(on: bool, state: State<'_, HitState>) {
 /// The pointer anywhere on the desktop in the page's CSS px, as the poll below reads it, for the eyes in the closed notch (#91):
 /// the page asks about 16 times a second, only while they show. Physical px from the window's corner over this window's
 /// scale, so on another monitor at another scale the distance is off but the direction holds, which is all the eyes use.
-/// None on Linux, where Wayland hides the pointer from a client, and while the window is hidden.
+/// None while the window is hidden.
 #[tauri::command(async)]
 pub fn notch_pointer(window: WebviewWindow, app: AppHandle) -> Option<(f64, f64)> {
-    if cfg!(target_os = "linux") || crate::display::is_hidden(&app) {
+    if crate::display::is_hidden(&app) {
         return None;
     }
     #[cfg(windows)]
     let geometry = geometry(window.hwnd().ok()?.0 as isize);
-    #[cfg(not(windows))]
-    let geometry = geometry(&window);
     let (dx, dy, scale) = geometry?;
     Some(to_page(dx, dy, scale, app.state::<HitState>().zoom(), crate::text_scale::get()))
 }
@@ -237,8 +207,6 @@ const FAR: f64 = 160.0;
 /// Leaving focus mode: this many clicks on the notch, each within the double-click time of the one before, as the page counts the
 /// clicks that enter it. Windows' own setting; elsewhere the usual default.
 const EXIT_CLICKS: u32 = 3;
-#[cfg(not(windows))]
-const CLICK_GAP: Duration = Duration::from_millis(500);
 
 fn double_click_gap() -> Duration {
     #[cfg(windows)]
@@ -246,8 +214,6 @@ fn double_click_gap() -> Duration {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
         Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }))
     }
-    #[cfg(not(windows))]
-    CLICK_GAP
 }
 
 /// Counts the clicks that leave focus mode: true on the `EXIT_CLICKS`th, each at most `gap` after the one before, then it starts over.
@@ -425,14 +391,6 @@ fn to_page(dx: f64, dy: f64, device: f64, zoom: f64, text: f64) -> (f64, f64) {
     (dx / scale, dy / scale)
 }
 
-#[cfg(not(windows))]
-fn geometry(window: &WebviewWindow) -> Option<(f64, f64, f64)> {
-    let (Ok(cursor), Ok(origin), Ok(scale)) = (window.cursor_position(), window.outer_position(), window.scale_factor()) else {
-        return None;
-    };
-    Some((cursor.x - origin.x as f64, cursor.y - origin.y as f64, scale))
-}
-
 pub fn spawn(app: AppHandle, window: WebviewWindow) {
     // Taken here on the main thread; the poll must not ask it again (see geometry).
     #[cfg(windows)]
@@ -465,8 +423,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             // The other windows before the notch, whose pass below ends early in places.
             #[cfg(windows)]
             let zoned_near = poll_zoned(&app, &state, &mut zoned_inside);
-            #[cfg(not(windows))]
-            let zoned_near = f64::INFINITY;
             // Hidden by a rule or the hotkey: no notch to hit; show() sets `refresh` again.
             if crate::display::is_hidden(&app) {
                 far = zoned_near > FAR;
@@ -474,8 +430,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             }
             #[cfg(windows)]
             let geometry = geometry(hwnd);
-            #[cfg(not(windows))]
-            let geometry = geometry(&window);
             let Some((dx, dy, scale)) = geometry else { continue };
 
             // The hit rect is in the zoomed page's CSS px.
@@ -487,8 +441,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
                 GetAsyncKeyState(primary.0 as i32) as u16 & 0x8000 != 0
             };
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            let dragging = crate::native::left_button_down();
             let passthrough = state.passthrough.load(Ordering::Relaxed);
             // Edge distance to the nearest hit zone, the other windows' too; a held button keeps the fast poll (drags,
             // triple click in focus mode).
@@ -531,7 +483,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             let inside = if drag_active { rect.grown(state.edge.load(Ordering::Relaxed)) } else { rect }.contains(x, y);
             // Resting under the other windows (Behind), a window over the notch takes the pointer: no hover opens it beneath.
             // Nor does a window being dragged or sized, which counts as a drag from away and would grow the zone (#143).
-            // shortcut: Windows only; on a Mac a notch under a window, or under one being dragged, can still open, as it has no such check yet.
             #[cfg(windows)]
             let inside = inside && !(crate::display::covered(hwnd) || (dragging && window_moving()));
             let ignore = !inside && !*state.pinned.lock().unwrap();
@@ -543,8 +494,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             if last_ignore != Some(ignore) {
                 #[cfg(windows)]
                 let_through(&window, hwnd, ignore, last_ignore, inside);
-                #[cfg(not(windows))]
-                let _ = window.set_ignore_cursor_events(ignore);
                 last_ignore = Some(ignore);
             }
             if last_inside != Some(inside) {

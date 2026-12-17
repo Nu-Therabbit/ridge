@@ -3,7 +3,7 @@ import { isNotchWindow } from "./windowKind";
 import { createStore } from "./store";
 import { settings } from "../settings/store";
 import { fetchChangelog, updater, type ChangelogEntry, type UpdateHandle } from "../platform/services";
-import { isLinux, isNative } from "../platform/native";
+import { isNative } from "../platform/native";
 
 /*
  * Updates: check (anonymously, only the latest.json of the newest GitHub release), show the
@@ -28,18 +28,16 @@ export const update = createStore<{
   checkedAt: number | null;
   /** Changelog of the new version (all versions, filtered in the UI); null = not loaded. */
   notes: ChangelogEntry[] | null;
-  /** Something else updates it: on Linux the package manager or whatever built it (latest.json has no Linux entry). */
-  external: boolean;
   /** The last download or install failed; the update stays on offer. */
   installFailed: boolean;
-}>({ current: null, phase: "idle", version: null, progress: 0, checkedAt: null, notes: null, external: isLinux, installFailed: false });
+}>({ current: null, phase: "idle", version: null, progress: 0, checkedAt: null, notes: null, installFailed: false });
 
 let found: UpdateHandle | null = null;
 
 export async function checkForUpdate() {
   // The notch keeps what it found, to install it later: the settings window asks it.
   if (!isNotchWindow) return askNotch({ kind: "checkUpdate" });
-  if (!updatesOn || isLinux) return;
+  if (!updatesOn) return;
   const phase = update.get().phase;
   if (phase === "checking" || phase === "downloading") return;
   update.set((s) => ({ ...s, phase: "checking" }));

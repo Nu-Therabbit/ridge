@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CaretUp } from "../../ui/iconset";
 import { settings } from "../../settings/store";
-import { isMac, isNative } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
 import { sourceName } from "./sources";
 import { LYRIC_SOURCES } from "./lyricSources";
@@ -48,8 +48,7 @@ export function MusicSettings() {
           </Row>
         )}
         {/* The Mac sends no audio levels, so the looks would only move on their own. */}
-        {!isMac && (
-          <Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>
+        {<Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>
             <Segmented
               id="music-eq-style"
               label={t("Equalizer-Stil")}
@@ -61,8 +60,7 @@ export function MusicSettings() {
               ]}
               onChange={(eqStyle) => setMusic({ eqStyle })}
             />
-          </Row>
-        )}
+          </Row>}
         <Row icon="linear_scale" label={t("Fortschrittsbalken")} hint={t("Wellig schwingt beim Abspielen und wird bei Pause flach")}>
           <Segmented
             id="music-progress-style"

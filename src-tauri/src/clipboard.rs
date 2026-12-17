@@ -1,6 +1,6 @@
 //! Clipboard history.
 //!
-//! A thread polls `GetClipboardSequenceNumber` (cheap, no window needed; on a Mac the pasteboard's change count) and
+//! A thread polls `GetClipboardSequenceNumber` (cheap, no window needed) and
 //! reads the content on every change. Password manager content is skipped.
 //! History lives in memory only and is empty after a restart (privacy).
 
@@ -34,13 +34,6 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INP
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use crate::now_ms;
-
-// The Win32 name on a Mac too, so the call sites below are the same on both.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-#[allow(non_snake_case)]
-unsafe fn GetClipboardSequenceNumber() -> u32 {
-    crate::native::pasteboard_change_count()
-}
 
 const MAX_ITEMS: usize = 40;
 /// Only the newest images are kept (stored as PNG, a screenshot is roughly 0.5–3 MB).
@@ -182,29 +175,17 @@ pub fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>)
 
 /// Like `clipboard_copy`, then pastes the entry into the app that had the keyboard before the notch opened, as Win+V does; from a
 /// bar's panel, into the app its Esc gives the keyboard back to (taskbar/tasks.rs `release`), as the notch notes only its own.
-/// False when there is no such app, or a Mac has not allowed Ridge to press keys: the entry is then only copied.
+/// False when there is no such app: the entry is then only copied.
 #[tauri::command]
 pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
     clipboard_copy(id, app.clone(), state)?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if !crate::native::may_press_keys() {
-        return Ok(false);
-    }
     #[cfg(windows)]
     let back = if crate::taskbar::bar::is_bar_label(window.label()) { crate::taskbar::tasks::release() } else { crate::return_keyboard(&app) };
-    // A Mac has no bar.
-    #[cfg(not(windows))]
-    let back = {
-        let _ = window;
-        crate::return_keyboard(&app)
-    };
     let Some(target) = back else { return Ok(false) };
-    // Off the main thread: a Mac brings the app forward only once that thread runs again.
+    // Off the main thread, as it waits for the app to come forward.
     thread::spawn(move || {
         #[cfg(windows)]
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let front = || crate::native::frontmost_pid() as isize;
         // Pressed only once the app is in front, or the keys would land in whatever is.
         if wait_for(Duration::from_millis(500), || front() == target) {
             press_paste();
@@ -231,9 +212,6 @@ fn wait_for(limit: Duration, mut ready: impl FnMut() -> bool) -> bool {
 fn press_paste() {
     unsafe { SendInput(&ctrl_v(), std::mem::size_of::<INPUT>() as i32) };
 }
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::native::press_paste;
 
 /// Ctrl+V as four key events. Virtual keys, so the keyboard layout doesn't matter.
 #[cfg(windows)]
@@ -333,11 +311,6 @@ async fn ocr_text(picture: Picture) -> Result<Option<String>, String> {
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
-#[cfg(not(windows))]
-async fn ocr_text(_: Picture) -> Result<Option<String>, String> {
-    Err("unsupported".into())
-}
-
 /// Opens an image entry's QR code in the browser when it is a web link (`web_link`), read again here: the page never names the
 /// address that opens. Errors: "no-qr", "not-a-link".
 #[tauri::command]
@@ -416,11 +389,6 @@ fn local_stamp() -> String {
     format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
-#[cfg(not(windows))]
-fn local_stamp() -> String {
-    jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S").to_string()
-}
-
 pub fn spawn(app: AppHandle) {
     thread::spawn(move || {
         let formats = PrivateFormats::register();
@@ -488,21 +456,6 @@ impl PrivateFormats {
             return Some(false);
         }
         Some(read_dword(self.can_include)? == Some(0))
-    }
-}
-
-/// On a Mac the marks are pasteboard types, read on each change (macos/mod.rs).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-struct PrivateFormats;
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-impl PrivateFormats {
-    fn register() -> Self {
-        PrivateFormats
-    }
-
-    fn is_private(&self) -> Option<bool> {
-        Some(crate::native::pasteboard_is_private())
     }
 }
 

@@ -2,7 +2,7 @@ import { followStores } from "../../lib/bridge";
 import { coexistencePaused } from "../coexistence/store";
 import { createStore } from "../../lib/store";
 import { listening, tauriTransport } from "../../lib/tauriTransport";
-import { isNative, noWinApis } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { display, status, taskbar, type RecycleBin } from "../../platform/services";
 import { islandOff } from "../window/model";
 import { settings, updateSettings } from "../../settings/store";
@@ -32,7 +32,7 @@ export function setTaskbar(patch: Partial<TaskbarSettings> | ((cur: TaskbarSetti
  * while the bar is on, what is pinned or unpinned on Windows' taskbar follows on it (followPins).
  */
 export function startTaskbar() {
-  if (!isNative || noWinApis) return;
+  if (!isNative) return;
   let last = "";
   let lastIsland: boolean | null = null;
   let hides: string | null = null;

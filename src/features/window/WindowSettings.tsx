@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLineUp, Plus, X } from "../../ui/iconset";
-import { isLinux, isMac, noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { tabs, settingsTab, findTab } from "../../notch/tabs";
@@ -35,7 +34,7 @@ export function WindowSettings() {
   return (
     <>
       <Rules />
-      {!noWinApis && <AppRules />}
+      {<AppRules />}
       <Shortcuts />
       <Panel />
       <Mouse />
@@ -48,10 +47,9 @@ function Rules() {
   const r = s.behavior.rules;
   const gaming = s.gaming.mode !== "off";
   return (
-    <Group title={noWinApis ? undefined : t("Wenn ein Fenster den Bildschirm füllt")} id="settings-window">
+    <Group title={t("Wenn ein Fenster den Bildschirm füllt")} id="settings-window">
       {/* The window watcher behind the rules is Windows only. */}
-      {!noWinApis && (
-        <>
+      {<>
           {CONTEXTS.map((c) => (
             <Row key={c} icon={contextSymbol[c]} label={t(contextLabel[c])} hint={gaming && c !== "maximized" ? t("Der Gaming-Modus hält Ridge hier sichtbar") : t(contextHint[c])}>
               <Segmented
@@ -67,18 +65,17 @@ function Rules() {
           <Row icon="layers" label={t("Auch Fenster dahinter prüfen")} hint={t("Ein maximiertes oder randloses Fenster hinter dem aktiven zählt auch")}>
             <Switch label={t("Auch Fenster dahinter prüfen")} checked={r.background} onChange={(background) => updateBehavior((b) => ({ rules: { ...b.rules, background } }))} />
           </Row>
-        </>
-      )}
+        </>}
       <Row icon="desktop_windows" label={t("Hinter anderen Fenstern")} hint={t("Ridge bleibt auf dem Desktop unter allen Fenstern, auch offen gehalten. Mit dem Tastenkürzel oder aus dem Infobereich geöffnet kommt es nach vorne, bis es sich schließt; Lautstärke und Helligkeit erscheinen darüber")}>
         <Switch label={t("Hinter anderen Fenstern")} checked={s.behavior.behind} onChange={(behind) => updateBehavior(() => ({ behind }))} />
       </Row>
       {/* The notch off needs the bar, whose panel then has the tools (#137). */}
-      {!noWinApis && s.taskbar.enabled && (
+      {s.taskbar.enabled && (
         <Row icon="visibility" label={t("Notch zeigen")} hint={t("Aus: nur die Leiste und ihr Bereich. Ein Werkzeug, das nur die Notch hat, zeigt sie, bis es sich schließt")}>
           <Switch label={t("Notch zeigen")} checked={s.behavior.island} onChange={(island) => updateBehavior(() => ({ island }))} />
         </Row>
       )}
-      {!noWinApis && s.taskbar.enabled && !s.behavior.island && (
+      {s.taskbar.enabled && !s.behavior.island && (
         <Row icon="notifications" label={t("Hinweise trotzdem zeigen")} hint={t("Lautstärke, Helligkeit, Mitteilungen und Erinnerungen erscheinen kurz in der Notch")}>
           <Switch label={t("Hinweise trotzdem zeigen")} checked={s.behavior.islandAlerts} onChange={(islandAlerts) => updateBehavior(() => ({ islandAlerts }))} />
         </Row>
@@ -202,17 +199,15 @@ const hotkeyLabel: Record<HotkeyKind, string> = {
 const hotkeyHint: Record<HotkeyKind, string> = {
   open: "Öffnet und schließt die Notch von überall",
   hide: "Blendet Ridge aus, bis du es wieder drückst",
-  resize: isMac
-    ? "Mit Option, einer weiteren Taste und den Pfeiltasten: ←/→ Breite, ↑/↓ Höhe des offenen Tools"
-    : "Mit Alt, einer weiteren Taste und den Pfeiltasten: ←/→ Breite, ↑/↓ Höhe des offenen Tools",
+  resize: "Mit Alt, einer weiteren Taste und den Pfeiltasten: ←/→ Breite, ↑/↓ Höhe des offenen Tools",
   find: "Liest den Text auf allen Bildschirmen und öffnet die Suche darin",
   mic: "Schaltet das Standard-Mikrofon stumm und wieder ein, von überall",
   search: "Öffnet die Suche von Ridges Leiste aus jeder App; ruht, solange eine App im Vollbild läuft",
   todoDone: "Hakt das nächste offene To-do im Widget „Nächstes To-do“ der Leiste als erledigt ab",
 };
 const recordErrors: Record<RecordError, string> = {
-  "need-modifier": isMac ? "Buchstaben und Ziffern brauchen Ctrl, Option oder Cmd; F1 bis F24 gehen allein" : isLinux ? "Buchstaben und Ziffern brauchen Strg, Alt oder Super; F1 bis F24 gehen allein" : "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
-  "resize-modifiers": isMac ? "Option und eine weitere Taste (Ctrl, Umschalt oder Cmd) halten" : isLinux ? "Alt und eine weitere Taste (Strg, Umschalt oder Super) halten" : "Alt und eine weitere Taste (Strg, Umschalt oder Win) halten",
+  "need-modifier": "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
+  "resize-modifiers": "Alt und eine weitere Taste (Strg, Umschalt oder Win) halten",
   "resize-arrow": "Halte die Tasten und drücke eine Pfeiltaste",
   "unsupported-key": "Diese Taste geht nicht als Tastenkürzel",
 };
@@ -223,18 +218,18 @@ function Shortcuts() {
       <HotkeyRow kind="open" icon="keyboard" />
       <HotkeyRow kind="hide" icon="visibility_off" />
       <HotkeyRow kind="resize" icon="aspect_ratio" />
-      {!noWinApis && <HotkeyRow kind="find" icon="screen_search_desktop" />}
+      {<HotkeyRow kind="find" icon="screen_search_desktop" />}
       <HotkeyRow kind="mic" icon="mic_off" />
-      {!noWinApis && <HotkeyRow kind="search" icon="search" />}
-      {!noWinApis && <HotkeyRow kind="todoDone" icon="check_circle" />}
+      {<HotkeyRow kind="search" icon="search" />}
+      {<HotkeyRow kind="todoDone" icon="check_circle" />}
       <ToolHotkeys />
     </Group>
   );
 }
 
-/** A keycap in the interface language: Ctrl is "Strg" and Space "Leertaste" in German; on a Mac the Win key is Cmd and Alt is Option, on Linux it is Super. */
+/** A keycap in the interface language: Ctrl is "Strg" and Space "Leertaste" in German. */
 export const keyText = (k: string) =>
-  k === "Space" ? t("Leertaste") : isMac ? (k === "Win" ? "Cmd" : k === "Alt" ? "Option" : k) : k === "Ctrl" ? t("Strg") : k === "Alt" ? t("Alt") : isLinux && k === "Win" ? "Super" : k;
+  k === "Space" ? t("Leertaste") : k === "Ctrl" ? t("Strg") : k === "Alt" ? t("Alt") : k;
 
 const toolName = (id: string) => {
   const tab = findTab(id);
@@ -274,7 +269,7 @@ function useRecorder(kind: HotkeyKind, save: (text: string) => void, onStop?: ()
       setError(null);
       return stop();
     }
-    const r = record(kind, e.nativeEvent, !isMac);
+    const r = record(kind, e.nativeEvent);
     if (!r) return;
     if ("error" in r) return setError(r.error);
     save(r.text);
@@ -299,7 +294,7 @@ function shortcutHint(r: { error: RecordError | null; clash: Holder | null; stat
           : r.status === "invalid"
             ? t("Nicht erkannt, bitte neu aufnehmen")
             : r.altGr
-              ? t(isLinux ? "Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Super dazunehmen" : "Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Win dazunehmen")
+              ? t("Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Win dazunehmen")
               : fallback;
   const warn = !!r.error || !!r.clash || !!r.off || r.status === "in-use" || r.status === "invalid" || r.altGr;
   return <span className={warn ? "text-orange" : undefined}>{text}</span>;
@@ -351,8 +346,7 @@ function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
   const save = (text: string) => updateBehavior((b) => ({ hotkeys: { ...b.hotkeys, [kind]: text } }));
   const rec = useRecorder(kind, save);
   const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
-  // AltGr is a Windows and Linux key; a Mac types its characters with Option alone.
-  const altGr = !isMac && altGrRisk(kind, value);
+  const altGr = altGrRisk(kind, value);
   const off =
     kind === "todoDone" && value
       ? !s.taskbar.enabled
@@ -427,7 +421,7 @@ function ToolHotkeyRow({ id, adding, onStop }: { id: string; adding: boolean; on
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const off = !s.tools.some((x) => x.id === id && x.enabled);
   const clash = off ? null : (toolConflicts(usableHotkeys(s), activeToolHotkeys(s), takenByLauncher(s))[id] ?? null);
-  const altGr = !isMac && altGrRisk("open", value);
+  const altGr = altGrRisk("open", value);
   const tab = findTab(id);
   const name = toolName(id);
   return (

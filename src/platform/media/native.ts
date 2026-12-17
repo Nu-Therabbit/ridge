@@ -2,7 +2,6 @@ import { isNotchWindow, isTaskbarWindow } from "../../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { accentFrom } from "../../lib/accent";
-import { isMac } from "../native";
 import type { MediaSource, NowPlaying, RepeatMode, SourceInfo } from "./types";
 
 /** Shape of the data from Rust (src-tauri/src/media.rs). */
@@ -130,9 +129,7 @@ export function createNativeMedia(): MediaSource {
       control("shuffle", undefined, on);
     },
     cycleRepeat() {
-      // Spotify on a Mac has repeat on or off, no single track.
-      const twoStates = isMac && state?.appId === "Spotify";
-      if (state?.repeat) optimistic({ repeat: state.repeat === "none" ? "list" : state.repeat === "list" && !twoStates ? "track" : "none" });
+      if (state?.repeat) optimistic({ repeat: state.repeat === "none" ? "list" : state.repeat === "list" ? "track" : "none" });
       control("repeat");
     },
     pin: (appId) => void invoke("media_pin", { appId }),

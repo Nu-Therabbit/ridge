@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { animate, motion, useMotionValue, useSpring, type MotionValue } from "motion/react";
 import { springs } from "../../design/motion";
 import { useStill } from "../../design/still";
-import { isLinux, notchPointer } from "../../platform/native";
+import { notchPointer } from "../../platform/native";
 import { windowShell } from "../../platform/services";
 import { BLINK, EYE, POLL_MS, blinkDelay, gaze, pollsPointer } from "./gaze";
 
@@ -13,7 +13,7 @@ const GLOW = "0 0 5px 0 color-mix(in srgb, var(--color-accent) 75%, transparent)
  * Two glowing eyes in the closed row (#91): they blink every few seconds and their pupils look towards the pointer, wherever it is
  * on the desktop. Mounted only while the row shows with the option on (CompactRow); of that time the pointer is read every POLL_MS
  * only while they can follow it (gaze.ts pollsPointer), and not at all otherwise. With motion standing still (design/still.ts) they
- * look straight ahead and do not blink, as the equalizer stands still; on Linux, where the pointer cannot be read, they only blink.
+ * look straight ahead and do not blink, as the equalizer stands still.
  * `paused`: faded out under a notice.
  */
 export function Eyes({ paused }: { paused: boolean }) {
@@ -23,7 +23,7 @@ export function Eyes({ paused }: { paused: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const x = useSpring(0, springs.glide), y = useSpring(0, springs.glide);
   const lid = useMotionValue(1);
-  const polls = pollsPointer({ still, covered: paused, hidden, readable: !isLinux });
+  const polls = pollsPointer({ still, covered: paused, hidden });
   const blinks = !still && !paused && !hidden;
 
   useEffect(() => {

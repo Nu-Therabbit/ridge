@@ -16,12 +16,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# macos-private-api: a transparent window on a Mac (WKWebView's private API). Tauri 2 only checks it against
-# tauri.conf.json (macOSPrivateApi); no code depends on it, so it changes nothing on Windows.
-tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
-tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
@@ -29,12 +26,12 @@ arboard = { version = "3", features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff", "dds", "tga"] }
 cpal = "0.18"
 rustfft = "6"
-reqwest = { version = "0.13", default-features = false, features = ["json", "charset"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "charset", "native-tls"] }
 sysinfo = "0.39"
 tokio = { version = "1", features = ["net", "io-util", "sync", "time", "macros"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 quick-xml = "0.42.0"
-# Calendar: IANA time zones (bundled database on Windows, /usr/share/zoneinfo on a Mac) and the system zone.
+# Calendar: IANA time zones (bundled database) and the system zone.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 # KRC lyrics (Kugou) are zlib streams; already in the tree through zip.
 flate2 = "1"
@@ -48,56 +45,8 @@ aes-gcm = "0.10"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 
-# TLS: the platform stack on Windows/macOS as before; rustls on Linux so no libssl-dev is needed.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
-[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
-
-# Linux (src/linux/input.rs): the window's input shape, so hover and clicks reach the notch without polling the pointer.
-# Already in the tree through tauri.
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-# Events instead of polling (src/linux/events.rs): a camera device being opened.
-inotify = "0.11"
-# The camera permission of the webview (src/linux/camera.rs). Already in the tree through tauri.
-webkit2gtk = "2"
-# Music (src/linux/media.rs, MPRIS), the saved keys (secrets.rs, Secret Service) and the file pickers (picker.rs, the XDG portal):
-# all talk to the desktop over D-Bus. zbus is already in the tree through tauri.
-zbus = "5"
-# O_NONBLOCK for opening a cover file (media.rs): a named pipe must not block the player poll. Already in the tree.
-libc = "0.2"
-secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
-
-# macOS (src/macos/): Keychain for the API keys; AppKit for the window level above the menu bar, the frontmost app,
-# the pasteboard and the colour sampler (with block2 for its handler); a Foundation dictionary for the Accessibility
-# check a paste needs; user defaults and a notification observer for the System theme's accent (accent.rs); the screens.
-# All of them are already in the tree through tauri and native-tls.
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3"
-block2 = "0.6"
-# An autorelease pool around each turn of Screen Time's polling thread (screentime.rs).
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSNotification", "NSError", "NSObject", "NSOperation", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = [
-  "std",
-  "libc",
-  "block2",
-  "objc2-core-foundation",
-  "NSColor",
-  "NSColorSampler",
-  "NSColorSpace",
-  "NSPasteboard",
-  "NSResponder",
-  "NSRunningApplication",
-  "NSScreen",
-  "NSWindow",
-  "NSWorkspace",
-] }
-
 [target.'cfg(windows)'.dependencies]
-# Already in the tree through the autostart plugin; startup.rs sets its Windows mode to the current user.
+# startup.rs: the Run key of the current user.
 auto-launch = "0.6"
 webview2-com = "0.39"
 # Already in the tree through `windows`; #[implement] expands to `::windows_core` paths.

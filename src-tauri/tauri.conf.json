@@ -10,7 +10,6 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "macOSPrivateApi": true,
     "withGlobalTauri": false,
     "windows": [
       {
@@ -140,10 +139,6 @@
       "../licenses/": "licenses/"
     },
     "createUpdaterArtifacts": false,
-    "macOS": {
-      "signingIdentity": "-",
-      "hardenedRuntime": false
-    },
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",

@@ -38,7 +38,7 @@ export const SNAPSHOT_STALE_MS = 2000;
 
 /** Everything the glass depends on; the first four must hold, the rest turn it off. `fits`: glassShape for the look on screen. */
 export interface GlassInput {
-  on: boolean; windows: boolean; fits: boolean; webgl: boolean;
+  on: boolean; fits: boolean; webgl: boolean;
   forcedColors: boolean; contrastMore: boolean; reducedTransparency: boolean; saver: boolean;
   fullscreen: boolean; hidden: boolean; presenting: boolean; cover: boolean; dragging: boolean; editing: boolean;
 }
@@ -55,7 +55,7 @@ export function windowsBlock(i: Pick<GlassInput, "forcedColors" | "contrastMore"
 
 /** Whether the glass may show now. Running on battery does not count: the glass costs at the opening, not at rest. */
 export function glassAllowed(i: GlassInput): boolean {
-  if (!i.on || !i.windows || !i.fits || !i.webgl) return false;
+  if (!i.on || !i.fits || !i.webgl) return false;
   return !(i.forcedColors || i.contrastMore || i.reducedTransparency || i.saver || i.fullscreen || i.hidden || i.presenting || i.cover || i.dragging || i.editing);
 }
 

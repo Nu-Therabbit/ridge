@@ -20,24 +20,23 @@ export function normalizeOverviewPowerButtons(saved: unknown): OverviewPowerButt
   return [...buttons.values()];
 }
 
-export function supportsOverviewPowerButton(id: OverviewPowerAction, windows: boolean, hibernateAvailable: boolean): boolean {
-  if (id === "hibernate") return windows && hibernateAvailable;
-  return id !== "displayOff" || windows;
+export function supportsOverviewPowerButton(id: OverviewPowerAction, hibernateAvailable: boolean): boolean {
+  return id !== "hibernate" || hibernateAvailable;
 }
 
-export function visibleOverviewPowerButtons(buttons: OverviewPowerButton[], windows: boolean, hibernateAvailable: boolean): OverviewPowerButton[] {
+export function visibleOverviewPowerButtons(buttons: OverviewPowerButton[], hibernateAvailable: boolean): OverviewPowerButton[] {
   return buttons.filter(({ id, visible }) =>
-    visible && supportsOverviewPowerButton(id, windows, hibernateAvailable),
+    visible && supportsOverviewPowerButton(id, hibernateAvailable),
   );
 }
 
 export function reorderOverviewPowerButtons(
-  buttons: OverviewPowerButton[], ids: OverviewPowerAction[], windows: boolean, hibernateAvailable: boolean,
+  buttons: OverviewPowerButton[], ids: OverviewPowerAction[], hibernateAvailable: boolean,
 ): OverviewPowerButton[] {
   const byId = new Map(buttons.map((button) => [button.id, button]));
   const ordered = ids.map((id) => byId.get(id)).values();
   // Keep unavailable actions in their saved slots so they return in place when available.
   return buttons.map((button) =>
-    supportsOverviewPowerButton(button.id, windows, hibernateAvailable) ? ordered.next().value ?? button : button,
+    supportsOverviewPowerButton(button.id, hibernateAvailable) ? ordered.next().value ?? button : button,
   );
 }

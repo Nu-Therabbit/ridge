@@ -1,6 +1,5 @@
 import { createStore, setAside } from "../lib/store";
 import type { LinePeek } from "../notch/preview";
-import { isMac, isLinux, noWinApis } from "../platform/native";
 import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
 import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
@@ -287,9 +286,9 @@ try {
   settings.set(defaults);
 }
 
-/** Ridge's bar is on. Windows only: a Mac, which has no bar, never reads it on from a restored backup. */
+/** Ridge's bar is on. */
 export function barOn(s: Settings): boolean {
-  return s.taskbar.enabled && !noWinApis;
+  return s.taskbar.enabled;
 }
 
 /** The screen edge Ridge's bar takes while it is on, null while it is off. */
@@ -337,20 +336,19 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
     currency: { base: normalizeBase(s.currency ? s.currency.base : trading?.base) },
     usage: { ...defaults.usage, ...s.usage },
     aiUsage: normalizeCards(s.aiUsage),
-    // A saved y that is not a finite number (null, a string) would place the capsule nowhere; a Mac has no Follow or All modes (an older build offered them).
+    // A saved y that is not a finite number (null, a string) would place the capsule nowhere.
     display: {
       ...defaults.display,
       ...s.display,
       focusStyle: s.display?.focusStyle === "line" ? "line" : "dim",
-      // Linux has no click-through to go with it (the pointer is not polled there, see linux/input.rs).
-      focusClicks: !isLinux && s.display?.focusClicks === true,
+      focusClicks: s.display?.focusClicks === true,
       lineColor: normalizeLineColor(s.display?.lineColor),
       linePeek: s.display?.linePeek === "notch" || s.display?.linePeek === "capsule" ? s.display.linePeek : "line",
       keepMotion: s.display?.keepMotion === true,
       bounce: s.display?.bounce !== false,
       brightnessAll: s.display?.brightnessAll === true,
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
-      y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode) },
+      y: fitCapsuleTop(s.display?.y), monitorMode: normalizeMonitorMode(s.display?.monitorMode) },
     gaming: { ...defaults.gaming, ...s.gaming },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
@@ -371,7 +369,7 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       ...defaults.productivity,
       ...s.productivity,
       search: normalizeSearch(s.productivity?.search),
-      overview: normalizeOverviewParts(s.productivity?.overview, isMac),
+      overview: normalizeOverviewParts(s.productivity?.overview),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
     music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },

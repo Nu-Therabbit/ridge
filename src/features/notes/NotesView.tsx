@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEv
 import { AnimatePresence, motion } from "motion/react";
 import { content } from "../../design/motion";
 import { locale, t } from "../../i18n";
-import { isMac } from "../../platform/native";
 import { settings } from "../../settings/store";
 import { ListBullets, ListChecks, ListNumbers } from "../../ui/iconset";
 import { useToolText } from "../window/panel";
@@ -193,7 +192,7 @@ function ListNote() {
     return () => el.removeEventListener("beforeinput", typed);
   }, []);
 
-  const mod = isMac ? "⌘" : "Ctrl+";
+  const mod = "Ctrl+";
   const space = t("Leertaste");
   const tools: [command: string, label: string, hint: string, face: ReactNode][] = [
     ["insertUnorderedList", t("Aufzählung"), `- + ${space}`, <ListBullets size={14} />],
@@ -235,7 +234,7 @@ function ListNote() {
             if (e.nativeEvent.isComposing) return;
             const li = inside("li");
             // The box by keyboard.
-            if (e.key === "Enter" && (isMac ? e.metaKey : e.ctrlKey) && li?.parentElement?.matches("ul[data-check]")) {
+            if (e.key === "Enter" && (e.ctrlKey) && li?.parentElement?.matches("ul[data-check]")) {
               e.preventDefault();
               return tick(li);
             }

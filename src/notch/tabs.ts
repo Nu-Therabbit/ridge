@@ -60,15 +60,8 @@ import { AgentsView } from "../features/agents/AgentsView";
 import { CalcView } from "../features/calc/CalcView";
 import { Translate } from "../ui/iconset";
 import { TranslateView } from "../features/translate/TranslateView";
-import { isMac, isLinux, noWinApis } from "../platform/native";
 
-/** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
-/** Tools whose backend has no Linux version yet. */
-const NOT_ON_LINUX = new Set<string>();
-const WINDOWS_ONLY = new Set(["shelf", "system", "launcher", "notices", "capture", "recorder", "camera"]);
 
-/** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
-const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
 
 /**
  * Registry of all tools in the open notch. New tool = new entry here
@@ -99,7 +92,7 @@ export const tabs: NotchTab[] = ([
     // follows the settings.
     get size() {
       const { search, overview } = settings.get().productivity;
-      return { w: 520, h: overviewHeight(overview, isMac, !noWinApis) + (search !== "off" ? SEARCH_LINE_H : 0) };
+      return { w: 520, h: overviewHeight(overview) + (search !== "off" ? SEARCH_LINE_H : 0) };
     },
     View: OverviewView,
   },
@@ -126,7 +119,7 @@ export const tabs: NotchTab[] = ([
   { id: "agents", hue: "indigo", label: "Agents", icon: Robot, size: { w: 560, h: 320 }, View: AgentsView },
   { id: "calc", hue: "indigo", label: "Rechner", icon: Calculator, size: { w: 600, h: 320 }, View: CalcView },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
-] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id) || (isLinux && LINUX_TOOLS.has(t.id))) && !(isLinux && NOT_ON_LINUX.has(t.id)));
+] satisfies NotchTab[]);
 
 /** Settings: reached via the gear, not in the tool bar. */
 export const settingsTab: NotchTab = { id: "settings", label: "Einstellungen", icon: GearSix, size: { w: 660, h: 460 }, View: SettingsView };

@@ -4,7 +4,7 @@ import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
-import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
+import { isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
 import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
@@ -225,7 +225,7 @@ export function Notch() {
   const broken = glassBroken.use();
   const shot = snapshot.use();
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
-  const armed = (themes.glass || shot.ready) && !noWinApis && !broken;
+  const armed = themes.glass || shot.ready && !broken;
   // Each store hook runs on every render, as for `urgent` above.
   const presentingMode = usePresenting();
   const sharing = privacy.use().screen;
@@ -241,7 +241,7 @@ export function Notch() {
     saver: powerState.use()?.saver === true, fullscreen: fullscreen.use() || gaming, hidden: hiddenForFullscreen || windowHidden || focus,
     presenting, cover: backdrop && !darkTheme, dragging: drag.dragging, editing,
   };
-  const allowed = glassAllowed({ on: themes.glass, windows: !noWinApis, fits: glassFits, webgl: !broken, ...blocks });
+  const allowed = glassAllowed({ on: themes.glass, fits: glassFits, webgl: !broken, ...blocks });
   // A status alert fills the closed shape (NoticeLayer.tsx, `exact`). With Glass and its "Status alerts" switch on it is clear glass over the live copy,
   // which runs for it also with "Also the closed notch and capsule" off, and HUD_LIVE_LINGER_MS longer, so a run of keys keeps one session. With that
   // switch off it takes the closed notch's colour, also where the closed notch is glass.
@@ -262,7 +262,7 @@ export function Notch() {
   // it into); not while the session is locked, away on a remote client or asleep either.
   const support = liveSupport.use(), session = liveSession.use();
   const liveAllowed =
-    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, windows: !noWinApis, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
+    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
     !session.locked && !session.remote && !session.asleep;
   // The open panel draws over the copy taken as it opens (snapshot.ts) and keeps it as it closes, under the closed colour coming back;
   // the closed shapes and the peek draw over the live copy (live.ts). Whether a panel is closing is state set during render, React's way
@@ -291,7 +291,7 @@ export function Notch() {
   const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} name={nameW} />;
   const reduced = useReducedMotion();
   // The closed row over the closed glass (themes.ts closedGlassInk); its colours change with --shape's fade while the switch is on,
-  // where the live glass can run: elsewhere (a Mac with a Windows backup restored) the row keeps global.css's fade of the accent.
+  // where the live glass can run: elsewhere the row keeps global.css's fade of the accent.
   const closedGlass = useClosedGlassInk(closedInk?.["--accent"] ?? accent, glass === "shown" && closedLook);
   const inkFade = themes.glass && themes.glassLive && support?.supported === true && !reduced;
   // Under a window rule that hides the window, a status alert still draws: an indicator shown everywhere brings the window out for it.
@@ -583,7 +583,7 @@ export function Notch() {
   useEffect(() => {
     if (status !== "open") return;
     const onKey = (e: KeyboardEvent) => {
-      const step = toolArrow(e, isTextField(e.target), isMac, document.documentElement.dir === "rtl");
+      const step = toolArrow(e, isTextField(e.target), document.documentElement.dir === "rtl");
       if (step) {
         // Alt+Left would otherwise be WebView2's "back".
         e.preventDefault();
@@ -1420,13 +1420,6 @@ function useNativeBridge(
     const onFocusIn = (e: FocusEvent) => {
       if (isTextField(e.target) && !typing) holdOpen((typing = true));
     };
-    // On Linux the notch only takes the keyboard when asked (linux/mod.rs refuse_keyboard). A click on a text field asks; a field the page
-    // focuses by itself (autoFocus in Find, Notes, the Launcher, a notch opened by hover) must not: it would take the keyboard from the window
-    // the user is typing in.
-    const onPointerDown = (e: PointerEvent) => {
-      if (isLinux && isTextField(e.target)) keyboardFocus(true);
-    };
-    el.addEventListener("pointerdown", onPointerDown, true);
     const onFocusOut = (e: FocusEvent) => {
       if (typing && !isTextField(e.relatedTarget)) holdOpen((typing = false));
     };
@@ -1445,7 +1438,6 @@ function useNativeBridge(
       offMetrics();
       offHover();
       mo.disconnect();
-      el.removeEventListener("pointerdown", onPointerDown, true);
       el.removeEventListener("focusin", onFocusIn);
       el.removeEventListener("focusout", onFocusOut);
       if (typing) holdOpen(false);

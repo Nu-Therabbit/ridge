@@ -157,14 +157,12 @@ pub struct Config {
     /// Keep room for the notch (#63, Windows): the monitors that keep a strip on the notch's edge and how far the closed notch
     /// reaches in there (src/notch/room.ts); empty with the option off.
     #[serde(default)]
-    #[cfg_attr(not(windows), allow(dead_code))]
     strips: Vec<Room>,
 }
 
 /// One monitor's strip in Config: how far the closed notch reaches in from its edge, CSS px, and whether that edge is the top one.
 /// The chosen closed look's edge, which `edge` (the look shown now) may not be.
 #[derive(Clone, Deserialize)]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub struct Room {
     monitor: String,
     reach: f64,
@@ -241,7 +239,7 @@ pub struct MonitorInfo {
     work_width: f64,
 }
 
-/// The name each monitor goes by, in the order given. A Mac names a display by its model, so two of one model share a name:
+/// The name each monitor goes by, in the order given. Two can share a name:
 /// the later one (by position, left to right) gets a number, and the first keeps the plain name it was saved under.
 /// `monitors`: name, x and y of each.
 fn unique_names(monitors: &[(String, i32, i32)]) -> Vec<String> {
@@ -437,11 +435,6 @@ fn hide_quietly(window: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
-fn hide_quietly(window: &WebviewWindow) {
-    let _ = window.hide();
-}
-
 /// Shown without activation and click-through, on top of the other topmost windows: an indicator over the app in front.
 #[cfg(windows)]
 fn show_quietly(window: &WebviewWindow) {
@@ -452,10 +445,6 @@ fn show_quietly(window: &WebviewWindow) {
     }
     raise_topmost(window);
 }
-
-/// The Mac has no status alerts.
-#[cfg(not(windows))]
-fn show_quietly(_window: &WebviewWindow) {}
 
 /// "Raise now": shows Ridge if the hide hotkey hid it and puts it on top of the topmost windows, or with Behind on back under every
 /// window (`restack`).
@@ -504,19 +493,6 @@ pub(crate) fn restack(app: &AppHandle) {
                 to_bottom(&window);
             } else {
                 raise_topmost(&window);
-            }
-            #[cfg(target_os = "macos")]
-            if below {
-                crate::macos::sink(&window);
-            } else {
-                let _ = window.set_always_on_top(true);
-                crate::macos::raise(&window);
-            }
-            // The Linux notch has no Behind: it stays on top.
-            #[cfg(target_os = "linux")]
-            {
-                let _ = window.set_always_on_top(true);
-                crate::native::raise(&window);
             }
         }
     }
@@ -670,13 +646,6 @@ pub async fn display_apps() -> Vec<RunningApp> {
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
-}
-
-/// App rules need the foreground window's app, which the Mac does not read yet: nothing to pick from.
-#[cfg(not(windows))]
-#[tauri::command]
-pub async fn display_apps() -> Vec<RunningApp> {
-    Vec::new()
 }
 
 /// Hide hotkey: hides Ridge, or shows it again.

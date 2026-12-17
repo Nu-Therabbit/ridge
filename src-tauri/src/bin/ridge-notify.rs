@@ -477,13 +477,6 @@ fn run(mut request: Request, command: &[String], raw: &[std::ffi::OsString]) -> 
     std::process::exit(code)
 }
 
-/// The notice pipe and its peer check are Windows-only for now; on a Mac this binary only says so.
-#[cfg(not(windows))]
-fn main() -> std::process::ExitCode {
-    eprintln!("ridge-notify: not available on this system yet");
-    std::process::ExitCode::FAILURE
-}
-
 #[cfg(windows)]
 fn main() -> ExitCode {
     // args_os: an argument that is not valid Unicode must not panic; `run` hands such arguments to its command as they are.

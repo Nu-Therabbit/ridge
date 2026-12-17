@@ -4,7 +4,7 @@ import { MotionConfig } from "motion/react";
 import "./styles/global.css";
 import { Notch } from "./notch/Notch";
 import { DesktopMock } from "./dev/DesktopMock";
-import { noWinApis, isNative } from "./platform/native";
+import { isNative } from "./platform/native";
 import { startDropListener } from "./platform/drop";
 import { clipboard } from "./platform/clipboard";
 import { settings } from "./settings/store";
@@ -109,7 +109,7 @@ settings.subscribe(syncClipboardMode);
 
 // The tray menu is Rust's; its texts follow the language from here.
 language.subscribe(() =>
-  setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Ridge beenden") }),
+  setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: t("Mit Windows starten"), quit: t("Ridge beenden") }),
 );
 const languageReady = startLanguage(settings);
 
@@ -133,7 +133,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       {!isNative && <DesktopMock />}
       <Notch />
-      {isNative && !noWinApis && <WidgetSources />}
+      {isNative && <WidgetSources />}
     </MotionConfig>
   );
 }

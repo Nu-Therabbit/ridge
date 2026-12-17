@@ -1,22 +1,8 @@
-//! Start with Windows, for the settings switch and the tray check alike. Windows gets the user's Run key, a Mac the
-//! autostart plugin's login item.
+//! Start with Windows, for the settings switch and the tray check alike: the user's Run key.
 
 use tauri::AppHandle;
 
-#[cfg(not(windows))]
-pub fn is_enabled(app: &AppHandle) -> bool {
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().unwrap_or(false)
-}
-
-#[cfg(not(windows))]
-pub fn set(app: &AppHandle, enabled: bool) -> Result<(), String> {
-    use tauri_plugin_autostart::ManagerExt;
-    let manager = app.autolaunch();
-    if enabled { manager.enable() } else { manager.disable() }.map_err(|e| e.to_string())
-}
-
-/// The plugin's Windows mode writes the Run key under HKLM when Ridge runs elevated, and a normal session can never remove that again.
+/// auto-launch's default mode writes the Run key under HKLM when Ridge runs elevated, and a normal session can never remove that again.
 #[cfg(windows)]
 fn run_key(app: &AppHandle) -> Result<auto_launch::AutoLaunch, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

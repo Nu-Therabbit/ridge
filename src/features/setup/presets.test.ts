@@ -60,7 +60,6 @@ test("matchPreset finds the applied preset, defaults are custom", () => {
 });
 
 test("the setup asks about the bar and notifications only where Windows has them, before how to open", () => {
-  assert.deepEqual(setupSteps({ bar: true, notices: true }), ["preset", "look", "bar", "notices", "open"]);
-  assert.deepEqual(setupSteps({ bar: false, notices: true }), ["preset", "look", "notices", "open"]);
-  assert.deepEqual(setupSteps({ bar: false, notices: false }), ["preset", "look", "open"]);
+  assert.deepEqual(setupSteps({ bar: true }), ["preset", "look", "bar", "notices", "open"]);
+  assert.deepEqual(setupSteps({ bar: false }), ["preset", "look", "notices", "open"]);
 });

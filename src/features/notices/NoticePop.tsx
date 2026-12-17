@@ -1,6 +1,5 @@
 import { t } from "../../i18n";
 import { openOn } from "../../notch/nav";
-import { isMac } from "../../platform/native";
 import { noticeSource } from "../../platform/services";
 import { ICON_BOX, noticeCard } from "../../notch/row/NoticeCard";
 import { settings } from "../../settings/store";
@@ -51,7 +50,7 @@ export function noticePop(n: Notice, max: number) {
   const first = noticeText(n, t).split("\n")[0].trim();
   const ring = n.progress !== null && n.progress !== undefined;
   // The pop is dismissed when presentation mode starts, so the code is never offered while the text is hidden.
-  const code = !ring && !isMac && settings.get().notices.copyCodes ? noticeCode(n) : null;
+  const code = !ring && settings.get().notices.copyCodes ? noticeCode(n) : null;
   return noticeCard(
     {
       // A progress update keeps the key, so it changes in place instead of fading out and in.
@@ -63,7 +62,6 @@ export function noticePop(n: Notice, max: number) {
       // A Windows notice opens its app and goes, as a click on its toast would: the notch stays closed (issue #34).
       // ridge-notify has no app, and Windows cannot open one whose id is a full path or missing from its app list (system
       // notifications, a tray icon's balloon: issue #50), so those notices open the Notices page;
-      // that page is a Windows tool, so a plugin's notice on a Mac opens nothing.
       onOpen:
         n.source === "windows" && appOpens(n.appId)
           ? (e) => {
@@ -73,9 +71,7 @@ export function noticePop(n: Notice, max: number) {
               });
               dismissPop();
             }
-          : isMac
-            ? undefined
-            : () => openOn("notices"),
+          : () => openOn("notices"),
       text: n.title ? first || n.appName : first,
       actions: ring ? <ProgressRing value={n.progress ?? 0} size={RING} /> : code ? <CopyCodeButton code={code} /> : undefined,
       actionsWidth: code ? copyCodeWidth() : RING,

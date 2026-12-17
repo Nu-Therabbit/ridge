@@ -38,7 +38,7 @@ interface ClipboardSource {
   openQr(id: number): Promise<void>;
   subscribe(listener: () => void): () => void;
   copy(id: number): Promise<void>;
-  /** Copies, then pastes into the app that had the keyboard before the notch (or the bar's panel) opened. False: there was none (or a Mac has not allowed Ridge to press keys), so it is only copied. */
+  /** Copies, then pastes into the app that had the keyboard before the notch (or the bar's panel) opened. False: there was none, so it is only copied. */
   paste(id: number): Promise<boolean>;
   remove(id: number): void;
   clear(): void;

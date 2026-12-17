@@ -135,12 +135,6 @@ pub(crate) fn random_hex(len: usize) -> Result<String, String> {
             .ok()
             .map_err(|e| format!("network:no random numbers ({e})"))?;
     }
-    #[cfg(not(windows))]
-    {
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut buf))
-            .map_err(|e| format!("network:no random numbers ({e})"))?;
-    }
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -201,12 +195,6 @@ fn lan_addresses() -> Vec<IpAddr> {
         }
     }
     found
-}
-
-/// shortcut: no adapter list off Windows (the shelf is Windows only), just the default route's address when it is private.
-#[cfg(not(windows))]
-fn lan_addresses() -> Vec<IpAddr> {
-    route_ip().filter(|ip| matches!(ip, IpAddr::V4(v4) if v4.is_private())).into_iter().collect()
 }
 
 fn qr_path(text: &str) -> Result<(String, i32), String> {

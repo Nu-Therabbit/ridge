@@ -151,9 +151,9 @@ export type RecordError = "need-modifier" | "resize-modifiers" | "resize-arrow" 
  * A key press while recording: the saved text, an error to show, or null while only modifiers are held.
  * For the resize shortcut any arrow key stands for all four.
  */
-/** `byLayout`: the platform registers a shortcut by the key the layout puts there (Windows RegisterHotKey), so a letter is saved as
- *  the letter typed, not as its US position: Ctrl+Alt+Z on a German keyboard is KeyZ, not KeyY. A Mac registers positions. */
-export function record(kind: HotkeyKind, e: KeyLike, byLayout = false): { text: string } | { error: RecordError } | null {
+/** Windows registers a shortcut by the key the layout puts there (RegisterHotKey), so a letter is saved as the letter typed, not as
+ *  its US position: Ctrl+Alt+Z on a German keyboard is KeyZ, not KeyY. */
+export function record(kind: HotkeyKind, e: KeyLike): { text: string } | { error: RecordError } | null {
   if (/^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/.test(e.code)) return null;
   const mods = MODS.filter((m) => (m === "Ctrl" ? e.ctrlKey : m === "Alt" ? e.altKey : m === "Shift" ? e.shiftKey : e.metaKey));
   if (kind === "resize") {
@@ -162,7 +162,7 @@ export function record(kind: HotkeyKind, e: KeyLike, byLayout = false): { text: 
     return { text: format({ mods, key: ARROWS }) };
   }
   if (!isKeyCode(e.code)) return { error: "unsupported-key" };
-  const p = { mods, key: byLayout && /^[a-z]$/i.test(e.key ?? "") ? `Key${e.key!.toUpperCase()}` : e.code };
+  const p = { mods, key: /^[a-z]$/i.test(e.key ?? "") ? `Key${e.key!.toUpperCase()}` : e.code };
   return allowedPlain(p) ? { text: format(p) } : { error: "need-modifier" };
 }
 
@@ -207,14 +207,14 @@ export function label(text: string): string {
 }
 
 /**
- * Ctrl + and Ctrl - (Cmd on a Mac) in a tool with a text size (Notes, Calc): 1 bigger, -1 smaller, 0 back to 100 % (Ctrl 0), null for
+ * Ctrl + and Ctrl - in a tool with a text size (Notes, Calc): 1 bigger, -1 smaller, 0 back to 100 % (Ctrl 0), null for
  * any other key. By the character typed, so each layout's own + and - keys work, and by the key's place where a layout puts a letter
  * there instead (French types à on the 0 key, Hindi INSCRIPT a vowel sign on the = key).
  * Alt is left out: AltGr is Ctrl+Alt, and AltGr+0 types } on some layouts. The keypad's 0 counts by its character only: with NumLock off
  * it is Insert, and Ctrl+Ins copies.
  */
-export function textStep(e: KeyLike, mac: boolean): 1 | -1 | 0 | null {
-  if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey) return null;
+export function textStep(e: KeyLike): 1 | -1 | 0 | null {
+  if (!e.ctrlKey || e.altKey) return null;
   const letter = !/^[!-~]$/.test(e.key ?? "");
   if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd" || (e.code === "Equal" && letter)) return 1;
   if (e.key === "-" || e.code === "NumpadSubtract") return -1;

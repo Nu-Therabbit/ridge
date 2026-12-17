@@ -56,27 +56,21 @@ fn list() -> Result<String, &'static str> {
     Err("not-found")
 }
 
-/// The user's home folder, the same on Windows and a Mac.
+/// The user's home folder.
 fn home() -> Option<PathBuf> {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+    std::env::var_os("USERPROFILE").map(PathBuf::from)
 }
 
 /// Where `claude` may be, in the order a shell finds it: PATH first, then the folders the installers use. Those cover a
-/// PC whose PATH, as this process got it, is older than the install (Ridge starts with Windows), and a Mac app opened
-/// from the Finder, which has no shell PATH. Only absolute folders: a relative one would depend on the working folder.
+/// PC whose PATH, as this process got it, is older than the install (Ridge starts with Windows). Only absolute folders: a
+/// relative one would depend on the working folder.
 fn candidates(path: Option<&std::ffi::OsStr>, home: Option<&Path>, appdata: Option<&Path>) -> Vec<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+    let names: &[&str] = &["claude.exe", "claude.cmd"];
     let mut dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
     if let Some(home) = home {
         dirs.push(home.join(".local").join("bin"));
-        if !cfg!(windows) {
-            dirs.push(PathBuf::from("/opt/homebrew/bin"));
-            dirs.push(PathBuf::from("/usr/local/bin"));
-            dirs.push(home.join(".claude").join("local"));
-            dirs.push(home.join(".npm-global").join("bin"));
-        }
     }
-    if let Some(appdata) = appdata.filter(|_| cfg!(windows)) {
+    if let Some(appdata) = appdata {
         dirs.push(appdata.join("npm"));
     }
     let mut out: Vec<PathBuf> = Vec::new();
@@ -190,16 +184,6 @@ fn run(exe: &Path, args: &[&str], timeout: Duration, cap: usize) -> Result<Strin
     }
     #[cfg(windows)]
     crate::convert::hide_console(&mut cmd);
-    // A Mac app opened from the Finder has no shell PATH, which a node script's `env node` needs.
-    #[cfg(target_os = "macos")]
-    {
-        let mut dirs: Vec<PathBuf> = exe.parent().map(Path::to_path_buf).into_iter().collect();
-        dirs.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
-        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-        if let Ok(path) = std::env::join_paths(dirs) {
-            cmd.env("PATH", path);
-        }
-    }
 
     let mut child = cmd.spawn().map_err(|_| "not-started")?;
     let stdout = child.stdout.take().ok_or("failed")?;
@@ -263,10 +247,10 @@ mod tests {
 
     #[test]
     fn candidates_follow_the_path_then_the_install_folders() {
-        let sep = if cfg!(windows) { ";" } else { ":" };
-        let (a, b, rel) = if cfg!(windows) { (r"C:\tools", r"D:\more", "bin") } else { ("/opt/tools", "/srv/more", "bin") };
+        let sep = ";";
+        let (a, b, rel) = (r"C:\tools", r"D:\more", "bin");
         let path = OsString::from([a, rel, b, a, ""].join(sep));
-        let home = if cfg!(windows) { PathBuf::from(r"C:\Users\me") } else { PathBuf::from("/Users/me") };
+        let home = PathBuf::from(r"C:\Users\me");
         let list = candidates(Some(&path), Some(&home), Some(Path::new(r"C:\Users\me\AppData\Roaming")));
 
         // Relative and empty entries are left out, a repeated folder counts once, the PATH keeps its order.
@@ -275,16 +259,11 @@ mod tests {
         let first_b = list.iter().position(|p| p.parent() == Some(Path::new(b))).unwrap();
         let first_home = list.iter().position(|p| p.starts_with(&home)).unwrap();
         assert!(first_b > 0 && first_b < first_home);
-        assert_eq!(list.iter().filter(|p| p.parent() == Some(Path::new(a))).count(), if cfg!(windows) { 2 } else { 1 });
+        assert_eq!(list.iter().filter(|p| p.parent() == Some(Path::new(a))).count(), 2);
         assert!(list.iter().any(|p| p.starts_with(home.join(".local").join("bin"))));
-        if cfg!(windows) {
-            // .exe before .cmd in the same folder; the npm folder is only looked at on Windows.
-            assert!(list[0].ends_with("claude.exe") && list[1].ends_with("claude.cmd"));
-            assert!(list.iter().any(|p| p.ends_with(Path::new("npm").join("claude.cmd"))));
-        } else {
-            assert!(list.iter().any(|p| p.starts_with("/opt/homebrew/bin")));
-            assert!(!list.iter().any(|p| p.ends_with(Path::new("npm").join("claude"))));
-        }
+        // .exe before .cmd in the same folder.
+        assert!(list[0].ends_with("claude.exe") && list[1].ends_with("claude.cmd"));
+        assert!(list.iter().any(|p| p.ends_with(Path::new("npm").join("claude.cmd"))));
         assert!(candidates(None, None, None).is_empty());
     }
 

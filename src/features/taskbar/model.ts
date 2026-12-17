@@ -853,11 +853,11 @@ export const previewKey = (key: string, rtl: boolean): string =>
   key === "ArrowRight" ? (rtl ? "ArrowUp" : "ArrowDown") : key === "ArrowLeft" ? (rtl ? "ArrowDown" : "ArrowUp") : key;
 
 /**
- * The Taskbar settings show in the Windows app only: in a dev build, in a build that offers the bar (not the Store one), and while the
+ * The Taskbar settings show in the Windows app only: in a dev build, in a build that offers the bar and while the
  * bar is on, so it can be turned off. In the browser, only the site's full-screen demo, which offers a bar of its own (src/dev/demoBar.tsx).
  */
-export const taskbarShown = (p: { native: boolean; mac: boolean; dev: boolean; offered: boolean; enabled: boolean; demo: boolean }): boolean =>
-  p.demo || (p.native && !p.mac && (p.dev || p.offered || p.enabled));
+export const taskbarShown = (p: { native: boolean; dev: boolean; offered: boolean; enabled: boolean; demo: boolean }): boolean =>
+  p.demo || (p.native && (p.dev || p.offered || p.enabled));
 
 /** A window's state for its menu (Shift+right-click), as Rust reads it (tasks.rs `taskbar_window_menu`). */
 export type WindowState = { minimized: boolean; maximized: boolean; canMinimize: boolean; canMaximize: boolean; canSize: boolean };

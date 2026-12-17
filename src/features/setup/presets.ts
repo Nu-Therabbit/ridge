@@ -30,11 +30,11 @@ export function applyPreset(cur: PresetFields, id: PresetId, original: PresetFie
 export type StepId = "preset" | "look" | "bar" | "notices" | "open";
 
 /**
- * The setup's steps: the bar's only where it is offered (Windows, not the Store build), the notifications' only on Windows; how to open
+ * The setup's steps: the bar's only where it is offered; how to open
  * comes last, after what Ridge shows. Pure.
  */
-export function setupSteps(offered: { bar: boolean; notices: boolean }): StepId[] {
-  return ["preset", "look", ...(offered.bar ? (["bar"] as const) : []), ...(offered.notices ? (["notices"] as const) : []), "open"];
+export function setupSteps(offered: { bar: boolean }): StepId[] {
+  return ["preset", "look", ...(offered.bar ? (["bar"] as const) : []), "notices", "open"];
 }
 
 /** The preset the settings match exactly, else Custom (the card shown as picked when the setup opens again). */

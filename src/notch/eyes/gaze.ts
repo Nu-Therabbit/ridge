@@ -30,7 +30,6 @@ export const blinkDelay = (r: number): number => BLINK.min + (Number.isFinite(r)
 
 /**
  * Whether the pointer is read: the eyes are mounted only while the closed row shows with the option on (CompactRow), and of that
- * time only while they can follow it. Not while motion stands still, under a notice, with the window hidden (shortcut or a rule),
- * nor where the pointer cannot be read (Linux).
+ * time only while they can follow it. Not while motion stands still, under a notice, or with the window hidden (shortcut or a rule).
  */
-export const pollsPointer = (s: { still: boolean; covered: boolean; hidden: boolean; readable: boolean }): boolean => !s.still && !s.covered && !s.hidden && s.readable;
+export const pollsPointer = (s: { still: boolean; covered: boolean; hidden: boolean }): boolean => !s.still && !s.covered && !s.hidden;

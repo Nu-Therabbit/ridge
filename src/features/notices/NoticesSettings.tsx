@@ -5,7 +5,6 @@ import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
 import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
-import { isLinux } from "../../platform/native";
 import { coexistencePaused } from "../coexistence/store";
 
 const modeText: Record<string, string> = {
@@ -39,10 +38,7 @@ export function NoticeSwitches() {
     return () => window.removeEventListener("focus", refreshStatus);
   }, []);
 
-  // On Linux the source is the desktop's notifications, and there is nothing of Windows' to say about it.
-  const modeLines: Record<string, string> = isLinux
-    ? { "event-log": "Aktiv · liest jede neue Mitteilung, sobald der Desktop sie meldet", failed: "Der Desktop liefert keine Mitteilungen", off: "Aus" }
-    : modeText;
+  const modeLines: Record<string, string> = modeText;
 
   const windowsHint =
     failed && status.access !== "allowed" ? t("Windows hat nicht gefragt: Einstellungen › Datenschutz und Sicherheit › Benachrichtigungen, Zugriff für Apps erlauben")
@@ -58,14 +54,14 @@ export function NoticeSwitches() {
         <Switch label={t("Live-Mitteilungen")} checked={n.enabled} onChange={setNoticesEnabled} />
       </Row>
       {n.enabled && (
-        <Row icon="notifications_active" label={t(isLinux ? "Desktop-Mitteilungen" : "Windows-Mitteilungen")} hint={windowsHint}>
+        <Row icon="notifications_active" label={t("Windows-Mitteilungen")} hint={windowsHint}>
           <div className="flex items-center gap-2">
             {status.access === "unspecified" && n.windows && <Button onClick={() => void requestAccess()}>{t("Zugriff erlauben")}</Button>}
-            <Switch label={t(isLinux ? "Desktop-Mitteilungen" : "Windows-Mitteilungen")} checked={n.windows} onChange={(windows) => patch(() => ({ windows }))} />
+            <Switch label={t("Windows-Mitteilungen")} checked={n.windows} onChange={(windows) => patch(() => ({ windows }))} />
           </div>
         </Row>
       )}
-      {n.enabled && n.windows && !isLinux && (
+      {n.enabled && n.windows && (
         <Row
           icon="notifications_off"
           label={t("Windows-Banner ausblenden")}
@@ -101,14 +97,10 @@ export function NoticesSettings() {
             <Row icon="music_note"
               label={t("Ton")}
               hint={
-                isLinux
-                  ? t("Spielt, wenn eine Mitteilung in der Notch erscheint.")
-                  : (
-                    <>
+                <>
                       {t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Ridge läuft.")}
                       {paused && <span className="mt-1 block text-caution">{t("Pausiert, solange Crest läuft")}</span>}
                     </>
-                  )
               }
             >
               <div className="flex items-center gap-2">
@@ -126,7 +118,7 @@ export function NoticesSettings() {
                     { value: "off", label: t("Aus") },
                     ...noticeSounds.map((s) => ({ value: s.value, label: t(s.label) })),
                     // The picker for it is Windows' (notice_sound.rs).
-                    ...(isLinux ? [] : [{ value: "file" as const, label: t("Eigene Datei") }]),
+                    ...([{ value: "file" as const, label: t("Eigene Datei") }]),
                   ]}
                 />
               </div>
@@ -146,7 +138,7 @@ export function NoticesSettings() {
               </Row>
             )}
             {/* ridge-notify is Windows' only. */}
-            {!isLinux && <Row icon="code" label="ridge-notify" hint={
+            {<Row icon="code" label="ridge-notify" hint={
                 !n.cli ? t("Für Skripte und Agent-Hooks")
                 : status.pipe ? t("Bereit · für Skripte und Agent-Hooks")
                 : status.pipeFailed ? t("Kanal konnte nicht geöffnet werden · belegt ein anderes Programm den Namen?")

@@ -74,8 +74,6 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
     // Opened during a recording or screenshot, or while Ridge is hidden from screen sharing: left out of it like the notch.
     #[cfg(windows)]
     crate::capture::exclude_if_capturing(&app);
-    #[cfg(not(windows))]
-    crate::sharing::protect_new(&app);
     if let Some((x, y)) = spot(&app) {
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }

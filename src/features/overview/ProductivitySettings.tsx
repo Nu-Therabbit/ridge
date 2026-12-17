@@ -3,11 +3,10 @@ import { Group, Row, Select, Switch } from "../../ui/controls";
 import { lang, t } from "../../i18n";
 import { DATE_LANGUAGES } from "../todos/dates";
 import { SEARCH_ENGINES, type SearchSetting } from "../overview/search";
-import { OVERVIEW_PARTS, WINDOWS_ONLY, setOverviewPart, type OverviewPart } from "../overview/parts";
+import { OVERVIEW_PARTS, setOverviewPart, type OverviewPart } from "../overview/parts";
 import { stopAwake } from "../overview/store";
 import { OverviewPowerSettings } from "../overview/OverviewPowerSettings";
 import { hueVar, useIconColors, type Hue } from "../themes/hues";
-import { isMac, noWinApis } from "../../platform/native";
 import { Clock, CloudSun, Coffee, Moon, Play, SlidersHorizontal, SpeakerHigh, Sun, Trash, type Icon } from "../../ui/iconset";
 
 /** Each Overview part's name (a key for t()), icon and hue, in Overview's order. */
@@ -25,16 +24,14 @@ const partInfo: Record<OverviewPart, { label: string; icon: Icon; hue: Hue }> = 
 
 /**
  * Overview's parts, each with its switch, as the closed row's (SettingsView ClosedParts) but in a fixed order. The last part that
- * always shows stays on (parts.ts setOverviewPart); a Mac shows no tiles nor the Recycle Bin, so their switches are left out there.
+ * always shows stays on (parts.ts setOverviewPart).
  */
 function OverviewParts() {
   const parts = settings.use().productivity.overview;
   const iconColors = useIconColors();
-  // A Mac shows no tiles; a Mac and Linux show no Recycle Bin (taskbar/recycle.rs is Windows' only).
-  const shown = OVERVIEW_PARTS.filter((id) => !(isMac && WINDOWS_ONLY.includes(id)) && !(noWinApis && id === "recycle"));
   const set = (id: OverviewPart, on: boolean) => {
     // Read now, as the Dock's trash does: the switch that cannot go off writes nothing.
-    const cur = settings.get().productivity.overview, next = setOverviewPart(cur, id, on, isMac);
+    const cur = settings.get().productivity.overview, next = setOverviewPart(cur, id, on);
     if (next === cur) return;
     updateSettings((s) => ({ productivity: { ...s.productivity, overview: next } }));
     // Its tile is keep awake's switch in the notch (the bar's Keep awake widget is the other), and the closed row's cup opens
@@ -45,7 +42,7 @@ function OverviewParts() {
     <div>
       <Row icon="widgets" label={t("Übersicht")} />
       <div className="divide-y divide-separator">
-        {shown.map((id) => {
+        {OVERVIEW_PARTS.map((id) => {
           const { label, icon: I, hue } = partInfo[id];
           const on = parts[id];
           return (
