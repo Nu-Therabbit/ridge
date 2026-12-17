@@ -277,6 +277,7 @@ fn parse_env_wide(wide: &[u16]) -> Vec<(OsString, OsString)> {
 }
 
 /// Reads the double-NUL-terminated UTF-16 block from `CreateEnvironmentBlock` into pairs.
+/// Returns an empty list if the terminating double NUL is not found within `MAX_U16`, so callers skip rather than apply a truncated block.
 unsafe fn read_env_block(ptr: *const u16) -> Vec<(OsString, OsString)> {
     if ptr.is_null() {
         return Vec::new();
@@ -284,16 +285,40 @@ unsafe fn read_env_block(ptr: *const u16) -> Vec<(OsString, OsString)> {
     // Find the terminating double NUL (bounded so a malformed block can never scan forever).
     const MAX_U16: usize = 512 * 1024;
     let mut len = 0usize;
+    let mut found = false;
     while len + 1 < MAX_U16 {
         let a = *ptr.add(len);
         let b = *ptr.add(len + 1);
         len += 1;
         if a == 0 && b == 0 {
             len += 1;
+            found = true;
             break;
         }
     }
+    if !found {
+        return Vec::new();
+    }
     parse_env_wide(std::slice::from_raw_parts(ptr, len))
+}
+
+/// Computes variables to set and previously tracked variables to remove, plus the updated tracked key set (#222).
+fn env_diff<'a>(
+    tracked: &HashSet<String>,
+    fresh: &'a [(OsString, OsString)],
+    current: impl Fn(&OsString) -> Option<OsString>,
+) -> (Vec<(&'a OsString, &'a OsString)>, Vec<String>, HashSet<String>) {
+    let mut next_keys = HashSet::with_capacity(fresh.len());
+    let mut to_set = Vec::new();
+    for (k, v) in fresh {
+        next_keys.insert(k.to_string_lossy().to_ascii_lowercase());
+        if current(k).as_ref() != Some(v) {
+            to_set.push((k, v));
+        }
+    }
+    let mut to_remove: Vec<String> = tracked.iter().filter(|old| !next_keys.contains(*old)).cloned().collect();
+    to_remove.sort();
+    (to_set, to_remove, next_keys)
 }
 
 /// Refreshes Crest's own process environment from the current user and system registry blocks (`CreateEnvironmentBlock`),
@@ -307,17 +332,12 @@ pub(crate) fn refresh_process_environment() {
     if pairs.is_empty() {
         return;
     }
-    let mut next_keys = HashSet::with_capacity(pairs.len());
-    for (k, v) in &pairs {
-        next_keys.insert(k.to_string_lossy().to_ascii_lowercase());
-        if std::env::var_os(k).as_ref() != Some(v) {
-            let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(k.as_os_str()), &HSTRING::from(v.as_os_str())) };
-        }
+    let (to_set, to_remove, next_keys) = env_diff(&tracked, &pairs, |k| std::env::var_os(k));
+    for (k, v) in to_set {
+        let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(k.as_os_str()), &HSTRING::from(v.as_os_str())) };
     }
-    for old in tracked.iter() {
-        if !next_keys.contains(old) {
-            let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(old.as_str()), PCWSTR::null()) };
-        }
+    for old in to_remove {
+        let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(old.as_str()), PCWSTR::null()) };
     }
     *tracked = next_keys;
 }
@@ -442,7 +462,8 @@ pub fn terminal_clipboard_text() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_env, parse_env_wide, refresh_process_environment};
+    use super::{env_diff, expand_env, parse_env_wide};
+    use std::collections::{HashMap, HashSet};
     use std::ffi::OsString;
 
     #[test]
@@ -477,8 +498,31 @@ mod tests {
     }
 
     #[test]
-    fn refreshes_process_environment_from_registry() {
-        refresh_process_environment();
-        assert!(std::env::var_os("SystemRoot").is_some());
+    fn env_diff_plans_adds_updates_and_removals() {
+        let tracked: HashSet<String> = ["keep", "update", "removed"].into_iter().map(String::from).collect();
+        let current: HashMap<String, OsString> = [
+            ("keep", "same"),
+            ("update", "old"),
+            ("removed", "gone"),
+            ("process_only", "untouched"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), OsString::from(v)))
+        .collect();
+        let fresh = vec![
+            (OsString::from("KEEP"), OsString::from("same")),
+            (OsString::from("UPDATE"), OsString::from("new")),
+            (OsString::from("ADDED"), OsString::from("val")),
+        ];
+        let (to_set, to_remove, next_keys) = env_diff(&tracked, &fresh, |k| current.get(&k.to_string_lossy().to_ascii_lowercase()).cloned());
+        assert_eq!(
+            to_set,
+            vec![
+                (&OsString::from("UPDATE"), &OsString::from("new")),
+                (&OsString::from("ADDED"), &OsString::from("val")),
+            ]
+        );
+        assert_eq!(to_remove, vec!["removed".to_owned()]);
+        assert_eq!(next_keys, ["keep", "update", "added"].into_iter().map(String::from).collect());
     }
 }

@@ -1125,6 +1125,9 @@ pub fn run() {
             // bar's first hide, which runs it first when it comes earlier.
             #[cfg(windows)]
             std::thread::spawn(taskbar::explorer::restore_at_start);
+            // Seed the tracked environment keys so variables deleted before the first app launch are removed too (#222).
+            #[cfg(windows)]
+            std::thread::spawn(terminal::refresh_process_environment);
             // Keep room for the notch (#63); its first round also removes the strips a run that ended without it left.
             #[cfg(windows)]
             notch_strip::start();
