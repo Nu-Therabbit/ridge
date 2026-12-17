@@ -118,7 +118,6 @@ export type BridgeAction =
   | { kind: "checkUpdate" }
   | { kind: "installUpdate" }
   | { kind: "restart" }
-  | { kind: "lockVault" }
   | { kind: "refresh"; what: Refresh; force?: boolean }
   /** Keep awake for 1 to 1440 minutes, or null for until it is turned off. */
   | { kind: "awake"; minutes: number | null }
@@ -154,7 +153,6 @@ function asAction(payload: unknown): BridgeAction | null {
     case "checkUpdate":
     case "installUpdate":
     case "restart":
-    case "lockVault":
     case "awakeOff":
     case "noticesClear":
     case "timerSilence":

@@ -66,7 +66,7 @@ import { cascadeDelay } from "../../ui/cascade";
 import { searchSettings, type SearchEntry } from "./search";
 import { github } from "../github/store";
 import { leetcode } from "../leetcode/store";
-import { settings, updateAsk, updateSettings, type AskProvider } from "../../settings/store";
+import { settings, updateSettings } from "../../settings/store";
 import { coexistencePaused } from "../coexistence/store";
 import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
@@ -74,11 +74,9 @@ import { BAR_ONLY, PET_IDS, PET_SIZE, closedLyrics, closedLyricsPatch, type Clos
 import { partInfo } from "../../notch/row/partInfo";
 import { PetArt } from "../../notch/pet/Nest";
 import { PET_NAMES } from "../../notch/pet/art";
-import { effortLevels, providerInfo } from "../ask/providers";
 import { discordState, reconnectDiscord } from "../discord/store";
 import { fps, useFpsPolling } from "../system/gaming";
 import { PlaceSearch } from "../weather/WeatherView";
-import { VaultSettings } from "../vault/VaultSettings";
 import { ClockLookSettings, TimerLookSettings } from "../timer/LookSettings";
 import { focusSounds, type FocusSound } from "../timer/focusSound";
 import { ProductivitySettings } from "../water/WaterSettings";
@@ -233,13 +231,11 @@ const sectionPage: Record<string, PageId> = {
   timer: "timer",
   alarm: "timer",
   ai: "ai",
-  ask: "ai",
   usage: "ai",
   accounts: "accounts",
   tools: "tools",
   discord: "accounts",
   trading: "accounts",
-  vault: "tools",
   todos: "tools",
   water: "tools",
   terminal: "tools",
@@ -411,7 +407,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     if (searching && hidden.current) setRows(readRows(hidden.current));
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Rows that wait for data (monitors, vault, plugins) join the hidden pages after the first read.
+  // Rows that wait for data (monitors, plugins) join the hidden pages after the first read.
   useEffect(() => {
     const root = hidden.current;
     if (!searching || !root) return;
@@ -784,7 +780,6 @@ function PageContent({ page }: { page: PageId }) {
         <>
           <Tools />
           {!isMac && <SystemSettings />}
-          {findTab("vault") && <VaultSettings />}
           <ProductivitySettings />
           <ScreenTimeSettings />
           {findTab("terminal") && <TerminalSettings />}
@@ -809,7 +804,6 @@ function PageContent({ page }: { page: PageId }) {
       {page === "resources" && <ResourcesSettings />}
       {page === "ai" && (
         <>
-          <Ask />
           <UsageSettings />
           <KeysNote />
         </>
@@ -991,58 +985,6 @@ function KeysNote() {
       <LockSimple size={11} weight="bold" className="mt-0.5 shrink-0" />
       {isMac ? t("Schlüssel liegen im Schlüsselbund von macOS. Alles bleibt auf diesem Mac.") : isLinux ? t("Schlüssel liegen im Schlüsselbund des Desktops (GNOME-Schlüsselbund, KWallet oder KeePassXC). Alles bleibt auf diesem Computer.") : t("Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung. Alles bleibt auf diesem PC.")}
     </div>
-  );
-}
-
-function Ask() {
-  const s = settings.use();
-  return (
-    <Group title={t("AI-Chat")} id="settings-ask">
-      <Row icon="cloud" label={t("Anbieter")}>
-        <Segmented<AskProvider>
-          id="ask-provider"
-          label={t("Anbieter")}
-          size="sm"
-          value={s.ask.provider}
-          onChange={(provider) => updateSettings({ ask: { ...s.ask, provider } })}
-          options={(Object.keys(providerInfo) as AskProvider[]).map((p) => ({ value: p, label: t(providerInfo[p].label) }))}
-        />
-      </Row>
-      {s.ask.provider === "custom" && (
-        <Row icon="link" label={t("Base-URL")} hint={t("OpenAI-kompatibel, endet meist auf /v1")}>
-          <TextField
-            value={s.ask.configs.custom.baseUrl}
-            onChange={(baseUrl) => updateAsk("custom", { baseUrl: baseUrl.trim() })}
-            placeholder="https://…/v1"
-            width="w-52"
-          />
-        </Row>
-      )}
-      <SecretRow
-        name={`ai.${s.ask.provider}` as SecretName}
-        icon="key"
-        label={t("API-Schlüssel")}
-        hint={s.ask.provider === "custom" ? t("Für einen Server auf diesem Computer wie LM Studio oder Ollama nicht nötig") : undefined}
-      />
-      <Row icon="smart_toy" label={t("Modell")} hint={s.ask.provider === "openrouter" ? t("Modell-ID von openrouter.ai/models") : undefined}>
-        <TextField
-          value={s.ask.configs[s.ask.provider].model}
-          onChange={(model) => updateAsk(s.ask.provider, { model: model.trim() })}
-          placeholder={t(providerInfo[s.ask.provider].modelHint)}
-          width="w-52"
-        />
-      </Row>
-      <Row icon="psychology" label={t("Denkaufwand")} hint={t("Wie gründlich das Modell nachdenkt")}>
-        <Segmented
-          id="ask-effort-settings"
-          label={t("Denkaufwand")}
-          size="sm"
-          value={s.ask.configs[s.ask.provider].effort}
-          onChange={(effort) => updateAsk(s.ask.provider, { effort })}
-          options={effortLevels.map((e) => ({ ...e, label: t(e.label) }))}
-        />
-      </Row>
-    </Group>
   );
 }
 
@@ -1636,7 +1578,7 @@ function Presentation() {
     <Group title={t("Präsentationsmodus")} id="settings-presentation">
       <Row icon="present_to_all"
         label={t("Präsentationsmodus")}
-        hint={presenting && !manual ? t("Aktiv, Bildschirmaufnahme erkannt") : t("Blendet Zwischenablage, Kontostände, Tresor, Aufnahmen und Ablage aus")}
+        hint={presenting && !manual ? t("Aktiv, Bildschirmaufnahme erkannt") : t("Blendet Zwischenablage, Kontostände, Aufnahmen und Ablage aus")}
       >
         <Switch label={t("Präsentationsmodus")} checked={presenting} onChange={togglePresentation} />
       </Row>

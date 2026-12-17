@@ -2,7 +2,7 @@
 //! event to another window: `taskbar_panel` tells the notch what the bar's panel shows (`bar://panel`, with the label of the
 //! bar that asks, so each monitor's bar counts on its own), and `taskbar_ask` passes on the few requests only the notch may
 //! carry out, as the bridge's own action (`bridge://action`, src/lib/bridge.ts). Both are narrow on purpose: a bug in the bar's
-//! page must not reach the settings window's requests (an update, a restart, the vault) through them.
+//! page must not reach the settings window's requests (an update, a restart) through them.
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -32,7 +32,7 @@ pub(crate) fn panel_open(open: Option<&str>) -> bool {
 }
 
 /// The bar's request rebuilt with its known fields alone, or None for anything else, the settings window's own requests
-/// (hotkeys, the closed notch's edit, updates, a restart, the vault) included.
+/// (hotkeys, the closed notch's edit, updates, a restart) included.
 pub(crate) fn bar_ask(v: &Value) -> Option<Value> {
     let kind = v.get("kind")?.as_str()?;
     match kind {

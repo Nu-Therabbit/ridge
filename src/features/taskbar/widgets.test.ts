@@ -165,29 +165,28 @@ test("the bar's sources run through a slide's first 30 s and stop at once when i
   assert.equal(sourcesAfter(down, down), null); // nothing changed: as they are, the wait going on
 });
 
-const switches = [{ id: "clipboard", enabled: false }, { id: "ask", enabled: true }, { id: "notes", enabled: false }];
+const switches = [{ id: "clipboard", enabled: false }, { id: "notes", enabled: false }];
 
 test("a tool button shows while its tool can open, and the bar draws only those", () => {
   assert.equal(toolShown("notes", switches), true); // the panel's, off in the notch
-  assert.equal(toolShown("ask", switches), true);
   assert.equal(toolShown("clipboard", switches), false); // the notch would open another tool
-  assert.equal(toolShown("vault", switches), false); // missing from the list counts as off
+  assert.equal(toolShown("clipboard", [{ id: "clipboard", enabled: true }]), true); // the notch records the clipboard only while it is on
+  assert.equal(toolShown("terminal", switches), false); // missing from the list counts as off
   assert.equal(toolShown("trading", switches), true); // the panel's too, missing from the list
-  assert.equal(toolShown("ask", [{ id: "ask", enabled: false }]), false); // the notch records the clipboard for Ask only while it is on
   assert.equal(toolShown("find", switches), true); // a page, no switch
   assert.equal(toolShown("xyz", switches), false); // an id that skipped normalizeZones (storeCore.ts:51-57 hands over raw JSON)
-  const zones: Record<Zone, BarItem[]> = { left: ["tool:clipboard", "tool:ask"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] };
-  assert.deepEqual(shownZones(zones, switches), { left: ["tool:ask"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] });
+  const zones: Record<Zone, BarItem[]> = { left: ["tool:clipboard", "tool:trading"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] };
+  assert.deepEqual(shownZones(zones, switches), { left: ["tool:trading"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] });
 });
 
 test("Add tool offers the tools not on the bar, those of the notch only while on there", () => {
-  const offered = addableTools({ left: ["tool:ask"], center: ["start", "apps"], right: ["crest"] }, switches);
-  assert.equal(offered.includes("ask"), false);
+  const offered = addableTools({ left: ["tool:trading"], center: ["start", "apps"], right: ["crest"] }, switches);
+  assert.equal(offered.includes("trading"), false);
   assert.equal(offered.includes("clipboard"), false);
   assert.ok(offered.includes("notes") && offered.includes("media") && offered.includes("find"));
   const factory = TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) }));
   // Wallpapers, off in the notch by default, opens in the panel all the same.
-  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 25);
+  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 24);
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).includes("wallpapers"));
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).every((id) => TOOL_BUTTONS.includes(id)));
 });

@@ -112,11 +112,11 @@ focusMode.subscribe(syncDisplay);
 closedLive.subscribe(syncDisplay);
 screen.subscribe(syncDisplay);
 
-// Clipboard history only records what an enabled tool uses (Ask: the latest text).
+// Clipboard history records only while the Clipboard tool is on.
 let lastClipMode = "";
 const syncClipboardMode = () => {
   const on = (id: string) => settings.get().tools.some((t) => t.id === id && t.enabled);
-  const mode = on("clipboard") ? "all" : on("ask") ? "text" : "off";
+  const mode = on("clipboard") ? "all" : "off";
   if (mode === lastClipMode) return;
   lastClipMode = mode;
   clipboard.mode(mode);

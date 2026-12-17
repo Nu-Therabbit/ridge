@@ -1,10 +1,10 @@
 import { settings, updateSettings } from "../../settings/store";
-import { Group, Row, Select, Switch } from "../../ui/controls";
+import { Group, Row, Select } from "../../ui/controls";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { LANGS } from "./logic";
 
-/** Settings > Tools: the Translate tool's target language and the provider set in Ask. Shown once the tool is on. */
+/** Settings > Tools: the Translate tool's target language. Shown once the tool is on. */
 export function TranslateSettings() {
   const s = settings.use();
   if (!s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
@@ -26,9 +26,6 @@ export function TranslateSettings() {
           ]}
           onChange={(target) => set({ target })}
         />
-      </Row>
-      <Row icon="cloud" label={t("Anbieter von Ask nutzen")} hint={t("Fehlt das Modell für zwei Sprachen, übersetzt der in Ask eingestellte Anbieter. Der Text geht dann an ihn.")}>
-        <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
       </Row>
     </Group>
   );

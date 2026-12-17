@@ -12,7 +12,6 @@ import { monitor, monitors } from "../../../notch/monitor";
 import { pinned } from "../../../notch/useNotchState";
 import { isNative } from "../../../platform/native";
 import { backupFiles } from "../../../platform/services";
-import { vault } from "../../../platform/vault";
 import { calendar, refreshCalendar } from "../../calendar/store";
 import { coexistencePaused } from "../../coexistence/store";
 import { discordState, reconnectDiscord } from "../../discord/store";
@@ -76,9 +75,6 @@ function run(action: BridgeAction) {
       return void installUpdate();
     case "restart":
       return void backupFiles.restart();
-    case "lockVault":
-      // No vault on a Mac: its command is missing there.
-      return void vault.lock().catch(() => {});
     case "refresh":
       return void refreshers[action.what](action.force);
     case "awake":

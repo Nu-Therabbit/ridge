@@ -29,15 +29,6 @@ import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../fea
 import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
 
-export type AskProvider = "openrouter" | "openai" | "anthropic" | "gemini" | "custom";
-export type AskEffort = "off" | "low" | "medium" | "high" | "xhigh";
-
-export interface AskProviderConfig {
-  model: string;
-  effort: AskEffort;
-  /** Only for "custom": OpenAI-compatible base, e.g. https://…/v1 */
-  baseUrl: string;
-}
 
 export interface Settings {
   /** Open on hover or only on click. */
@@ -53,7 +44,6 @@ export interface Settings {
   usage: { claude: boolean; codex: boolean; gemini: boolean; cursor: boolean; openrouter: boolean; deepseek: boolean; zai: boolean };
   /** AI usage cards: order, names typed by the user, model prices set by hand. */
   aiUsage: UsageCards;
-  ask: { provider: AskProvider; configs: Record<AskProvider, AskProviderConfig> };
   /** `auto` = detected via IP (again on every start); a picked location stays. */
   weather: { name: string; detail?: string; lat: number; lon: number; auto?: boolean } | null;
   /** How far Weather's rain map reaches from the place, in km (its own picker, RainMap.tsx). */
@@ -110,7 +100,7 @@ export interface Settings {
   /** Temperature and clock format; picked from the Windows region on first start. */
   units: { temp: "c" | "f"; clock: "24" | "12" };
   /**
-   * Presentation mode: hides clipboard previews, balances and the vault while sharing
+   * Presentation mode: hides clipboard previews and balances while sharing
    * the screen. `manual` = switched on by hand, `auto` = on while a recording is detected.
    * `hideFromCapture`: Ridge's windows stay out of other apps' screen sharing and recordings (src-tauri sharing.rs), off by default.
    */
@@ -128,7 +118,7 @@ export interface Settings {
    * Music: the lyrics panel in Now Playing is open; the Song title part shows the current lyric line; the closed notch
    * shows only cover and line while synced lyrics play; the player shown whatever else plays (media app ID, null = automatic).
    * Lyrics: the sources in the order they are asked; word-by-word highlighting where the source times words; the source's
-   * translation; a translation through the Ask provider for songs without one; romanisation of Japanese, Chinese and Korean.
+   * translation; romanisation of Japanese, Chinese and Korean.
    * Looks of the equalizer and the progress bar in the Music tool (the closed row keeps its four bars).
    */
   music: {
@@ -205,8 +195,8 @@ export interface Settings {
   clipPaste: boolean;
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
-  /** Translate tool: the target language ("" = Ridge's own) and whether the provider set in Ask may translate a pair with no model on this PC. Off by default: the text would leave the PC. */
-  translate: { target: string; provider: boolean };
+  /** Translate tool: the target language ("" = Ridge's own). It translates only with the models on this PC. */
+  translate: { target: string };
   /** Ridge's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
@@ -227,16 +217,6 @@ const defaults: Settings = {
   trading: { env: "live", base: "" },
   usage: { claude: true, codex: true, gemini: true, cursor: false, openrouter: false, deepseek: false, zai: false },
   aiUsage: USAGE_CARDS_DEFAULTS,
-  ask: {
-    provider: "custom",
-    configs: {
-      openrouter: { model: "", effort: "medium", baseUrl: "" },
-      openai: { model: "", effort: "off", baseUrl: "" },
-      anthropic: { model: "claude-opus-5-5", effort: "medium", baseUrl: "" },
-      gemini: { model: "", effort: "medium", baseUrl: "" },
-      custom: { model: "", effort: "off", baseUrl: "" },
-    },
-  },
   weather: null,
   rainRadius: 15,
   display: { visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
@@ -290,7 +270,7 @@ const defaults: Settings = {
   clipChips: true,
   clipPaste: false,
   noteLists: false,
-  translate: { target: "", provider: false },
+  translate: { target: "" },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
@@ -352,7 +332,8 @@ function besideBar(s: Settings): Settings {
   return { ...s, dock: dockBesideBar(s.dock, barEdge(s)) };
 }
 
-function migrate({ language: _old, ...s }: Settings & { language?: unknown }): Settings {
+// `ask`: the AI chat's settings, from before Ask was removed.
+function migrate({ language: _old, ask: _ask, ...s }: Settings & { language?: unknown; ask?: unknown }): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
@@ -434,9 +415,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     closed: normalizeClosed(s.closed),
     closedSize: normalizeClosedSize(s.closedSize),
     notices: normalizeNotices(s.notices),
-    ask: migrateAsk(s.ask),
-    // Only an explicit true sends text to the provider.
-    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", provider: s.translate?.provider === true },
+    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "" },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.
@@ -449,19 +428,6 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     // Only an explicit true starts a process.
     pomelo: { wheel: s.pomelo?.wheel === true },
   });
-}
-
-/** Migrates the old shape ({ provider: "demo", model }) and adds missing providers. */
-function migrateAsk(old: Partial<Settings["ask"]> | undefined): Settings["ask"] {
-  const known = Object.keys(defaults.ask.configs) as AskProvider[];
-  const provider = old?.provider && known.includes(old.provider) ? old.provider : defaults.ask.provider;
-  const configs = { ...defaults.ask.configs };
-  for (const p of known) configs[p] = { ...defaults.ask.configs[p], ...old?.configs?.[p] };
-  return { provider, configs };
-}
-
-export function updateAsk(provider: AskProvider, patch: Partial<AskProviderConfig>) {
-  settings.set((s) => ({ ...s, ask: { ...s.ask, configs: { ...s.ask.configs, [provider]: { ...s.ask.configs[provider], ...patch } } } }));
 }
 
 export function updateSettings(patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) {

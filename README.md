@@ -65,7 +65,7 @@ Closed, Crest is a single row: the song, a running timer, your AI limits, CPU, R
 
 <p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4: a File Explorer window slides under the taskbar's Liquid Glass +, the Pomelo wheel opens over a photo dragged in File Explorer and the photo is dropped on WEBP, and the Files tool in the notch converts four photos to WebP" width="760" /></p>
 
-- **Search or open** on the taskbar finds apps, settings, widgets, files and quick answers, and with Ask it does what a sentence says ("set the volume to 30").
+- **Search or open** on the taskbar finds apps, settings, widgets, files and quick answers.
 - **Pomelo comes to Crest**: the **Files** tool converts and edits images, PDFs, audio and video, and the **Pomelo wheel** works on files dragged in File Explorer. Both run on Pomelo's engine, a separate program Crest downloads only when you ask. Windows only.
 - **Translate**, a new tool, on the PC with the lyrics' offline models.
 - **Stocks and your Portfolio** in the crypto widget, the battery, Wi-Fi and volume drawn as on an iPhone and a Mac, **Keep room for the bar** on every shape, and auto-hide only on the screen you're working on.
@@ -96,7 +96,7 @@ The [1.3.3 release](https://github.com/andrealo20/crest/releases/tag/v1.3.3) has
 - **Folders on the taskbar**: hold a pinned app over another for a moment and both go into a folder, which opens in a panel over the bar. Open apps from a folder still show on the bar. Like everything on the taskbar, on Windows only.
 - **New widgets and faces** for the bar: top apps by CPU or memory, battery rings and cells, a network graph, Now Playing with cover and controls, the microphone, a stopwatch, the next to-do, the latest note, day, month and year progress, the date, world time, flip and segment clocks, weather details, the next days, sunrise and sunset, currencies, crypto, Screen Time, the day timeline, unread notifications, device batteries, temperatures with a 10-minute line, Keep awake and a wallpaper switcher.
 - **Windows buttons** for light or dark theme, the on-screen keyboard, the notification center, Do not disturb, recent files, a search box, desktop icons, Eject and the mobile hotspot.
-- **A Widget size slider**, and a button that opens the widgets the bar has no room for, while the clock always stays. Pinned tools such as Portfolio, Calc, Clipboard, Ask, the Launcher and the Recorder open in a panel over the bar.
+- **A Widget size slider**, and a button that opens the widgets the bar has no room for, while the clock always stays. Pinned tools such as Portfolio, Calc, Clipboard, the Launcher and the Recorder open in a panel over the bar.
 - **Screen Time**, off until you turn it on: the time you spend in each app, kept only on this PC for 30 days, with a Day timeline of your focus rounds, events, sunrise and sunset.
 - **Wallpapers** from Crest's collection or a folder of your own, for each screen, changed on a timer if you like. The collection's pictures are downloaded the first time you use them.
 - **In the notch**, the battery of your Bluetooth devices when it is closed, a Timer that goes up to 24 hours with your last three durations and a stopwatch with laps, and your local IP in Hardware, with the public one only when you ask.
@@ -119,7 +119,7 @@ The [1.3.0 release](https://github.com/andrealo20/crest/releases/tag/v1.3.0) has
 
 Every tool below lives in the same notch, and on Windows the taskbar can carry them too, as widgets and buttons. Pick yours in **Settings → Tools** and drag them into the order you like; the rest stays out of the way. The full guide, with the setup steps of each integration, is in [docs/features.md](docs/features.md).
 
-<p align="center"><img src="docs/media/features/tools.png" alt="Settings, Tools, in the Material style: every tool with its switch: Overview, Now Playing, Timer, To-Dos, Note, Clipboard, Shelf, Ask, Converter, Portfolio, AI Usage, Weather, Hardware, Discord, Vault, Water, Code scratchpad, Terminal, Launcher, GitHub, LeetCode, Calendar, Notices, Capture, Recorder, Camera, Habits, Colour, Clocks, Prompter, Agents and Calc" width="720" /></p>
+<p align="center"><img src="docs/media/features/tools.png" alt="Settings, Tools, in the Material style: every tool with its switch: Overview, Now Playing, Timer, To-Dos, Note, Clipboard, Shelf, Converter, Portfolio, AI Usage, Weather, Hardware, Discord, Water, Code scratchpad, Terminal, Launcher, GitHub, LeetCode, Calendar, Notices, Capture, Recorder, Camera, Habits, Colour, Clocks, Prompter, Agents and Calc" width="720" /></p>
 
 ### The closed notch
 
@@ -178,7 +178,6 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Terminal**: PowerShell or Command Prompt inside the notch.
 - **Hardware**: CPU, GPU, RAM, network, power, temperatures, the busiest processes and FPS in games, plus the ports your PC listens on and the program behind each one.
 - **AI usage**: your limits for Claude, ChatGPT, Antigravity, Cursor and more, with a line that says where each one is heading and an optional notice when it resets.
-- **Ask**: a chat with the AI provider you choose, with your own key, or with a model on your PC through LM Studio or Ollama.
 - **Agents**: the Claude Code sessions running on your PC, what each one waits for, and the command to resume it.
 - **GitHub** and **LeetCode** activity calendars and streaks (reads github.com and leetcode.com only), and a **Launcher** for your pinned apps.
 - **crest-notify** lets scripts and builds send notices, ask a question with buttons, or put their own part in the closed row.
@@ -192,8 +191,7 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 ### Notices and privacy
 
 - **Windows notifications** in the notch, with a history page, and a **Copy code** button when one holds a one-time code. Windows' own banners can be turned off, so each notification shows once.
-- **Vault** for passwords and 2FA codes, behind a PIN or Windows Hello, never in the clipboard history.
-- **Presentation mode** hides the clipboard, balances, the vault and your captures while you share the screen, and **Hide Crest from screen sharing** keeps every Crest window out of Teams, Zoom, Discord and OBS.
+- **Presentation mode** hides the clipboard, balances and your captures while you share the screen, and **Hide Crest from screen sharing** keeps every Crest window out of Teams, Zoom, Discord and OBS.
 
 ### Make it yours
 
@@ -212,7 +210,7 @@ What changed in each version is in the [release notes](docs/releases).
 - **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version has the taskbar from 1.4.4, without the Windows keys on the bar, and does not have Liquid Glass + for now.
 - **Installer:** download `Crest_x.y.z_x64-setup.exe` (or `Crest_x.y.z_arm64-setup.exe` on a Windows on ARM PC) from the [latest release](https://github.com/andrealo20/crest/releases/latest) and run it. It installs for your user only. The installer is not code-signed yet, so SmartScreen may warn on first launch: click **More info → Run anyway**.
 - **Portable:** unzip `Crest-x.y.z-Portable-x64.zip` (or `-Portable-arm64.zip`) anywhere you can write to and run `Crest.exe`. Nothing is installed.
-- **Mac (preview):** download `Crest_x.y.z_aarch64.dmg` for Apple silicon or `Crest_x.y.z_x64.dmg` for Intel and drag Crest to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Up to 1.2.1 the app is not signed at all and macOS calls it damaged instead: run `xattr -dr com.apple.quarantine /Applications/Crest.app` once in Terminal. Shelf, Hardware, Discord, Vault, Terminal, Launcher, Notices, Capture, Recorder, Camera, Plugins and the taskbar are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
+- **Mac (preview):** download `Crest_x.y.z_aarch64.dmg` for Apple silicon or `Crest_x.y.z_x64.dmg` for Intel and drag Crest to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Up to 1.2.1 the app is not signed at all and macOS calls it damaged instead: run `xattr -dr com.apple.quarantine /Applications/Crest.app` once in Terminal. Shelf, Hardware, Discord, Terminal, Launcher, Notices, Capture, Recorder, Camera, Plugins and the taskbar are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
 - **Linux (experimental):** there is no download yet; build it from source as [CONTRIBUTING.md](CONTRIBUTING.md#linux) explains. The port is maintained by the community and has been tried on GNOME on Wayland (through XWayland). It does not look for updates, and the Windows-only tools listed above for the Mac are missing there too.
 
 Every release has a `SHA256SUMS` file with the SHA-256 of each download, to check with `sha256sum -c SHA256SUMS --ignore-missing` or `Get-FileHash`.

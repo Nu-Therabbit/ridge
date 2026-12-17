@@ -70,8 +70,8 @@ const params = new URLSearchParams(location.search);
 
 /** The dock, in an order that shows the best first. Every tool is on, the Windows-only ones included. */
 const DEMO_TOOLS = [
-  "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "ask", "convert", "weather", "usage", "trading", "system",
-  "calendar", "github", "leetcode", "discord", "notices", "capture", "recorder", "camera", "launcher", "vault", "terminal", "water", "scratchpad",
+  "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather", "usage", "trading", "system",
+  "calendar", "github", "leetcode", "discord", "notices", "capture", "recorder", "camera", "launcher", "terminal", "water", "scratchpad",
 ];
 
 /** A finger has no hover: the notch opens on a tap, and an open one stays until a tap outside. */
@@ -103,7 +103,6 @@ export function startDemo() {
     tools: [...DEMO_TOOLS.map((id) => ({ id, enabled: true })), ...s.tools.filter((x) => !DEMO_TOOLS.includes(x.id)).map((x) => ({ ...x, enabled: x.id.startsWith("plugin:") }))],
     trading: { env: "live", base: "EUR" },
     weather: { name: "Amsterdam", lat: 52.37, lon: 4.89, auto: false },
-    ask: { provider: "anthropic", configs: { ...s.ask.configs, anthropic: { model: "claude-opus-5-5", effort: "high", baseUrl: "" } } },
     usage: { ...s.usage, cursor: true },
     github: { user: "andrealo20", repo: "" },
     leetcode: { user: "coder" },

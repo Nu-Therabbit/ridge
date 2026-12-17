@@ -159,9 +159,3 @@ export const showcaseFileSizes: Record<string, number> = {
   "app-icon.png": 421_000,
 };
 
-// ---------- Ask ----------
-
-export const showcaseAnswer =
-  "Usually 3–6 GB. Chrome gives each site its own process: a light tab (articles, docs) needs about 50–150 MB, " +
-  "heavy apps like Gmail, YouTube or Figma 300 MB to 1 GB each.\n\n" +
-  "With 16 GB you're fine. On 8 GB, turn on Memory Saver (Settings → Performance) so inactive tabs go to sleep.";

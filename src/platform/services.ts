@@ -40,7 +40,7 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "t212.key" | "t212.secret" | "ai.anthropic" | "ai.openai" | "ai.openrouter" | "ai.gemini" | "ai.custom" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | "github.token" | "stripe.key" | "cloudflare.token" | PortfolioSecret | CalendarSecret;
+export type SecretName = "t212.key" | "t212.secret" | "ai.openrouter" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | "github.token" | "stripe.key" | "cloudflare.token" | PortfolioSecret | CalendarSecret;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
@@ -2017,7 +2017,7 @@ export const noticeSource = {
   openApp: (appId: string, at?: number): Promise<boolean> => (isNative ? invoke("notices_open_app", { appId, at }).then(() => true, () => false) : Promise.resolve(true)),
   /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none, on a Mac and in the browser. */
   icon: (appId: string): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
-  /** A notice's one-time code on the clipboard, kept out of every clipboard history and emptied after 30 s unless something else was copied (the Vault's way). The browser has only the plain clipboard. */
+  /** A notice's one-time code on the clipboard, kept out of every clipboard history and emptied after 30 s unless something else was copied. The browser has only the plain clipboard. */
   copyCode: (code: string): Promise<void> => (isNative ? invoke<void>("notices_copy_code", { code }) : navigator.clipboard.writeText(code)),
   onNotice: (handler: (n: IncomingNotice) => void): (() => void) => {
     if (!isNative) {

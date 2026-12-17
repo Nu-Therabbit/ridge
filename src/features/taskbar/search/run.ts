@@ -1,5 +1,5 @@
 // Carries out what a row of the bar's search does (model.ts SearchAction): opens, copies, or changes a setting and says how to
-// put it back. Capisci's answer from Ask comes through here too, so it meets the same limits.
+// put it back.
 
 import { t, tBackend } from "../../../i18n";
 import { settingsWindow } from "../../../platform/native";
@@ -113,7 +113,7 @@ async function change(action: Extract<SearchAction, { do: "set" | "nudge" | "tog
   return { done: `${t(spec.names[0])}: ${shown(spec, to)}`, undo: { do: "set", id: spec.id, to: before } };
 }
 
-/** Runs a row's action. Capisci ("understand") is the panel's to ask Ask about; it hands back what Ask meant, to run here. */
+/** Runs a row's action. */
 export async function runAction(action: SearchAction, engine: SearchEngine): Promise<RunOutcome> {
   try {
     switch (action.do) {
@@ -146,8 +146,6 @@ export async function runAction(action: SearchAction, engine: SearchEngine): Pro
       case "web":
         await webSearchBrowser(action.query, engine);
         return { close: true };
-      case "understand":
-        return {};
       case "set":
       case "nudge":
       case "toggle":

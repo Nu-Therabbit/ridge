@@ -94,12 +94,9 @@ test("en.json has every Rust error text the patterns know", () => {
   const en = JSON.parse(readFileSync(new URL("./en.json", import.meta.url), "utf8")) as Dict;
   const tEn = (id: string, vars?: Record<string, string>) => translate(id, vars, en, null);
   for (const [msg, want] of [
-    ["Unbekannter Anbieter: x", "Unknown provider: x"],
     ["Schlüssel abgelehnt (401): x", "Key rejected (401): x"],
-    ["Nicht gefunden (404): Base-URL oder Modell prüfen. x", "Not found (404): check base URL or model. x"],
     ["Fehler 500: x", "Error 500: x"],
     ["Keine Verbindung: x", "No connection: x"],
-    ["Kein Modell eingetragen", "No model set"],
     ["Von Windows ausgeschaltet. Ridge im Task-Manager unter Autostart-Apps einschalten", "Turned off in Windows. Switch Ridge on in Task Manager under Startup apps"],
   ]) assert.equal(backendText(msg, tEn), want);
 });

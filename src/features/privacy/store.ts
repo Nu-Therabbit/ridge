@@ -51,7 +51,7 @@ function isPresenting(manual: boolean, auto: boolean, screen: boolean, off: bool
 }
 
 /**
- * Presentation mode: hides clipboard previews, balances and the vault.
+ * Presentation mode: hides clipboard previews and balances.
  * On by hand, or automatically while the screen is recorded or shared.
  */
 export function usePresenting(): boolean {

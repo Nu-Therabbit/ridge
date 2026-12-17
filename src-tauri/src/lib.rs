@@ -1,6 +1,5 @@
 mod accent;
 mod agents;
-pub mod ai;
 #[cfg(windows)]
 mod audio;
 mod backup;
@@ -109,8 +108,6 @@ mod terminal;
 mod themes;
 mod trading;
 pub mod usage;
-#[cfg(windows)]
-mod vault;
 mod mic;
 mod sharing;
 mod wallpaper;
@@ -207,7 +204,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// (taskbar/recycle.rs), the map tiles under its Weather's rain map (map_tiles.rs), the drives of its disk space widget, opening one, ejecting one and its Scan now (taskbar/disks.rs), the window and group menus and the previews' order (taskbar/tasks.rs),
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
 /// tools in its panel read or do on a click, the Converter's public rates among them (`currency_rates`), and the pinned tools that run
-/// there whole: the Depot's accounts (never a key's value), Agents, Colour's picker, the Clipboard's history, Ask's chat, the Launcher's
+/// there whole: the Depot's accounts (never a key's value), Agents, Colour's picker, the Clipboard's history, the Launcher's
 /// apps, the Recorder (sound only, capture/mod.rs `capture_start`), Screen Time's days (`screentime_days`, never recording or deleting them) and Wallpapers'
 /// pictures, folder and download (wallpaper.rs). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
@@ -236,7 +233,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
     "clipboard_read", "clipboard_open_qr",
-    "ai_chat", "ai_cancel", "launcher_apps", "launcher_add_file",
+    "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
     "screentime_days", "wallpaper_current", "wallpaper_list", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
     "wallpaper_pack_download", "wallpaper_pack_remove",
@@ -244,7 +241,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
 
 /// The notch window may call every command; the settings, timer, mirror and bar windows only what they need. Tauri lets every
 /// local window call every app command (the capabilities only cover plugins and core), so a bug in one of them would
-/// otherwise reach the vault or the terminal.
+/// otherwise reach the terminal or the stored keys.
 fn command_allowed(window: &str, command: &str) -> bool {
     match window {
         "notch" => true,
@@ -386,7 +383,6 @@ pub fn run() {
         .manage(resources::ResourcesState::default())
         .manage(mirror::MirrorState::default())
         .manage(discord::DiscordState::default())
-        .manage(vault::VaultState::default())
         .manage(terminal::TerminalState::default())
         .manage(launcher::LauncherState::default())
         .manage(notices::NoticesState::default())
@@ -402,7 +398,6 @@ pub fn run() {
         .manage(FocusState::default())
         .manage(TrayItems::default())
         .manage(audio::AudioState::default())
-        .manage(ai::AiState::default())
         .manage(trading::TradingState::default())
         .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
@@ -453,8 +448,6 @@ pub fn run() {
             clipboard::clipboard_text,
             keyboard_focus,
             audio::audio_levels,
-            ai::ai_chat,
-            ai::ai_cancel,
             secrets::secret_set,
             secrets::secret_has,
             trading::portfolio_fetch,
@@ -617,44 +610,6 @@ pub fn run() {
             discord::discord_action,
             #[cfg(windows)]
             discord::discord_state,
-            #[cfg(windows)]
-            vault::vault_status,
-            #[cfg(windows)]
-            vault::vault_setup,
-            #[cfg(windows)]
-            vault::vault_unlock,
-            #[cfg(windows)]
-            vault::vault_lock,
-            #[cfg(windows)]
-            vault::vault_save_password,
-            #[cfg(windows)]
-            vault::vault_add_totp,
-            #[cfg(windows)]
-            vault::vault_delete,
-            #[cfg(windows)]
-            vault::vault_reveal,
-            #[cfg(windows)]
-            vault::vault_copy,
-            #[cfg(windows)]
-            vault::vault_copy_text,
-            #[cfg(windows)]
-            vault::vault_codes,
-            #[cfg(windows)]
-            vault::vault_options,
-            #[cfg(windows)]
-            vault::vault_change_pin,
-            #[cfg(windows)]
-            vault::vault_reset,
-            #[cfg(windows)]
-            vault::vault_scan,
-            #[cfg(windows)]
-            vault::vault_hello_supported,
-            #[cfg(windows)]
-            vault::vault_hello_unlock,
-            #[cfg(windows)]
-            vault::vault_hello_enable,
-            #[cfg(windows)]
-            vault::vault_hello_disable,
             autostart_get,
             autostart_set,
             app_quit,
@@ -1585,16 +1540,16 @@ mod tests {
     #[test]
     fn only_the_notch_reaches_every_command() {
         use super::command_allowed as ok;
-        assert!(ok("notch", "vault_reveal") && ok("notch", "terminal_write"));
+        assert!(ok("notch", "secret_set") && ok("notch", "terminal_write"));
         assert!(ok("timer", "timer_window_close") && !ok("timer", "terminal_write") && !ok("timer", "open_path"));
-        assert!(ok("mirror-1", "mirror_picture") && !ok("mirror-1", "vault_reveal"));
+        assert!(ok("mirror-1", "mirror_picture") && !ok("mirror-1", "secret_set"));
         assert!(!ok("plugin", "secret_set") && !ok("", "mirror_picture"));
         assert!(ok("settings", "secret_set") && ok("settings", "settings_window_section") && ok("settings", "notch_open"));
         assert!(!ok("settings", "display_apply") && !ok("settings", "keyboard_focus") && !ok("settings", "hotkeys_apply"));
         // Focus mode makes the notch ignore the mouse: only the notch may turn that on.
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));
-        assert!(!ok("taskbar", "taskbar_apply") && !ok("taskbar", "vault_reveal") && !ok("taskbar", "launcher_shortcuts") && !ok("taskbar", "set_hit_rect"));
+        assert!(!ok("taskbar", "taskbar_apply") && !ok("taskbar", "secret_set") && !ok("taskbar", "launcher_shortcuts") && !ok("taskbar", "set_hit_rect"));
         assert!(!ok("settings", "taskbar_apply") && !ok("settings", "taskbar_hit_rects") && ok("notch", "taskbar_apply"));
         // Only the notch follows Windows' pins and remembers them.
         assert!(!ok("settings", "taskbar_windows_pins") && ok("notch", "taskbar_windows_pins"));
@@ -1666,18 +1621,17 @@ mod tests {
         assert!(!ok("taskbar", "portfolio_coin") && ok("notch", "portfolio_coin"));
         assert!(!ok("taskbar", "portfolio_stock") && ok("notch", "portfolio_stock"));
         // The bar's Depot asks which keys are stored, reads the accounts with them and records its history, as the notch's does. It
-        // never stores, reads or forgets a key: that is the settings' (secret_set, portfolio_forget), and the Vault's secrets stay
-        // the notch's alone.
+        // never stores, reads or forgets a key: that is the settings' (secret_set, portfolio_forget).
         assert!(ok("taskbar", "secret_has") && ok("taskbar", "portfolio_fetch") && ok("taskbar", "portfolio_record") && ok("taskbar-1", "portfolio_fetch"));
         assert!(!ok("taskbar", "secret_set") && !ok("taskbar", "portfolio_forget") && !ok("taskbar", "secret_get"));
-        assert!(super::TASKBAR_ALLOWED.iter().all(|c| !c.starts_with("vault_") && !c.starts_with("terminal_")));
+        assert!(super::TASKBAR_ALLOWED.iter().all(|c| !c.starts_with("terminal_")));
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
         assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "clipboard_mode"));
-        // Its Ask streams its own conversation and stops it.
-        assert!(ok("taskbar", "ai_chat") && ok("taskbar", "ai_cancel"));
+        // Ask is gone: no window may start a chat.
+        assert!(!ok("taskbar", "ai_chat") && !ok("taskbar", "vault_reveal"));
         // Its Recorder lists, starts (sound only, capture_start), pauses, stops and deletes recordings; screenshots are the notch's.
         assert!(["capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "capture_shot") && !ok("taskbar", "capture_sources") && !ok("taskbar", "find_scan"));
