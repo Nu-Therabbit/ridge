@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CaretUp } from "../../ui/iconset";
 import { settings } from "../../settings/store";
 import { isMac, isNative } from "../../platform/native";
-import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
+import { Button, Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
 import { sourceName } from "./sources";
 import { LYRIC_SOURCES } from "./lyricSources";
 import { setMusic } from "./music";
@@ -52,6 +52,17 @@ export function MusicSettings() {
             <Switch label={t("Beim Abspielen nur Cover und Songtext")} checked={music.closedMusicOnly === true} onChange={(closedMusicOnly) => setMusic({ closedMusicOnly })} />
           </Row>
         )}
+        <Row icon="visibility_off" label={t("Bei Pause ausblenden")} hint={t("Ausgewählte Musik-Details werden in der geschlossenen Notch bei Pause ausgeblendet")}>
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <SubSwitch label={t("Cover")} checked={music.hideWhenPaused.cover} onChange={(cover) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, cover } })} />
+            {s.closed.parts.title && (
+              <SubSwitch label={t("Titel")} checked={music.hideWhenPaused.title} onChange={(title) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, title } })} />
+            )}
+            {(music.notchLyrics || music.titleLyrics) && (
+              <SubSwitch label={t("Songtext")} checked={music.hideWhenPaused.lyrics} onChange={(lyrics) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, lyrics } })} />
+            )}
+          </div>
+        </Row>
         {/* The Mac sends no audio levels, so the looks would only move on their own. */}
         {!isMac && (
           <Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>

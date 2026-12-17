@@ -3,7 +3,7 @@ import type { LinePeek } from "../notch/preview";
 import { isMac, isLinux, noWinApis } from "../platform/native";
 import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
-import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
+import { CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, normalizeClosed, normalizeHideWhenPaused, type ClosedSettings, type HideWhenPaused } from "../notch/row/parts";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
 import { normalizeFocusSound, type FocusSound } from "../features/timer/focusSound";
 import { WATER_DEFAULTS, normalizeWater, type WaterConfig } from "../features/water/water";
@@ -141,6 +141,8 @@ export interface Settings {
     closedFollowsButton: boolean;
     /** Hide non-music parts (clock, weather, etc.) in the closed notch while music is playing, leaving cover and lyrics (#208). */
     closedMusicOnly: boolean;
+    /** Which music details are hidden in the closed notch while playback is paused (#210). */
+    hideWhenPaused: HideWhenPaused;
     pinned: string | null;
     lyricSources: LyricSourceSetting[];
     lyricWords: boolean;
@@ -262,6 +264,7 @@ const defaults: Settings = {
     notchLyrics: false,
     closedFollowsButton: false,
     closedMusicOnly: false,
+    hideWhenPaused: HIDE_WHEN_PAUSED_DEFAULTS,
     pinned: null,
     lyricSources: LYRIC_SOURCE_DEFAULTS,
     lyricWords: true,
@@ -415,7 +418,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
     terminal: { ...defaults.terminal, ...s.terminal },
-    music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
+    music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources), hideWhenPaused: normalizeHideWhenPaused(s.music?.hideWhenPaused) },
     // Coloured icons moved from Hardware (closed-row readings only) to Themes (the whole app).
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),
     system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest, interval: normalizeInterval(rest.interval), rowInterval: normalizeRowInterval(rest.rowInterval) }))(s.system ?? {}),

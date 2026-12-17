@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_ONLY, CLOSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizePet, partTool, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
+import { BAR_ONLY, CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizeHideWhenPaused, normalizePet, partTool, pausedMusicVisibility, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
 
 test("defaults and upgrade", () => {
   assert.deepEqual(normalizeClosed(undefined), CLOSED_DEFAULTS);
@@ -130,4 +130,15 @@ test("only cover and lyrics while playing hides non-music parts and keeps live a
   assert.equal(shownWhileMusicOnly("downloads", false, false), true);
   assert.equal(shownWhileMusicOnly("readings", true, false), true);
   assert.equal(shownWhileMusicOnly("readings", false, false), false);
+});
+
+test("hide when paused normalizes saved values and toggles cover, title and lyrics only while paused (#210)", () => {
+  assert.deepEqual(normalizeHideWhenPaused(undefined), HIDE_WHEN_PAUSED_DEFAULTS);
+  assert.deepEqual(normalizeHideWhenPaused({ cover: true, title: "yes", lyrics: false }), { cover: true, title: false, lyrics: false });
+  // Playing always shows everything regardless of the pause switches.
+  assert.deepEqual(pausedMusicVisibility(true, { cover: true, title: true, lyrics: true }), { cover: true, title: true, lyrics: true });
+  // Paused hides only the selected elements.
+  assert.deepEqual(pausedMusicVisibility(false, HIDE_WHEN_PAUSED_DEFAULTS), { cover: true, title: true, lyrics: false });
+  assert.deepEqual(pausedMusicVisibility(false, { cover: true, title: true, lyrics: false }), { cover: false, title: false, lyrics: true });
+  assert.deepEqual(pausedMusicVisibility(false, { cover: true, title: true, lyrics: true }), { cover: false, title: false, lyrics: false });
 });
