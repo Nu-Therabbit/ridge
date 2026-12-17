@@ -1,4 +1,4 @@
-import { toBase, type Rates } from "../trading/portfolio.ts";
+import { toBase, type Rates } from "./rates.ts";
 
 /**
  * `amount` of `from` in `to`. Reference rates are units per one base, so two other currencies cross through the base;

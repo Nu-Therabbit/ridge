@@ -3,7 +3,7 @@ import { Calculator, Check, Clock, File, Folder, FolderOpen, GearSix, Globe, Sli
 import { Button, TextField } from "../../../ui/controls";
 import { english, locale, namesInEveryLanguage, t } from "../../../i18n";
 import { fileSearch, launcher, type FoundFile } from "../../../platform/services";
-import { fetchRates } from "../../../platform/portfolio";
+import { fetchRates } from "../../../platform/rates";
 import { noWinApis } from "../../../platform/native";
 import { settings, updateSettings } from "../../../settings/store";
 import { PART_IDS, type PartId } from "../../../notch/row/parts";
@@ -14,8 +14,7 @@ import { AppIcon } from "../../launcher/AppIcon";
 import { mergeApps, type LauncherApp } from "../../launcher/apps";
 import { barEngine } from "../../overview/search";
 import { allThemes } from "../../themes/store";
-import { effectiveBase } from "../../trading/base";
-import type { Rates } from "../../trading/portfolio";
+import { effectiveBase, type Rates } from "../../convert/rates";
 import { closePanel } from "../panel";
 import { answerHit, needsRates } from "../search/answers";
 import { appHits, toolHits, toolLabel, widgetHits } from "../search/catalog";

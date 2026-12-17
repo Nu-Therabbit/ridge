@@ -53,7 +53,7 @@ pub(crate) fn bar_ask(v: &Value) -> Option<Value> {
             let id = v.get("id")?.as_str().filter(|id| (1..=128).contains(&id.chars().count()))?;
             Some(json!({ "kind": kind, "id": id }))
         }
-        "presentation" | "awakeOff" | "renewClaude" | "noticesClear" | "timerSilence" => Some(json!({ "kind": kind })),
+        "presentation" | "awakeOff" | "noticesClear" | "timerSilence" => Some(json!({ "kind": kind })),
         _ => None,
     }
 }
@@ -79,9 +79,11 @@ mod tests {
         }
         // Null keeps the machine awake until it is turned off: a request without the field is not one.
         refused(json!({ "kind": "awake" }));
-        for kind in ["awakeOff", "renewClaude", "noticesClear", "timerSilence", "presentation"] {
+        for kind in ["awakeOff", "noticesClear", "timerSilence", "presentation"] {
             kept(json!({ "kind": kind }));
         }
+        // Usage renews Claude's sign-in itself (usage.rs), not through the notch.
+        refused(json!({ "kind": "renewClaude" }));
         kept(json!({ "kind": "focusMute", "on": true }));
         refused(json!({ "kind": "focusMute", "on": "yes" }));
         kept(json!({ "kind": "noticeDelete", "id": "a1" }));

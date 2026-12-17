@@ -157,7 +157,7 @@ mod cng {
     }
 }
 
-/// On a Mac: random numbers from the system, no P-256 signing yet (Coinbase is the only provider that needs it).
+/// On a Mac: no P-256 signing yet (Coinbase is the only provider that needs it). Random numbers come from phone_share.rs.
 #[cfg(not(windows))]
 mod cng {
     use super::EcKey;

@@ -2,7 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { isNative } from "./native";
 import { secrets, type SecretName } from "./services";
 import { demo, sample, showcaseCash, showcaseDayChange, showcasePositions, showcaseRealized } from "../dev/showcase-data";
-import type { Account, History, Rates } from "../features/trading/portfolio";
+import type { Account, History } from "../features/trading/portfolio";
+import { coinsEur, eur } from "./rates";
+
+export { fetchRates } from "./rates";
 
 /*
  * Bridge to the portfolio backend (src-tauri/src/trading.rs). In the browser it returns
@@ -13,10 +16,6 @@ import type { Account, History, Rates } from "../features/trading/portfolio";
 
 export function fetchAccount(provider: string, env: string): Promise<Account> {
   return isNative ? invoke<Account>("portfolio_fetch", { provider, env }) : mockAccount(provider);
-}
-
-export function fetchRates(base: string, crypto: string[], fiats: string[]): Promise<Rates> {
-  return isNative ? invoke<Rates>("portfolio_prices", { base, crypto, fiats }) : Promise.resolve(mockRates(base));
 }
 
 /**
@@ -142,21 +141,6 @@ async function mockAccount(provider: string): Promise<Account> {
       { ...none, symbol: "USD", name: "", kind: "fiat", quantity: 140 },
     ],
     warning: provider === "binance" ? "key-can-trade" : null,
-  };
-}
-
-/** Units per 1 EUR. */
-const eur: Record<string, number> = { EUR: 1, USD: 1.17, GBP: 0.86, CHF: 0.93, JPY: 176, CAD: 1.6, AUD: 1.78, SEK: 11, NOK: 11.6, DKK: 7.46, PLN: 4.25, CZK: 24.4 };
-const coinsEur: Record<string, number> = { BTC: 58_200, ETH: 2_140, SOL: 142 };
-
-function mockRates(base: string): Rates {
-  const b = eur[base] ?? 1;
-  return {
-    base,
-    crypto: Object.fromEntries(Object.entries(coinsEur).map(([k, v]) => [k, v * b])),
-    fx: Object.fromEntries(Object.entries(eur).map(([k, v]) => [k, v / b])),
-    dates: Object.fromEntries(Object.keys(eur).map((k) => [k, "2026-10-30"])),
-    failed: [],
   };
 }
 

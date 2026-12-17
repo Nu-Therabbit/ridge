@@ -150,6 +150,11 @@ export function fetchUsage(providers: string[]): Promise<UsageProvider[]> {
   return new Promise((r) => setTimeout(() => r(all.filter((p) => providers.includes(p.id))), 350));
 }
 
+/** Claude's sign-in renewed: `claude` in a Windows Terminal (or console) window of its own (src-tauri/src/usage.rs). */
+export function renewClaude(): Promise<void> {
+  return isNative ? invoke<void>("usage_renew_claude") : Promise.resolve();
+}
+
 /** Tokens per model from the local Claude Code and Codex logs (src-tauri/src/usage_logs.rs). */
 export function fetchUsageTokens(): Promise<TokenReport> {
   if (isNative) return invoke<TokenReport>("usage_tokens");

@@ -1186,6 +1186,33 @@ fn parse_iso_ms(s: &str) -> Option<u64> {
     Some((secs as f64 * 1000.0 + sec * 1000.0) as u64)
 }
 
+/// Claude's sign-in expired: `claude` in a window of its own renews it, and the next fetch reads the new one. Windows Terminal
+/// when it is installed, else a console window; in the user's folder either way.
+#[cfg(windows)]
+#[tauri::command]
+pub fn usage_renew_claude() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_dir());
+    // Its options before the command line, which wt hands to cmd whole.
+    let mut wt = Command::new("wt.exe");
+    wt.arg("new-tab");
+    if let Some(home) = &home {
+        wt.args(["-d", &home.to_string_lossy()]).current_dir(home);
+    }
+    wt.args(["--title", "claude", "cmd", "/k", "claude"]);
+    if wt.spawn().is_ok() {
+        return Ok(());
+    }
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/k", "claude"]).creation_flags(CREATE_NEW_CONSOLE);
+    if let Some(home) = &home {
+        cmd.current_dir(home);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{agy_command, claude_org, claude_web_plan, web_instead, desktop_token, open_chromium_secret, claude_windows, csrf_token, find_jwt_after, find_jwt_in_file, logged_http_port, quota_windows, next_utc, parse_agy_usage, parse_deepseek, parse_iso_ms, parse_openrouter, parse_retry_after, parse_zai, read_tail};

@@ -79,6 +79,7 @@ mod power;
 #[cfg(windows)]
 mod privacy;
 mod phone_share;
+mod rates;
 mod qr;
 mod romanize;
 mod screentime;
@@ -203,7 +204,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// app's menu and its rows opened, and the Recently opened button's list (taskbar/jumplist.rs), the keyboard after one of its Windows keys (`taskbar_focus`), the Recycle Bin
 /// (taskbar/recycle.rs), the map tiles under its Weather's rain map (map_tiles.rs), the drives of its disk space widget, opening one, ejecting one and its Scan now (taskbar/disks.rs), the window and group menus and the previews' order (taskbar/tasks.rs),
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
-/// tools in its panel read or do on a click, the Converter's public rates among them (`portfolio_prices`), and the pinned tools that run
+/// tools in its panel read or do on a click, the Converter's public rates among them (`currency_rates`), and the pinned tools that run
 /// there whole: the Depot's accounts (never a key's value), Agents, Colour's picker, the Clipboard's history, Ask's chat, the Launcher's
 /// apps, the Recorder (sound only, capture/mod.rs `capture_start`), Screen Time's days (`screentime_days`, never recording or deleting them) and Wallpapers'
 /// pictures, folder and download (wallpaper.rs). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
@@ -214,13 +215,13 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
-    "calendar_open_link", "github_open_profile", "leetcode_open_profile", "discord_action", "usage_tokens",
+    "calendar_open_link", "github_open_profile", "leetcode_open_profile", "discord_action", "usage_tokens", "usage_renew_claude",
     "stripe_open_dashboard", "cloudflare_open_dashboard", "map_tile",
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
     "convert_probe", "file_preview", "open_path", "copy_files", "shelf_drag_out", "clipboard_paste_files", "shelf_clipboard_text",
     "search_files", "search_file_thumb",
-    "phone_share_start", "phone_share_stop", "portfolio_prices",
+    "phone_share_start", "phone_share_stop", "currency_rates",
     "media_get", "media_control", "media_open_source", "media_sources", "mixer_list", "volume_get", "mixer_set", "volume_set",
     "lyrics_romanize", "translate_file",
     "audio_outputs", "audio_set_output", "brightness_get", "brightness_set", "focus_get", "focus_set", "quick_get", "quick_radio",
@@ -401,6 +402,7 @@ pub fn run() {
         .manage(audio::AudioState::default())
         .manage(ai::AiState::default())
         .manage(trading::TradingState::default())
+        .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
         .manage(display::DisplayState::default())
         .manage(github::GithubState::default())
@@ -454,13 +456,15 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_has,
             trading::portfolio_fetch,
-            trading::portfolio_prices,
+            rates::currency_rates,
             trading::portfolio_coin,
             trading::portfolio_stock,
             trading::portfolio_record,
             trading::portfolio_forget,
             usage::usage_fetch,
             usage::usage_tokens,
+            #[cfg(windows)]
+            usage::usage_renew_claude,
             #[cfg(windows)]
             system::system_stats,
             #[cfg(windows)]
@@ -1602,6 +1606,8 @@ mod tests {
         // Usage reads from the local logs while a card that shows them is on screen.
         assert!(ok("taskbar", "calendar_open_link") && ok("taskbar", "github_open_profile") && ok("taskbar", "leetcode_open_profile"));
         assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
+        // Usage's "Renew in the terminal" opens a terminal of Windows' own, from the notch or the bar's panel.
+        assert!(ok("notch", "usage_renew_claude") && ok("taskbar", "usage_renew_claude") && !ok("timer", "usage_renew_claude"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
         assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "github_overview") && !ok("taskbar", "leetcode_stats"));
         // The Revenue and Cloudflare widgets: the bar opens their dashboards, the notch alone reads the accounts.
@@ -1650,7 +1656,7 @@ mod tests {
         assert!(ok("taskbar", "quick_dark") && ok("taskbar", "mic_mute") && ok("taskbar", "quick_power") && ok("taskbar", "web_search"));
         assert!(ok("notch", "quick_night_light") && ok("taskbar", "quick_night_light") && !ok("settings", "quick_night_light"));
         // The bar's Converter and Calculator read the public reference rates themselves; the crypto widget's coin is the notch's.
-        assert!(ok("taskbar", "portfolio_prices") && ok("taskbar-1", "portfolio_prices"));
+        assert!(ok("taskbar", "currency_rates") && ok("taskbar-1", "currency_rates"));
         assert!(!ok("taskbar", "portfolio_coin") && ok("notch", "portfolio_coin"));
         assert!(!ok("taskbar", "portfolio_stock") && ok("notch", "portfolio_stock"));
         // The bar's Depot asks which keys are stored, reads the accounts with them and records its history, as the notch's does. It
