@@ -37,6 +37,11 @@ export function MusicSettings() {
             <Switch label={t("Übersetzung in der geschlossenen Notch")} checked={music.closedTranslation} onChange={(closedTranslation) => setMusic({ closedTranslation })} />
           </Row>
         )}
+        {(music.notchLyrics || music.titleLyrics) && music.closedTranslation && (
+          <Row icon="translate" label={t("Original unter der Übersetzung")} hint={t("Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch")}>
+            <Switch label={t("Original unter der Übersetzung")} checked={music.closedTranslationOriginal} onChange={(closedTranslationOriginal) => setMusic({ closedTranslationOriginal })} />
+          </Row>
+        )}
         {(music.notchLyrics || music.titleLyrics) && (
           <Row icon="record_voice_over" label={t("Lautschrift in der geschlossenen Notch")} hint={t("Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile")}>
             <Switch label={t("Lautschrift in der geschlossenen Notch")} checked={music.closedRoman} onChange={(closedRoman) => setMusic({ closedRoman })} />

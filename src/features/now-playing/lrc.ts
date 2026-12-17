@@ -238,3 +238,23 @@ export function closedLine(line: LyricLine | null, show: { roman: boolean; trans
   if (!line?.text) return null;
   return (show.translation && line.translation) || (show.roman && line.roman) || line.text;
 }
+
+export interface ClosedLyricPair {
+  main: string;
+  sub: string | null;
+}
+
+/**
+ * The closed notch's lyric line, optionally paired with the original line directly underneath when a translation is shown (#211).
+ * When `both` is on and a distinct translation exists, `main` is the translation and `sub` is the original (or romanisation when `roman` is also on).
+ */
+export function closedLinePair(
+  line: LyricLine | null,
+  show: { roman: boolean; translation: boolean; both?: boolean },
+): ClosedLyricPair | null {
+  const main = closedLine(line, show);
+  if (!main || !line) return null;
+  if (!show.both || !show.translation || !line.translation) return { main, sub: null };
+  const orig = (show.roman && line.roman) || line.text;
+  return { main, sub: orig && orig !== main ? orig : null };
+}

@@ -765,6 +765,8 @@
  "Download von 40 bis 70 MB": "40〜70 MB のダウンロード",
  "Übersetzung in der geschlossenen Notch": "閉じたノッチに訳を表示",
  "Songs mit Übersetzung zeigen dort die übersetzte Zeile statt des Originals": "訳のある曲は原文の代わりに訳した行を表示します",
+ "Original unter der Übersetzung": "翻訳の下に原文を表示",
+ "Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch": "閉じたノッチで翻訳行を通常サイズで表示し、その直下に原文を小さく表示します",
  "Lautschrift in der geschlossenen Notch": "閉じたノッチのローマ字表記",
  "Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile": "日本語・中国語・韓国語を歌詞の代わりにローマ字で表示",
  "Über Claude Code oder den Sitzungsschlüssel von claude.ai": "Claude Code または claude.ai のセッションキーから",
