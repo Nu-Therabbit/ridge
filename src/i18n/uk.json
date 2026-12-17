@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "Під час відтворення показує лише обкладинку й поточний рядок; виріз підлаштовується під кожен рядок",
  "Mit der Songtext-Taste": "Слідувати кнопці тексту пісні",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "Закритий виріз показує текст пісні, лише поки кнопка тексту в «Музиці» увімкнена",
+ "Beim Abspielen nur Cover und Songtext": "Лише обкладинка й текст під час відтворення",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "Також приховує решту рядка до першого рядка, під час довгих пауз і в піснях без тексту",
  "Zeigt, was gerade spielt": "Показує, що зараз грає",
  "Zufallswiedergabe": "Перемішати",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} залишається у вирізі, навіть коли грає інша програма",

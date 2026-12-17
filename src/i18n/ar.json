@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "أثناء التشغيل يعرض الغلاف والسطر الحالي فقط؛ ويتكيّف النوتش مع كل سطر",
  "Mit der Songtext-Taste": "اتباع زر الكلمات",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "يعرض النوتش المغلق الكلمات فقط ما دام زر الكلمات في الموسيقى مفعّلًا",
+ "Beim Abspielen nur Cover und Songtext": "الغلاف والكلمات فقط أثناء التشغيل",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "يبقي بقية الشريط مخفياً أيضاً قبل السطر الأول، وفي فترات التوقف الطويلة، وفي الأغاني بدون كلمات",
  "Zeigt, was gerade spielt": "يعرض ما يُشغَّل",
  "Zufallswiedergabe": "ترتيب عشوائي",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "يبقى {app} في النوتش حتى أثناء تشغيل تطبيق آخر",

@@ -139,6 +139,8 @@ export interface Settings {
     notchLyrics: boolean;
     /** The closed notch's lyrics only while the lyrics button in Music is on (`lyricsOpen`, row/parts.ts lyricsButtonAllows, #209). */
     closedFollowsButton: boolean;
+    /** Hide non-music parts (clock, weather, etc.) in the closed notch while music is playing, leaving cover and lyrics (#208). */
+    closedMusicOnly: boolean;
     pinned: string | null;
     lyricSources: LyricSourceSetting[];
     lyricWords: boolean;
@@ -259,6 +261,7 @@ const defaults: Settings = {
     titleLoop: false,
     notchLyrics: false,
     closedFollowsButton: false,
+    closedMusicOnly: false,
     pinned: null,
     lyricSources: LYRIC_SOURCE_DEFAULTS,
     lyricWords: true,

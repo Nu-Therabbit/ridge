@@ -47,6 +47,11 @@ export function MusicSettings() {
             <Switch label={t("Mit der Songtext-Taste")} checked={music.closedFollowsButton} onChange={(closedFollowsButton) => setMusic({ closedFollowsButton })} />
           </Row>
         )}
+        {(music.notchLyrics || music.titleLyrics) && (
+          <Row icon="visibility_off" label={t("Beim Abspielen nur Cover und Songtext")} hint={t("Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet")}>
+            <Switch label={t("Beim Abspielen nur Cover und Songtext")} checked={music.closedMusicOnly === true} onChange={(closedMusicOnly) => setMusic({ closedMusicOnly })} />
+          </Row>
+        )}
         {/* The Mac sends no audio levels, so the looks would only move on their own. */}
         {!isMac && (
           <Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>

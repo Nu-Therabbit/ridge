@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_ONLY, CLOSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizePet, partTool, shownLoads, trackCaption } from "./parts.ts";
+import { BAR_ONLY, CLOSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizePet, partTool, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
 
 test("defaults and upgrade", () => {
   assert.deepEqual(normalizeClosed(undefined), CLOSED_DEFAULTS);
@@ -114,4 +114,20 @@ test("with its switch on, the lyrics button in Music also shows and hides the cl
   assert.equal(lyricsButtonAllows({ lyricsOpen: true, closedFollowsButton: false }), true);
   assert.equal(lyricsButtonAllows({ lyricsOpen: true, closedFollowsButton: true }), true);
   assert.equal(lyricsButtonAllows({ lyricsOpen: false, closedFollowsButton: true }), false);
+});
+
+test("only cover and lyrics while playing hides non-music parts and keeps live activities and active title lyrics (#208)", () => {
+  assert.equal(shownWhileMusicOnly("clock", false, false), false);
+  assert.equal(shownWhileMusicOnly("weather", false, false), false);
+  assert.equal(shownWhileMusicOnly("equalizer", false, false), false);
+  assert.equal(shownWhileMusicOnly("rings", false, false), false);
+  // Title only stays while it is showing a lyric line.
+  assert.equal(shownWhileMusicOnly("title", false, false), false);
+  assert.equal(shownWhileMusicOnly("title", false, true), true);
+  // Running timer, Discord call, active downloads and live gaming readings still stay beside music.
+  assert.equal(shownWhileMusicOnly("timer", false, false), true);
+  assert.equal(shownWhileMusicOnly("discord", false, false), true);
+  assert.equal(shownWhileMusicOnly("downloads", false, false), true);
+  assert.equal(shownWhileMusicOnly("readings", true, false), true);
+  assert.equal(shownWhileMusicOnly("readings", false, false), false);
 });

@@ -1055,6 +1055,8 @@
  "Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an": "Ao tocar, mostra só a capa e a linha atual; o notch se ajusta a cada linha",
  "Mit der Songtext-Taste": "Seguir o botão de letra",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "O notch fechado mostra a letra só enquanto o botão de letra da Música estiver ativado",
+ "Beim Abspielen nur Cover und Songtext": "Só capa e letra ao reproduzir",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "Também mantém o restante da linha oculto antes da primeira linha, em pausas longas e em músicas sem letra",
  "Zeigt, was gerade spielt": "Mostra o que está tocando",
  "Zufallswiedergabe": "Aleatório",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} fica no notch mesmo enquanto outro app toca",
