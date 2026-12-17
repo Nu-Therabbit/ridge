@@ -15,7 +15,7 @@ export const WIDGET_TOOLS: Record<string, string> = {
   calendar: "Kalender",
 };
 
-/** A tool's name (a t() key): toolInfo's (handed in, it loads icons), else WIDGET_TOOLS'; undefined for a plugin's, which has its own. */
+/** A tool's name (a t() key): toolInfo's (handed in, it loads icons), else WIDGET_TOOLS'; undefined for an id that is no tool's. */
 export const toolLabel = (id: string, info: Record<string, { label: string }>): string | undefined => info[id]?.label ?? WIDGET_TOOLS[id];
 
 /** A tool or a widget: its id and its name, a t() key. */

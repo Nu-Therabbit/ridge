@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
@@ -723,7 +723,9 @@ export function Notch() {
                       exit={{ opacity: 0, transition: content.exit }}
                     >
                       <ToolScope.Provider value={tab.id}>
-                        <tab.View />
+                        <Suspense fallback={null}>
+                          <tab.View />
+                        </Suspense>
                       </ToolScope.Provider>
                     </motion.div>
                   </AnimatePresence>

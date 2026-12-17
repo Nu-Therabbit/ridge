@@ -809,7 +809,7 @@ const mockOutputs: AudioOutput[] = [
 ];
 const mockFocus: FocusState = { active: false, kind: "focus" };
 
-/** Overview's quick controls (src-tauri quick.rs, macos/quick.rs): null when the PC has no such radio. */
+/** Overview's quick controls (src-tauri quick.rs): null when the PC has no such radio. */
 export interface QuickState {
   wifi: boolean | null;
   bluetooth: boolean | null;
@@ -934,7 +934,7 @@ export const systemControls = {
     Object.assign(mockVolume, patch, patch.level !== undefined && patch.level > 0 && patch.muted === undefined ? { muted: false } : {});
     return Promise.resolve({ ...mockVolume });
   },
-  /** The calling window's monitor, 0..100; null when Ridge can't set it (src-tauri brightness.rs, macos/brightness.rs). Setting it sets every screen while display.brightnessAll is on. */
+  /** The calling window's monitor, 0..100; null when Ridge can't set it (src-tauri brightness.rs). Setting it sets every screen while display.brightnessAll is on. */
   brightness: (): Promise<number | null> =>
     isNative ? invoke<number | null>("brightness_get").catch(() => null) : Promise.resolve(mockBrightness.percent),
   setBrightness: (percent: number): Promise<void> => {

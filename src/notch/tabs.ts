@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
 import {
   ArrowsLeftRight,
   BellSimple,
@@ -24,43 +24,48 @@ import {
 } from "../ui/iconset";
 import type { Hue } from "../features/themes/hues";
 import { OverviewView } from "../features/overview/OverviewView";
-import { NowPlayingView } from "../features/now-playing/NowPlayingView";
 import { MIN_HEIGHT as MUSIC_MIN_H } from "../features/now-playing/coverSize";
 import type { ToolSize } from "../features/window/panelSize";
-import { TimerView } from "../features/timer/TimerView";
-import { TodosView } from "../features/todos/TodosView";
-import { NotesView } from "../features/notes/NotesView";
-import { ClipboardView } from "../features/clipboard/ClipboardView";
-import { ShelfView } from "../features/shelf/ShelfView";
-import { ConvertView } from "../features/convert/ConvertView";
-import { UsageView } from "../features/usage/UsageView";
-import { WeatherView } from "../features/weather/WeatherView";
-import { SystemView } from "../features/system/SystemView";
-import { ScratchpadView } from "../features/scratchpad/ScratchpadView";
 import { SEARCH_LINE_H } from "../features/overview/SearchLine";
 import { overviewHeight } from "../features/overview/parts";
 import { settings } from "../settings/store";
-import { NoticesView } from "../features/notices/NoticesView";
-import { SettingsView } from "../features/settings/SettingsView";
-import { LauncherView } from "../features/launcher/LauncherView";
-import { CalendarView } from "../features/calendar/CalendarView";
-import { CaptureView } from "../features/capture/CaptureView";
-import { SetupView } from "../features/setup/SetupView";
-import { WhatsNewView } from "../features/whatsnew/WhatsNewView";
 import { Camera, VideoCamera, Waveform } from "../ui/iconset";
-import { RecorderView } from "../features/recorder/RecorderView";
-import { CameraView } from "../features/camera/CameraView";
-import { FindView } from "../features/find/FindView";
-import { ColourView } from "../features/colour/ColourView";
 import { Eyedropper } from "../ui/iconset";
 import { GlobeHemisphereWest } from "../ui/iconset";
-import { ClocksView } from "../features/clocks/ClocksView";
 import { Robot } from "../ui/iconset";
-import { AgentsView } from "../features/agents/AgentsView";
-import { CalcView } from "../features/calc/CalcView";
 import { Translate } from "../ui/iconset";
-import { TranslateView } from "../features/translate/TranslateView";
 
+
+/*
+ * A tool's code loads the first time it opens; the Overview's is there from the start. Every place that draws `tab.View` has a
+ * Suspense boundary around it. What other code needs from a tool lives beside its view, not in it, or the view loads with that code.
+ */
+const NowPlayingView = lazy(() => import("../features/now-playing/NowPlayingView").then((m) => ({ default: m.NowPlayingView })));
+const TimerView = lazy(() => import("../features/timer/TimerView").then((m) => ({ default: m.TimerView })));
+const TodosView = lazy(() => import("../features/todos/TodosView").then((m) => ({ default: m.TodosView })));
+const NotesView = lazy(() => import("../features/notes/NotesView").then((m) => ({ default: m.NotesView })));
+const ClipboardView = lazy(() => import("../features/clipboard/ClipboardView").then((m) => ({ default: m.ClipboardView })));
+const ShelfView = lazy(() => import("../features/shelf/ShelfView").then((m) => ({ default: m.ShelfView })));
+const ConvertView = lazy(() => import("../features/convert/ConvertView").then((m) => ({ default: m.ConvertView })));
+const UsageView = lazy(() => import("../features/usage/UsageView").then((m) => ({ default: m.UsageView })));
+const WeatherView = lazy(() => import("../features/weather/WeatherView").then((m) => ({ default: m.WeatherView })));
+const SystemView = lazy(() => import("../features/system/SystemView").then((m) => ({ default: m.SystemView })));
+const ScratchpadView = lazy(() => import("../features/scratchpad/ScratchpadView").then((m) => ({ default: m.ScratchpadView })));
+const NoticesView = lazy(() => import("../features/notices/NoticesView").then((m) => ({ default: m.NoticesView })));
+const SettingsView = lazy(() => import("../features/settings/SettingsView").then((m) => ({ default: m.SettingsView })));
+const LauncherView = lazy(() => import("../features/launcher/LauncherView").then((m) => ({ default: m.LauncherView })));
+const CalendarView = lazy(() => import("../features/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
+const CaptureView = lazy(() => import("../features/capture/CaptureView").then((m) => ({ default: m.CaptureView })));
+const SetupView = lazy(() => import("../features/setup/SetupView").then((m) => ({ default: m.SetupView })));
+const WhatsNewView = lazy(() => import("../features/whatsnew/WhatsNewView").then((m) => ({ default: m.WhatsNewView })));
+const RecorderView = lazy(() => import("../features/recorder/RecorderView").then((m) => ({ default: m.RecorderView })));
+const CameraView = lazy(() => import("../features/camera/CameraView").then((m) => ({ default: m.CameraView })));
+const FindView = lazy(() => import("../features/find/FindView").then((m) => ({ default: m.FindView })));
+const ColourView = lazy(() => import("../features/colour/ColourView").then((m) => ({ default: m.ColourView })));
+const ClocksView = lazy(() => import("../features/clocks/ClocksView").then((m) => ({ default: m.ClocksView })));
+const AgentsView = lazy(() => import("../features/agents/AgentsView").then((m) => ({ default: m.AgentsView })));
+const CalcView = lazy(() => import("../features/calc/CalcView").then((m) => ({ default: m.CalcView })));
+const TranslateView = lazy(() => import("../features/translate/TranslateView").then((m) => ({ default: m.TranslateView })));
 
 
 /**
@@ -76,7 +81,7 @@ export interface NotchTab {
   id: string;
   label: string;
   icon: Icon;
-  /** Its colour in the tool bar while coloured icons are on (Settings, Themes); plugins have none. */
+  /** Its colour in the tool bar while coloured icons are on (Settings, Themes); the pages outside the tool bar have none. */
   hue?: Hue;
   size: ToolSize;
   View: ComponentType;

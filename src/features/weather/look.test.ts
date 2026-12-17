@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const view = read("./WeatherView.tsx");
 const material = read("./MaterialWeather.tsx");
+const icon = read("./WeatherIcon.tsx");
 
 test("the weather view picks the Material layout from the style, and both layouts enter in opacity only", () => {
   const body = view.slice(view.indexOf("export function WeatherView()"), view.indexOf("\n}\n", view.indexOf("export function WeatherView()")));
@@ -23,8 +24,8 @@ test("the weather view picks the Material layout from the style, and both layout
     assert.ok(!branch.includes("filter"), branch.slice(0, 200));
   }
   for (const part of ["<Now", "<Hours", "<Week"]) assert.ok(crestBranch.includes(part), part);
-  assert.match(view, /export function WeatherIcon\(\{[^}]*weight = "fill"[^}]*\}/);
-  assert.ok(view.includes("weight={weight}"));
+  assert.match(icon, /export function WeatherIcon\(\{[^}]*weight = "fill"[^}]*\}/);
+  assert.ok(icon.includes("weight={weight}"));
 });
 
 test("the Material weather measures its body and lays out Stellaria's dashboard in fr rows and columns", () => {

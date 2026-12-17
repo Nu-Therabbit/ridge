@@ -1128,6 +1128,57 @@ mod tests {
         assert!(["settings", "timer", "mirror-1"].iter().all(|l| close_action(l) == Close));
     }
 
+    /// The names in `generate_handler!`, read from this file.
+    fn registered() -> Vec<&'static str> {
+        let source = include_str!("lib.rs");
+        let list = source.split_once("generate_handler![").unwrap().1.split_once("];").expect("the end of the list").0;
+        let names: Vec<_> = list
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("//"))
+            .map(|l| l.trim_end_matches(',').rsplit("::").next().unwrap())
+            .collect();
+        for name in &names {
+            assert!(name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'), "not a command name: {name}");
+        }
+        names
+    }
+
+    #[test]
+    fn no_command_of_a_removed_module_is_left() {
+        let commands = registered();
+        assert!(commands.len() > 200 && commands.contains(&"notices_configure"), "the handler list was not read");
+        const REMOVED: &[&str] = &[
+            "ask_", "vault_", "terminal_", "genie_", "liquid_", "portfolio_", "trading_", "pomelo_", "files_", "plugin_", "plugins_", "wallpaper_", "wallpapers_",
+            "downloads_", "pet_", "github_", "leetcode_", "stripe_", "cloudflare_", "discord_", "screen_time_", "screentime_", "habits_", "water_",
+            "prompter_", "quotes_", "store_", "macos_", "linux_",
+        ];
+        for command in &commands {
+            assert!(!REMOVED.iter().any(|p| command.starts_with(p)), "{command}");
+        }
+        // A list naming a command that is gone would let a later one of that name in unnoticed.
+        for listed in super::SETTINGS_DENIED.iter().chain(super::TASKBAR_ALLOWED) {
+            assert!(commands.contains(listed), "{listed} is listed but not registered");
+        }
+    }
+
+    #[test]
+    fn each_window_may_call_only_its_own_commands() {
+        for command in registered() {
+            let ok = |window: &str| super::command_allowed(window, command);
+            assert!(ok("notch"), "{command}");
+            assert_eq!(ok("settings"), !super::SETTINGS_DENIED.contains(&command), "{command}");
+            for bar in ["taskbar", "taskbar-1"] {
+                assert_eq!(ok(bar), super::TASKBAR_ALLOWED.contains(&command), "{command}");
+            }
+            assert_eq!(ok("timer"), command == "timer_window_close", "{command}");
+            assert_eq!(ok("mirror-1"), command == "mirror_picture", "{command}");
+            for window in ["", "terminal", "vault", "plugin-x", "wallpaper-1"] {
+                assert!(!ok(window), "{window}: {command}");
+            }
+        }
+    }
+
     #[test]
     fn only_the_notch_reaches_every_command() {
         use super::command_allowed as ok;

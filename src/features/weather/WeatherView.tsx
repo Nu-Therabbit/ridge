@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CircleNotch, Drop, MagnifyingGlass, MapPin, NavigationArrow, SunHorizon, Umbrella, Wind, type Icon } from "../../ui/iconset";
-import { useHue, type Hue } from "../themes/hues";
+import { CircleNotch, Drop, MagnifyingGlass, MapPin, NavigationArrow, SunHorizon, Umbrella, Wind } from "../../ui/iconset";
+import { WeatherIcon } from "./WeatherIcon";
 import { content, fade, spin } from "../../design/motion";
 import { settings } from "../../settings/store";
 import { isNotchWindow } from "../../lib/windowKind";
@@ -93,12 +93,6 @@ export function WeatherView() {
       </AnimatePresence>
     </div>
   );
-}
-
-/** A weather glyph, in its own colour while coloured icons are on (sun amber, rain blue …), else in `className`'s. */
-export function WeatherIcon({ icon: I, hue, size, className, weight = "fill" }: { icon: Icon; hue: Hue; size: number; className: string; weight?: "fill" | "regular" }) {
-  const color = useHue(hue);
-  return <I size={size} weight={weight} className={color ? undefined : className} style={color ? { color } : undefined} />;
 }
 
 /** Behind the current weather, a sky like it: clear by day, cloud, rain, snow, a storm, or night. Dark enough for the white text on it (4.5:1). */

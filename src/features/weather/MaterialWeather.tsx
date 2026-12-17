@@ -9,7 +9,8 @@ import { describe, type Forecast } from "./store";
 import { hourStart } from "./hours";
 import { windArrow } from "./wind";
 import { keepFit, weatherFit } from "./fit";
-import { LRM, WeatherIcon, mm, weekday } from "./WeatherView";
+import { LRM, mm, weekday } from "./WeatherView";
+import { WeatherIcon } from "./WeatherIcon";
 import { MapToggle, RainMapView } from "./RainMap";
 
 // The place as the settings keep it, with the automatic flag that the search results do not carry.

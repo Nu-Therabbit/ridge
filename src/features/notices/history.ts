@@ -3,7 +3,7 @@
 /** One notice as Rust sends it (`notices://in`), plus the id the history gives it. */
 export interface Notice {
   id: string;
-  source: "windows" | "cli" | "plugin";
+  source: "windows" | "cli";
   appId: string;
   appName: string;
   title: string;

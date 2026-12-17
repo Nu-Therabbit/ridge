@@ -22,7 +22,7 @@ pub const MAX_ASK_TIMEOUT: u64 = 600;
 /// The longest Ridge keeps an agent hook's approval or question, in seconds.
 pub const MAX_HOOK_TIMEOUT: u64 = 2 * 60 * 60;
 
-/// Icons a custom part or a plugin may name; drawn from Ridge's own set (src/features/plugins/icons.tsx), never loaded from outside.
+/// Icons a custom part may name; drawn from Ridge's own set (src/notch/row/parts/scriptIcons.tsx), never loaded from outside.
 pub const ICONS: &[&str] = &[
     "puzzle", "star", "heart", "bell", "clock", "timer", "calendar", "cloud", "sun", "moon", "chart", "code", "terminal", "music", "book",
     "quote", "globe", "rocket", "lightning", "check", "warning", "flag", "fire", "coffee", "game", "build", "bug", "branch", "download",

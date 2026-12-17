@@ -1,4 +1,4 @@
-//! QR codes read from pictures: the vault's "QR from the clipboard" and the Clipboard tool's images. Pure Rust (rqrr), so the
+//! QR codes read from the Clipboard tool's images. Pure Rust (rqrr), so the
 //! same on every system.
 
 /// The text of the first QR code found in a greyscale picture `w` x `h`, row by row; None without one.
@@ -52,7 +52,7 @@ mod tests {
         assert_eq!(decode(w, h, &luma_over_white(&white)).as_deref(), Some(link));
         let (w, h, clear) = picture(link, [0, 0, 0, 0]);
         assert_eq!(decode(w, h, &luma_over_white(&clear)).as_deref(), Some(link));
-        // Its colour alone, as the vault read it: every pixel black, no code.
+        // Its colour alone, without the alpha: every pixel black, no code.
         let plain: Vec<u8> = clear.chunks_exact(4).map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8).collect();
         assert_eq!(decode(w, h, &plain), None);
     }

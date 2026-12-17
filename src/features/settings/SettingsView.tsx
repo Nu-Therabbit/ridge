@@ -210,15 +210,19 @@ function openPage(page: PageId) {
 
 // A section asked for opens its page as it comes, so a view built after it shows that page from its first frame (the settings
 // window gets its first section while it loads). The view scrolls to the section.
-nav.subscribe(() => {
+// Once at once too: in the notch this code loads with the first opening, which may be the very one that asks for a section.
+function followNav() {
   const page = pageOfSection(nav.get().section ?? "");
   if (!page) return;
   linkedPage = page;
   openPage(page);
-});
+}
 
 /** The page a deep link opened last, until a click opens one: a page opened at its section does not cascade (6.11). */
 let linkedPage: PageId | null = null;
+
+nav.subscribe(followNav);
+followNav();
 
 type Hit = SearchEntry & { page: PageId; groupId: string };
 
