@@ -80,9 +80,9 @@ export const trackCaption = (title: string, artist: string) => [title.trim(), ar
 /** The parts that stay beside a sung line of the lyrics-only row: a running timer, a Discord call, and the readings while gaming mode is live (#214). */
 export const besideLyric = (id: PartId, gaming: boolean) => id === "timer" || id === "discord" || (gaming && id === "readings");
 
-/** Parts that stay in the closed row while "Only cover and lyrics while playing" is on: live activities from `besideLyric`, and the title slot only while it shows a lyric (#208). */
+/** Parts that stay in the closed row while "Only cover and lyrics while playing" is on: live activities from `besideLyric`, active downloads, and the title slot only while it shows a lyric (#208). */
 export const shownWhileMusicOnly = (id: PartId, gaming: boolean, titleLyric: boolean) =>
-  besideLyric(id, gaming) || (titleLyric && id === "title");
+  besideLyric(id, gaming) || id === "downloads" || (titleLyric && id === "title");
 
 /**
  * Lyrics anywhere in the closed notch: in the title part, or the lyrics-only row (Lyrics in the closed notch, Settings > Display >

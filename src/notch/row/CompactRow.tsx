@@ -103,7 +103,8 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const music = s.music;
   // With its switch on, the lyrics button in Music shows and hides them here too (#209).
   const lyricsOn = lyricsButtonAllows(music);
-  const lyric = useRememberedLyric(np, useLyricLine(np, lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics), { roman: music.closedRoman === true, translation: music.closedTranslation === true }));
+  const lyricsEnabled = lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics);
+  const lyric = useRememberedLyric(np, useLyricLine(np, lyricsEnabled, { roman: music.closedRoman === true, translation: music.closedTranslation === true }));
   // Lyric mode of the title part: the current line while the song plays; the title before the first line, in long pauses,
   // while paused and without lyrics.
   const titleLyric = lyricsOn && music.titleLyrics && np?.isPlaying && lyric;
@@ -111,8 +112,8 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   // Lyrics in the closed notch: while a line is sung, cover and line (with a running timer, a Discord call or gaming mode's readings) replace the row,
   // which grows and shrinks with each line.
   const lyricOnly = lyricsOn && music.notchLyrics && lyric && np?.isPlaying ? lyric : null;
-  // Only cover and lyrics while playing: hides non-music parts for the whole playback, even between lyric lines, and restores them when paused or stopped (#208).
-  const musicOnly = !!np?.isPlaying && music.closedMusicOnly;
+  // Only cover and lyrics while playing: keeps the rest of the row hidden before the first line, in long pauses and in songs without lyrics (#208).
+  const musicOnly = lyricsEnabled && !!np && playing && music.closedMusicOnly === true;
 
   const parts: { item: RowItem; draw: (p: PlacedPart) => ReactNode }[] = [];
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
@@ -162,7 +163,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
       });
     }
   }
-  if (awakeOn && !musicOnly) fixed("awake", 13, () => <Coffee size={13} weight="fill" className="text-label-2" aria-label={t("PC bleibt wach")} />);
+  if (awakeOn) fixed("awake", 13, () => <Coffee size={13} weight="fill" className="text-label-2" aria-label={t("PC bleibt wach")} />);
   if (dots.length) fixed("privacy", dotsWidth(dots.length), () => <Dots dots={dots} />);
 
   const items = parts.map((p) => p.item);

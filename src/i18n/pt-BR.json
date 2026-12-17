@@ -1056,7 +1056,7 @@
  "Mit der Songtext-Taste": "Seguir o botão de letra",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "O notch fechado mostra a letra só enquanto o botão de letra da Música estiver ativado",
  "Beim Abspielen nur Cover und Songtext": "Só capa e letra ao reproduzir",
- "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "Oculta relógio, clima e outros elementos não musicais enquanto a música toca e restaura ao pausar ou parar",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "Também mantém o restante da linha oculto antes da primeira linha, em pausas longas e em músicas sem letra",
  "Zeigt, was gerade spielt": "Mostra o que está tocando",
  "Zufallswiedergabe": "Aleatório",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} fica no notch mesmo enquanto outro app toca",

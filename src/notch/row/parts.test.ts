@@ -124,9 +124,10 @@ test("only cover and lyrics while playing hides non-music parts and keeps live a
   // Title only stays while it is showing a lyric line.
   assert.equal(shownWhileMusicOnly("title", false, false), false);
   assert.equal(shownWhileMusicOnly("title", false, true), true);
-  // Running timer, Discord call and live gaming readings still stay beside music.
+  // Running timer, Discord call, active downloads and live gaming readings still stay beside music.
   assert.equal(shownWhileMusicOnly("timer", false, false), true);
   assert.equal(shownWhileMusicOnly("discord", false, false), true);
+  assert.equal(shownWhileMusicOnly("downloads", false, false), true);
   assert.equal(shownWhileMusicOnly("readings", true, false), true);
   assert.equal(shownWhileMusicOnly("readings", false, false), false);
 });

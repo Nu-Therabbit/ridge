@@ -1056,7 +1056,7 @@
  "Mit der Songtext-Taste": "Suivre le bouton des paroles",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "L'encoche fermée n'affiche les paroles que tant que le bouton des paroles de Musique est activé",
  "Beim Abspielen nur Cover und Songtext": "Pochette et paroles uniquement en lecture",
- "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "Masque l’horloge, la météo et les autres éléments hors musique pendant la lecture, puis les rétablit en pause ou à l’arrêt",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "Garde aussi le reste de la ligne masqué avant la première ligne, lors des longues pauses et pour les titres sans paroles",
  "Zeigt, was gerade spielt": "Affiche ce qui est en cours de lecture",
  "Zufallswiedergabe": "Lecture aléatoire",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} reste dans l'encoche même quand une autre application joue",

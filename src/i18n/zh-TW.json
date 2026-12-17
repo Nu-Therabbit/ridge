@@ -1056,7 +1056,7 @@
 "Mit der Songtext-Taste": "跟隨歌詞按鈕",
 "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "只有在「音樂」的歌詞按鈕開啟時，收合的 Notch 才會顯示歌詞",
 "Beim Abspielen nur Cover und Songtext": "播放時僅顯示封面與歌詞",
-"Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "播放音樂時隱藏時鐘、天氣等非音樂元素，暫停或停止時恢復",
+"Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "在第一句歌詞前、較長間奏以及沒有歌詞的歌曲中也保持隱藏其餘內容",
 "Zeigt, was gerade spielt": "顯示目前播放內容",
 "Zufallswiedergabe": "隨機播放",
 "{app} bleibt in der Notch, auch wenn eine andere App spielt": "即使其他應用程式正在播放，{app} 仍保留在 Notch 中",

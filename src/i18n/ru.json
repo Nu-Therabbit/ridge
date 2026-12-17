@@ -1056,7 +1056,7 @@
  "Mit der Songtext-Taste": "Следовать кнопке текста песни",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "Закрытый вырез показывает текст песни, только пока кнопка текста в «Музыке» включена",
  "Beim Abspielen nur Cover und Songtext": "Только обложка и текст при воспроизведении",
- "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "Скрывает часы, погоду и другие немузыкальные элементы во время воспроизведения и возвращает их на паузе или при остановке",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "Также скрывает остальные элементы строки до первой строчки, в длинных паузах и в песнях без текста",
  "Zeigt, was gerade spielt": "Показывает, что сейчас играет",
  "Zufallswiedergabe": "Перемешать",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} остаётся в вырезе, даже когда играет другое приложение",

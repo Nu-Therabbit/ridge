@@ -1056,7 +1056,7 @@
  "Mit der Songtext-Taste": "बोल बटन के अनुसार",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "बंद नॉच बोल तभी दिखाता है जब संगीत में बोल बटन चालू हो",
  "Beim Abspielen nur Cover und Songtext": "चलाते समय केवल कवर और बोल",
- "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "संगीत चलते समय घड़ी, मौसम और अन्य गैर-संगीत हिस्से छिपाता है, और रोकने या पॉज़ करने पर वापस लाता है",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "पहली पंक्ति से पहले, लंबे विराम में और बिना बोल वाले गानों में भी पंक्ति के बाकी हिस्सों को छिपाए रखता है",
  "Zeigt, was gerade spielt": "दिखाता है कि क्या चल रहा है",
  "Zufallswiedergabe": "शफ़ल",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "{app} नॉच में रहता है, भले ही कोई दूसरा ऐप चल रहा हो",

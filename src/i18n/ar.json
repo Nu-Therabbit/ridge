@@ -1056,7 +1056,7 @@
  "Mit der Songtext-Taste": "اتباع زر الكلمات",
  "Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist": "يعرض النوتش المغلق الكلمات فقط ما دام زر الكلمات في الموسيقى مفعّلًا",
  "Beim Abspielen nur Cover und Songtext": "الغلاف والكلمات فقط أثناء التشغيل",
- "Blendet Uhr, Wetter und andere Teile beim Abspielen aus und stellt sie bei Pause oder Stopp wieder her": "يخفي الساعة والطقس والعناصر غير الموسيقية أثناء تشغيل الموسيقى ويعيدها عند الإيقاف المؤقت أو التوقف",
+ "Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet": "يبقي بقية الشريط مخفياً أيضاً قبل السطر الأول، وفي فترات التوقف الطويلة، وفي الأغاني بدون كلمات",
  "Zeigt, was gerade spielt": "يعرض ما يُشغَّل",
  "Zufallswiedergabe": "ترتيب عشوائي",
  "{app} bleibt in der Notch, auch wenn eine andere App spielt": "يبقى {app} في النوتش حتى أثناء تشغيل تطبيق آخر",
