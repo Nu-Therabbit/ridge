@@ -2244,12 +2244,13 @@ export const windowShell = {
   },
 };
 
+/** Whether Ridge pauses the features that change Windows while another notch app runs (src-tauri/src/coexistence.rs). */
 export const coexistence = {
   paused: (): Promise<boolean> => (isNative && !noWinApis ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
-  onPaused: (handler: (paused: boolean) => void): (() => void) => {
+  /** Resolves once listening. */
+  onPaused: async (handler: (paused: boolean) => void): Promise<() => void> => {
     if (!isNative || noWinApis) return () => {};
-    const off = listen<boolean>("coexistence://paused", (e) => handler(e.payload));
-    return () => void off.then((f) => f());
+    return listen<boolean>("coexistence://paused", (e) => handler(e.payload));
   },
 };
 // ---------- Screen Time (src-tauri/src/screentime.rs) ----------

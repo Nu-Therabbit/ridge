@@ -106,13 +106,6 @@ fn set(root: &str, s: &Switch, off: bool, apps: Vec<String>) -> Result<(), Strin
     for app in &apps {
         let key = HSTRING::from(format!(r"{root}\{app}"));
         if exists(&key) && (s.at_default)(&key) {
-            if root == SETTINGS {
-                if s.is_banner {
-                    crate::coexistence::record_banner(app, read(&key, BANNER), Some(0));
-                } else {
-                    crate::coexistence::record_sound(app, None, Some(String::new()));
-                }
-            }
             // Mark first: a mark without the value only restores Windows' default.
             let done = write(&key, s.mark, 1).and_then(|()| (s.turn_off)(&key));
             if first.is_ok() {
@@ -129,6 +122,12 @@ pub fn restore() {
     if !cfg!(feature = "store") {
         restore_in(SETTINGS);
     }
+}
+
+/// Another notch app started (coexistence.rs): `restore`, one at a time with the notch's own changes.
+pub(crate) fn hand_back() {
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    restore();
 }
 
 fn restore_in(root: &str) {
@@ -155,13 +154,6 @@ fn unmark(root: &str, sub: &str, s: &Switch) {
     if restored {
         unsafe {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.mark);
-        }
-        if root == SETTINGS {
-            if s.is_banner {
-                crate::coexistence::clear_banner(sub);
-            } else {
-                crate::coexistence::clear_sound(sub);
-            }
         }
     }
 }
@@ -410,13 +402,6 @@ mod tests {
         assert_eq!(read(&k_off, BANNER), Some(0));
     }
 
-    fn text(key: &HSTRING, name: PCWSTR) -> Option<String> {
-        use windows::Win32::System::Registry::RRF_RT_REG_SZ;
-        let (mut buf, mut size) = ([0u16; 260], 520u32);
-        let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) } == ERROR_SUCCESS;
-        ok.then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
-    }
-
     /// Mutes Windows' sound for made-up apps and gives it back; sounds the user set are left as they are (issue #31).
     #[test]
     fn mutes_and_restores_sounds() {
@@ -429,14 +414,34 @@ mod tests {
         write_text(&k_silent, SOUND, "").unwrap();
         write_text(&k_own, SOUND, r"C:\Sounds\ping.wav").unwrap();
         set(&root.settings(), &SOUNDS, true, vec![app.into(), silent.into(), own.into()]).unwrap();
-        assert_eq!((text(&k_app, SOUND), read(&k_app, SOUND_MARK)), (Some(String::new()), Some(1)));
-        assert_eq!((text(&k_silent, SOUND), read(&k_silent, SOUND_MARK)), (Some(String::new()), None));
-        assert_eq!((text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
+        assert_eq!((read_text(&k_app, SOUND), read(&k_app, SOUND_MARK)), (Some(String::new()), Some(1)));
+        assert_eq!((read_text(&k_silent, SOUND), read(&k_silent, SOUND_MARK)), (Some(String::new()), None));
+        assert_eq!((read_text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
         // The banner switch does not see the sound's mark, and the exit path restores both.
         assert!(marked(&root.settings(), MARK).is_empty());
         restore_in(&root.settings());
         assert_eq!((has(&k_app, SOUND), read(&k_app, SOUND_MARK)), (false, None));
-        assert_eq!(text(&k_own, SOUND), Some(r"C:\Sounds\ping.wav".into()));
-        assert_eq!(text(&k_silent, SOUND), Some(String::new()));
+        assert_eq!(read_text(&k_own, SOUND), Some(r"C:\Sounds\ping.wav".into()));
+        assert_eq!(read_text(&k_silent, SOUND), Some(String::new()));
+    }
+
+    /// What Ridge turned off and someone else turned on or changed since (Crest while Ridge was paused, the user in
+    /// Windows' settings) is theirs: giving back takes only Ridge's mark.
+    #[test]
+    fn gives_back_only_what_is_still_its_own() {
+        let root = TestRoot::new("ours");
+        let (shown, own) = ("Ridge.ShownAgain", "Ridge.OwnSound");
+        let [k_shown, k_own] = [shown, own].map(|a| root.key(a));
+        for k in [&k_shown, &k_own] {
+            write(k, w!("Enabled"), 1).unwrap();
+        }
+        set(&root.settings(), &BANNERS, true, vec![shown.into()]).unwrap();
+        set(&root.settings(), &SOUNDS, true, vec![own.into()]).unwrap();
+        write(&k_shown, BANNER, 1).unwrap();
+        write_text(&k_own, SOUND, r"C:\Sounds\ping.wav").unwrap();
+        restore_in(&root.settings());
+        assert_eq!((read(&k_shown, BANNER), read(&k_shown, MARK)), (Some(1), None));
+        assert_eq!((read_text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
+        assert!(marked(&root.settings(), MARK).is_empty() && marked(&root.settings(), SOUND_MARK).is_empty());
     }
 }

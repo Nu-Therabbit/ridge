@@ -1123,10 +1123,6 @@ pub fn run() {
             #[cfg(windows)]
             osd::restore();
             #[cfg(windows)]
-            banners::restore();
-            #[cfg(windows)]
-            taskbar::keys::restore_value();
-            #[cfg(windows)]
             coexistence::init_and_watch(app.handle().clone());
             // The same for Windows' taskbar, on its own thread (SHAppBarMessage waits on Explorer); it never runs after the
             // bar's first hide, which runs it first when it comes earlier.

@@ -303,13 +303,7 @@ pub(crate) fn restore_locked(hid_here: bool) {
         remove_listed(&appbars, appbar.is_some());
     }
     if let (true, Some(hwnd)) = (steps.autohide_off, appbar) {
-        let autohide_now = appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0;
-        if autohide_now {
-            appbar_call(hwnd, ABM_SETSTATE, 0);
-        }
-        crate::coexistence::clear_taskbar_autohide();
-    } else if record == Record::Missing && !hid_here {
-        crate::coexistence::clear_taskbar_autohide();
+        appbar_call(hwnd, ABM_SETSTATE, 0);
     }
     if let (true, Some(path)) = (steps.remove, &path) {
         let _ = fs::remove_file(path);
@@ -317,9 +311,6 @@ pub(crate) fn restore_locked(hid_here: bool) {
     if steps.show {
         post(&taskbars, SW_SHOWNA);
         HID_HERE.store(false, Ordering::SeqCst);
-        crate::coexistence::clear_taskbar_hidden();
-    } else if record == Record::Missing && !hid_here {
-        crate::coexistence::clear_taskbar_hidden();
     }
 }
 
@@ -424,10 +415,6 @@ fn hide_locked(scan: &mut Scan, record: Record, full: bool) {
         // Asked only for a new record: an existing one always wins.
         let autohide_now = saved.is_none() && appbar.is_some_and(|hwnd| appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0);
         let crests = autohide_is_crests(saved, autohide_now, appbar.is_some());
-        if saved.is_none() && appbar.is_some() {
-            crate::coexistence::record_taskbar_autohide(autohide_now, crests || autohide_now);
-        }
-        crate::coexistence::record_taskbar_hidden(false, true);
         if let Err(e) = crate::write_atomic(&path, format(crests).as_bytes()) {
             eprintln!("taskbar: record not written, Windows' taskbar stays: {e}");
             return;
@@ -501,7 +488,6 @@ pub(crate) fn retry_autohide() -> bool {
     let appbar = appbar_taskbar(shell_pid());
     let autohide_now = appbar.is_some_and(|hwnd| appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0);
     let (Some(claim), Some(path)) = (retry_claim(scan.missed, appbar.is_some(), autohide_now), record_path()) else { return true };
-    crate::coexistence::record_taskbar_autohide(autohide_now, claim || autohide_now);
     if let Err(e) = crate::write_atomic(&path, format(claim).as_bytes()) {
         eprintln!("taskbar: record not written, auto-hide stays off: {e}");
         return true;

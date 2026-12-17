@@ -76,6 +76,8 @@ export function startTaskbar() {
   };
   const sync = () => {
     const paused = coexistencePaused.get();
+    // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
+    if (paused === null) return;
     const { enabled, height, shape, pinned, autoHide, activeScreenOnly, hideAlways, allScreens, appsOn, position, allDesktops, endTask, keepClear } = settings.get().taskbar;
     const active = enabled && !paused;
     const wantTray = trayOnBar(settings.get().taskbar.zones);

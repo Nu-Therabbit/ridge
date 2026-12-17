@@ -145,6 +145,8 @@ export function startStatusWatch() {
   let windowHidden = false;
   const configure = () => {
     const paused = coexistencePaused.get();
+    // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
+    if (paused === null) return;
     const alerts = settings.get().closed.statusAlerts;
     const inFocus = focusMode.get();
     const quiet = inFocus || fullscreen.get();

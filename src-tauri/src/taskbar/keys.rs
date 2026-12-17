@@ -204,7 +204,6 @@ pub(crate) fn restore_value() -> bool {
     }
     // A record that does not parse was never Ridge's to write: it goes, with nothing to take back.
     let _ = std::fs::remove_file(&path);
-    crate::coexistence::clear_win_keys();
     true
 }
 
@@ -217,7 +216,6 @@ fn set_value() -> Result<bool, String> {
     }
     let user = read_value();
     let (value, added) = merge(user.as_deref(), OURS);
-    crate::coexistence::record_win_keys(user.clone(), value.clone(), added.clone());
     crate::write_atomic(&path, format_record(user.is_some(), &added).as_bytes()).map_err(|e| e.to_string())?;
     write_value(&value)
         .inspect_err(|_| {
@@ -415,9 +413,10 @@ pub async fn taskbar_keys(on: bool, start: bool, app: AppHandle) -> String {
     if cfg!(feature = "store") {
         return "off".into();
     }
-    let on = on && !crate::coexistence::is_paused();
     tauri::async_runtime::spawn_blocking(move || {
         let _one = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
+        // Read under the lock: a hand-over to another notch app (coexistence.rs) takes it too, after setting the flag.
+        let on = on && !crate::coexistence::is_paused();
         let status = apply(&app, on, start);
         set_status(&app, status);
         status.to_owned()
@@ -426,6 +425,8 @@ pub async fn taskbar_keys(on: bool, start: bool, app: AppHandle) -> String {
     .unwrap_or_else(|_| "failed".into())
 }
 
+/// Another notch app started (coexistence.rs): the value back without restarting Explorer, which would take the keys from
+/// the other app too.
 pub(crate) fn pause_for_coexistence(app: &AppHandle) {
     if cfg!(feature = "store") {
         return;

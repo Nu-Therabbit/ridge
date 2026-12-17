@@ -172,6 +172,8 @@ const sendSounds = whenChanged((mute, apps) => noticeSource.sounds(mute, apps).c
 
 function syncWindows(again = false) {
   const paused = coexistencePaused.get();
+  // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
+  if (paused === null) return;
   const n = settings.get().notices, st = sourceStatus.get();
   const on = n.enabled && n.windows;
   // Before the first status, or while the source is still starting, its state is unknown: wait rather than give the
