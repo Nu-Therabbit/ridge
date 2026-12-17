@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Ask a question or share an idea
     url: https://github.com/Nu-Therabbit/ridge/discussions
-    about: Questions, ideas and plugins go to Discussions; issues are for bugs and concrete requests.
+    about: Questions and ideas go to Discussions; issues are for bugs and concrete requests.
