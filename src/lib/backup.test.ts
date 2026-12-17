@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyPendingRestore, collectBackup, PENDING_KEY, readBackup, scheduleRestore, type StorageLike } from "./backup.ts";
+import { CLOSED_DEFAULTS, normalizeClosed } from "../notch/row/parts.ts";
+import { normalizeTaskbar } from "../features/taskbar/model.ts";
+import { normalizeNotices } from "../features/notices/rules.ts";
+import { normalizeWindow } from "../features/window/model.ts";
 
 /** An in-memory storage; `full` says which writes a full localStorage would refuse. */
 function memory(entries: Record<string, string> = {}, full: (key: string, value: string) => boolean = () => false): StorageLike & { dump(): Record<string, string> } {
@@ -89,14 +93,12 @@ test("a pending restore replaces all of Ridge's entries at the next start, once"
   const storage = memory({ "notch:settings": '{"lang":"de"}', "notch:todo-projects": '{"tasks":[]}', "notch:settings.bad": "{x", "other-app": "1" });
   const backup = collectBackup(memory({ "notch:settings": '{"lang":"it"}', "notch:note": '"From the backup"' }), "1.1.0", now);
   scheduleRestore(storage, backup);
-  assert.deepEqual(applyPendingRestore(storage), { restored: backup });
+  const applied = applyPendingRestore(storage);
+  assert.ok(applied && "restored" in applied);
   // Entries the backup lacks are gone; set-aside copies and other apps' entries stay.
-  assert.deepEqual(storage.dump(), {
-    "notch:settings.bad": "{x",
-    "other-app": "1",
-    "notch:settings": '{"lang":"it"}',
-    "notch:note": '"From the backup"',
-  });
+  const { "notch:settings": settings, ...rest } = storage.dump();
+  assert.deepEqual(rest, { "notch:settings.bad": "{x", "other-app": "1", "notch:note": '"From the backup"' });
+  assert.equal(JSON.parse(settings).lang, "it");
   assert.equal(applyPendingRestore(storage), null);
 });
 
@@ -308,10 +310,17 @@ test("importing a Crest backup drops removed modules/plugins, turns off Windows-
 
   const settings = JSON.parse(dump["notch:settings"]);
   assert.equal(settings.openMode, "click");
-  assert.deepEqual(settings.tools, [
+  // Removed tools stay listed but off until their modules are gone, so the settings cannot add them back switched on.
+  assert.deepEqual(settings.tools.slice(0, 2), [
     { id: "overview", enabled: true },
     { id: "notes", enabled: true },
   ]);
+  assert.deepEqual(
+    settings.tools.slice(2).filter((t: { enabled: boolean }) => t.enabled),
+    [],
+  );
+  assert.ok(settings.tools.some((t: { id: string }) => t.id === "ask"));
+  assert.ok(!settings.tools.some((t: { id: string }) => t.id.startsWith("plugin:")));
   for (const k of ["ask", "trading", "terminal", "github", "leetcode", "discord", "cloudflare", "screenTime", "wallpapers", "files", "pomelo", "plugins", "scriptMemory", "scriptApprovals"]) {
     assert.equal(settings[k], undefined, `expected settings.${k} to be dropped`);
   }
@@ -331,9 +340,23 @@ test("importing a Crest backup drops removed modules/plugins, turns off Windows-
 
   // Removed items inside kept settings objects are cleaned
   assert.deepEqual(settings.closed.order, ["timer", "rings", "clock"]);
-  assert.deepEqual(settings.closed.parts, { timer: true, rings: true, clock: false });
+  assert.deepEqual(settings.closed.parts, {
+    timer: true,
+    rings: true,
+    clock: false,
+    discord: false,
+    github: false,
+    leetcode: false,
+    downloads: false,
+    crypto: false,
+    screentime: false,
+    timeline: false,
+    wallpaper: false,
+    revenue: false,
+    cloudflare: false,
+  });
   assert.equal(settings.closed.pet, undefined);
-  assert.equal(settings.closed.downloadAlerts, undefined);
+  assert.equal(settings.closed.downloadAlerts, false);
   assert.deepEqual(settings.taskbar.zones, {
     left: ["start", "apps"],
     center: ["tool:notes"],
@@ -393,4 +416,62 @@ test("applyPendingRestore still sanitizes an unsanitized Crest backup written di
   assert.equal(settings.notices.hideBanners, false);
   assert.equal(settings.notices.sound, "off");
   assert.equal(settings.behavior.keepRoom, false);
+});
+
+/** The restored settings as the app loads them: each section through the normalizer the settings store uses. */
+function loaded(settings: Record<string, unknown>) {
+  const display = settings.display as { visibility?: string } | undefined;
+  return {
+    closed: normalizeClosed(settings.closed),
+    taskbar: normalizeTaskbar(settings.taskbar),
+    notices: normalizeNotices(settings.notices),
+    behavior: normalizeWindow(settings.behavior, display?.visibility),
+  };
+}
+
+function importedSettings(settings: unknown): Record<string, unknown> {
+  const read = readBackup(JSON.stringify({ app: "Crest", format: 1, data: { "notch:settings": settings } }));
+  assert.ok("backup" in read);
+  return read.backup.data["notch:settings"] as Record<string, unknown>;
+}
+
+test("the features that change Windows load off from any imported settings, whatever shape their sections have", () => {
+  const shapes: unknown[] = [
+    {},
+    { taskbar: "on", closed: 1, notices: null, behavior: [] },
+    { taskbar: { enabled: "true", winKeys: 1 }, closed: { statusAlerts: "x" }, notices: { hideBanners: "yes", sound: 5 }, behavior: { keepRoom: "true" } },
+    { taskbar: { enabled: true, winKeys: true }, closed: { statusAlerts: { hideOsd: true } }, notices: { hideBanners: true, sound: "chime" }, behavior: { keepRoom: true } },
+    { display: { visibility: "hide-fullscreen" }, behavior: "legacy" },
+  ];
+  for (const shape of shapes) {
+    const s = loaded(importedSettings(shape));
+    const label = JSON.stringify(shape);
+    assert.equal(s.taskbar.enabled, false, label);
+    assert.equal(s.taskbar.winKeys, false, label);
+    assert.equal(s.closed.statusAlerts.hideOsd, false, label);
+    assert.equal(s.notices.hideBanners, false, label);
+    assert.equal(s.notices.sound, "off", label);
+    assert.equal(s.behavior.keepRoom, false, label);
+  }
+});
+
+test("a removed module's parts and download alerts load off from an import, even where their defaults are on", () => {
+  // The defaults this guards against: a deleted value would load as these.
+  assert.equal(CLOSED_DEFAULTS.parts.discord, true);
+  assert.equal(CLOSED_DEFAULTS.parts.downloads, true);
+  assert.equal(CLOSED_DEFAULTS.downloadAlerts, true);
+  for (const shape of [{}, { closed: { parts: { discord: true, downloads: true, timer: false }, downloadAlerts: true } }]) {
+    const { closed } = loaded(importedSettings(shape));
+    assert.equal(closed.parts.discord, false);
+    assert.equal(closed.parts.downloads, false);
+    assert.equal(closed.downloadAlerts, false);
+  }
+  assert.equal(loaded(importedSettings({ closed: { parts: { timer: false } } })).closed.parts.timer, false);
+  // Ask is on by default: an import that never mentions it still lists it off.
+  const tools = importedSettings({ tools: "broken" }).tools as { id: string; enabled: boolean }[];
+  assert.deepEqual(tools.find((t) => t.id === "ask"), { id: "ask", enabled: false });
+  // Entries the settings could not load are left out, so the rest of the restore is not reset to the defaults.
+  const kept = importedSettings({ tools: [null, 3, { enabled: true }, { id: 7 }, { id: "notes", enabled: true }] }).tools as unknown[];
+  assert.deepEqual(kept[0], { id: "notes", enabled: true });
+  assert.ok(kept.every((t) => typeof t === "object" && t !== null && typeof (t as { id: unknown }).id === "string"));
 });
