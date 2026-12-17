@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_TARGETS, addTarget, convertMoney, currencies, pairOf, removeTarget, saved, targetsOf, toTop } from "./fx.ts";
-import type { Rates } from "../trading/portfolio.ts";
+import type { Rates } from "./rates.ts";
 
 /** Reference rate style: units per one GBP. */
 const rates: Rates = { base: "GBP", crypto: {}, fx: { EUR: 1.16, USD: 1.36, JPY: 205 }, failed: [] };

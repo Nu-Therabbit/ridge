@@ -123,8 +123,6 @@ export type BridgeAction =
   /** Keep awake for 1 to 1440 minutes, or null for until it is turned off. */
   | { kind: "awake"; minutes: number | null }
   | { kind: "awakeOff" }
-  /** Usage's "Im Terminal erneuern": claude in the notch's terminal, with the notch open on it. */
-  | { kind: "renewClaude" }
   | { kind: "noticeDelete"; id: string }
   | { kind: "noticesClear" }
   | { kind: "timerSilence" }
@@ -158,7 +156,6 @@ function asAction(payload: unknown): BridgeAction | null {
     case "restart":
     case "lockVault":
     case "awakeOff":
-    case "renewClaude":
     case "noticesClear":
     case "timerSilence":
       return { kind: a.kind };

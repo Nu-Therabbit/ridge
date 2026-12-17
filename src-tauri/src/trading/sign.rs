@@ -98,18 +98,16 @@ pub fn ec_private_key(pem: &str) -> Result<EcKey, String> {
 
 /// Random hex (JWT nonce, request ids). Fails rather than returning zeros.
 pub fn random_hex(len: usize) -> Result<String, String> {
-    let mut buf = vec![0u8; len];
-    cng::random(&mut buf)?;
-    Ok(hex(&buf))
+    crate::phone_share::random_hex(len)
 }
 
 #[cfg(windows)]
 mod cng {
     use super::{EcKey, Wiped};
     use windows::Win32::Security::Cryptography::{
-        BCryptCloseAlgorithmProvider, BCryptDestroyKey, BCryptGenRandom, BCryptImportKeyPair, BCryptOpenAlgorithmProvider, BCryptSignHash,
+        BCryptCloseAlgorithmProvider, BCryptDestroyKey, BCryptImportKeyPair, BCryptOpenAlgorithmProvider, BCryptSignHash,
         BCRYPT_ALG_HANDLE, BCRYPT_ECCPRIVATE_BLOB, BCRYPT_ECDSA_P256_ALGORITHM, BCRYPT_ECDSA_PRIVATE_P256_MAGIC, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE,
-        BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS,
     };
 
     /// Imports the key pair and runs `f` with it; handles are always released.
@@ -152,10 +150,6 @@ mod cng {
         })
     }
 
-    pub fn random(buf: &mut [u8]) -> Result<(), String> {
-        unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|e| format!("network:no random numbers ({e})"))
-    }
-
     #[cfg(test)]
     pub fn verify_p256(key: &EcKey, hash: &[u8], sig: &[u8]) -> bool {
         use windows::Win32::Security::Cryptography::BCryptVerifySignature;
@@ -163,18 +157,13 @@ mod cng {
     }
 }
 
-/// On a Mac: random numbers from the system, no P-256 signing yet (Coinbase is the only provider that needs it).
+/// On a Mac: no P-256 signing yet (Coinbase is the only provider that needs it). Random numbers come from phone_share.rs.
 #[cfg(not(windows))]
 mod cng {
     use super::EcKey;
-    use std::io::Read;
 
     pub fn sign_p256(_: &EcKey, _: &[u8]) -> Result<Vec<u8>, String> {
         Err("unsupported".into())
-    }
-
-    pub fn random(buf: &mut [u8]) -> Result<(), String> {
-        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).map_err(|e| format!("network:no random numbers ({e})"))
     }
 }
 

@@ -259,7 +259,7 @@ async fn support(window: &WebviewWindow) -> Option<&'static str> {
     if let Some(known) = KNOWN.get() {
         return *known;
     }
-    let why = match unsupported(crate::terminal::windows_build(), crate::native_machine(), cfg!(feature = "store")) {
+    let why = match unsupported(crate::windows_build(), crate::native_machine(), cfg!(feature = "store")) {
         None => match capture(window).await {
             Some(true) => None,
             Some(false) => Some("unsupported"),
@@ -348,7 +348,7 @@ fn begin(app: &AppHandle, window: &WebviewWindow, hwnd: isize, zone: Rect, every
     let mut flag = 0u32;
     let out = unsafe { GetWindowDisplayAffinity(HWND(hwnd as _), &mut flag) }.is_ok() && flag == WDA_EXCLUDEFROMCAPTURE.0;
     if let Some(why) = refusal(
-        crate::terminal::windows_build(),
+        crate::windows_build(),
         glass_flag(&state, label).is_some_and(|on| on.load(Ordering::SeqCst)) && out,
         backdrop::transparency(),
         remote,

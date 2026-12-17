@@ -76,7 +76,7 @@ fn take(app: &AppHandle, window: &WebviewWindow, notch: isize, seq: u32) -> Resu
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
-    if let Some(why) = refusal(crate::terminal::windows_build(), transparency(), remote) {
+    if let Some(why) = refusal(crate::windows_build(), transparency(), remote) {
         return Err(why);
     }
     let notch = HWND(notch as *mut _);

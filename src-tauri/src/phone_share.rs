@@ -82,7 +82,7 @@ pub fn phone_share_start(paths: Vec<String>, text: PageText, app: AppHandle) -> 
     // Bound to the LAN address only, not every interface.
     let listener = TcpListener::bind((ip, 0)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let token = crate::trading::sign::random_hex(16)?;
+    let token = random_hex(16)?;
     let url = format!("http://{ip}:{port}/{token}");
     let (qr, size) = qr_path(&url)?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -123,6 +123,25 @@ pub fn phone_share_stop(url: String) {
             stop.store(true, Ordering::Relaxed);
         }
     }
+}
+
+/// Cryptographically random lowercase hex (`len` random bytes → `2 * len` hex chars). Fails rather than returning zeros.
+pub(crate) fn random_hex(len: usize) -> Result<String, String> {
+    let mut buf = vec![0u8; len];
+    #[cfg(windows)]
+    {
+        use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+        unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }
+            .ok()
+            .map_err(|e| format!("network:no random numbers ({e})"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut buf))
+            .map_err(|e| format!("network:no random numbers ({e})"))?;
+    }
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// The address a phone on the same network reaches this computer on: the one the default route leaves from when it
@@ -566,6 +585,16 @@ mod tests {
         for ip in lan_addresses() {
             assert!(matches!(ip, IpAddr::V4(v4) if v4.is_private()), "{ip}");
         }
+    }
+
+    #[test]
+    fn random_hex_produces_distinct_lowercase_tokens() {
+        let a = random_hex(16).unwrap();
+        let b = random_hex(16).unwrap();
+        assert_eq!(a.len(), 32);
+        assert_eq!(b.len(), 32);
+        assert!(a.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(a, b);
     }
 
     #[test]

@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { fetchCoin, fetchRates, fetchStock } from "../../platform/portfolio";
+import { fetchCoin, fetchStock } from "../../platform/portfolio";
+import { fetchRates } from "../../platform/rates";
 import { settings } from "../../settings/store";
 import { lastPair } from "../convert/currency";
 import { convertMoney, pairOf } from "../convert/fx";
 import { usePresenting } from "../privacy/store";
-import { effectiveBase } from "../trading/base";
+import { effectiveBase } from "../convert/rates";
 import { combineChanges, seriesFor, spanChange, todayChange, totalPerformance } from "../trading/portfolio";
 import { usePortfolio } from "../trading/usePortfolio";
 import { barFeed } from "./barStores";

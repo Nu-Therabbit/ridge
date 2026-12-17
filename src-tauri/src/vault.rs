@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -32,15 +32,11 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use windows::core::w;
-use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{LocalFree, HLOCAL};
 use windows::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
-use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
-    SetClipboardData,
-};
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 
 /// App-specific DPAPI entropy: other programs of the same user can't decrypt the
 /// file by calling DPAPI blindly.
@@ -48,8 +44,6 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 const ENTROPY: &[u8] = b"L4-Notchbar vault v1";
 /// Unlocked stays unlocked this long after the last action (the UI also locks on leave).
 const UNLOCK_IDLE: Duration = Duration::from_secs(120);
-/// Passwords and codes leave the clipboard after this.
-const CLEAR_AFTER: Duration = Duration::from_secs(30);
 const FREE_ATTEMPTS: u32 = 5;
 const FIRST_LOCK_SECS: u64 = 30;
 const MAX_LOCK_SECS: u64 = 15 * 60;
@@ -502,7 +496,7 @@ pub fn vault_copy(id: String, field: String, app: AppHandle, state: State<'_, Va
     if text.is_empty() {
         return Err("empty".into());
     }
-    copy_private(&text, clear)
+    crate::clipboard::copy_private(&text, clear)
 }
 
 /// The password in the open form, which may not be saved yet (a generated one): copied the same private way, and
@@ -512,7 +506,7 @@ pub fn vault_copy_text(text: String) -> Result<(), String> {
     if text.is_empty() {
         return Err("empty".into());
     }
-    copy_private(&text, true)
+    crate::clipboard::copy_private(&text, true)
 }
 
 #[derive(Serialize)]
@@ -596,7 +590,7 @@ pub async fn vault_scan(state: State<'_, VaultState>) -> Result<Scan, String> {
     let (text, seq) = tauri::async_runtime::spawn_blocking(scan_clipboard).await.map_err(|e| e.to_string())??;
     let (secret, otp, issuer, account) = parse_otpauth(&text).ok_or("not-otp")?;
     // The screenshot holds the seed in the clear: it must not stay in the clipboard or its histories.
-    thread::spawn(move || clear_if_unchanged(seq));
+    thread::spawn(move || crate::clipboard::clear_if_unchanged(seq));
     *state.pending.lock().unwrap() = Some(Pending { secret, otp });
     Ok(Scan { issuer, account })
 }
@@ -903,90 +897,6 @@ fn scan_clipboard() -> Result<(String, u32), String> {
         return Err("no-image".into());
     };
     crate::qr::decode(w, h, &luma).map(|text| (text, seq)).ok_or_else(|| "no-qr".into())
-}
-
-// ---------- Private clipboard ----------
-
-/// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
-pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
-    unsafe {
-        let mut opened = false;
-        for _ in 0..10 {
-            if OpenClipboard(None).is_ok() {
-                opened = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        if !opened {
-            return Err("clipboard".into());
-        }
-        let result = (|| -> windows::core::Result<()> {
-            EmptyClipboard()?;
-            let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-            set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
-            let zero = 0u32.to_ne_bytes();
-            set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
-            set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
-            set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
-            Ok(())
-        })();
-        let _ = CloseClipboard();
-        result.map_err(|e| e.message())?;
-    }
-    if clear {
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        SECRET_SEQ.store(seq, Ordering::Relaxed);
-        thread::spawn(move || {
-            thread::sleep(CLEAR_AFTER);
-            clear_if_unchanged(seq);
-        });
-    }
-    Ok(())
-}
-
-/// Sequence number of the last secret copied, for the clear when Ridge quits (0: none).
-static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
-
-/// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.
-fn clear_if_unchanged(seq: u32) {
-    for _ in 0..10 {
-        if unsafe { GetClipboardSequenceNumber() } != seq {
-            return;
-        }
-        if unsafe { OpenClipboard(None) }.is_ok() {
-            unsafe {
-                let _ = EmptyClipboard();
-                let _ = CloseClipboard();
-            }
-            return;
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-}
-
-/// On quit the 30 s timer dies with the process: clear a copied secret now.
-pub fn clear_on_exit() {
-    let seq = SECRET_SEQ.swap(0, Ordering::Relaxed);
-    if seq != 0 {
-        clear_if_unchanged(seq);
-    }
-}
-
-fn bytes_of(wide: &[u16]) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) }
-}
-
-unsafe fn set_data(format: u32, data: &[u8]) -> windows::core::Result<()> {
-    let global = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1))?;
-    let ptr = GlobalLock(global) as *mut u8;
-    if !ptr.is_null() {
-        std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
-        let _ = GlobalUnlock(global);
-    }
-    // On success the clipboard owns the memory.
-    SetClipboardData(format, Some(HANDLE(global.0)))?;
-    Ok(())
 }
 
 #[cfg(test)]

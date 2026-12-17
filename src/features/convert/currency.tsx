@@ -8,10 +8,9 @@ import { moveZone } from "../clocks/zones";
 import { Select } from "../../ui/controls";
 import { locale, t } from "../../i18n";
 import { requestExtra } from "../../notch/size";
-import { fetchRates } from "../../platform/portfolio";
+import { fetchRates } from "../../platform/rates";
 import { settings } from "../../settings/store";
-import { effectiveBase } from "../trading/base";
-import { BASES, type Rates } from "../trading/portfolio";
+import { BASES, effectiveBase, type Rates } from "./rates";
 import { MAX_TARGETS, addTarget, convertMoney, currencies, pairOf, removeTarget, saved, targetsOf, toTop } from "./fx";
 import { amountText, parseAmount } from "./parse";
 

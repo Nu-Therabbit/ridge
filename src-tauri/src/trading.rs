@@ -30,7 +30,6 @@ use tauri::{AppHandle, State};
 
 use crate::now_ms;
 use crate::secrets;
-pub use prices::Rates;
 
 const KEEP_DAYS: usize = 120;
 const INTRADAY_STEP_MS: u64 = 2 * 60 * 1000;
@@ -196,14 +195,6 @@ pub async fn portfolio_fetch(provider: String, env: String, app: AppHandle, stat
     cache.retain(|k, _| !k.starts_with(&format!("{provider}:{env}:")));
     cache.insert(cache_key, (Instant::now(), account.clone()));
     Ok(account)
-}
-
-/// Crypto prices in `base` and FX rates (units of a currency per 1 `base`). Public, no keys.
-/// Cached per symbol, so asking again as more accounts arrive only fetches what is new.
-#[tauri::command]
-pub async fn portfolio_prices(base: String, crypto: Vec<String>, fiats: Vec<String>, state: State<'_, TradingState>) -> Result<Rates, String> {
-    let mut cache = state.prices.lock().await;
-    prices::fetch(&client()?, &mut cache, &base, &crypto, &fiats).await
 }
 
 /// One coin's price in `base`, its change and its line over the widget's `range` ("1d", "1w", "1m" or "1y"), for the bar's crypto

@@ -6,6 +6,8 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -18,14 +20,14 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 #[cfg(windows)]
 use windows::core::w;
 #[cfg(windows)]
-use windows::Win32::Foundation::HGLOBAL;
+use windows::Win32::Foundation::{HANDLE, HGLOBAL};
 #[cfg(windows)]
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 #[cfg(windows)]
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V};
 #[cfg(windows)]
@@ -682,6 +684,97 @@ pub(crate) fn thumbnail(rgba: &image::RgbaImage) -> Option<String> {
 
 fn items(state: &ClipboardState) -> Vec<ClipItem> {
     state.entries.lock().unwrap().iter().map(|e| e.item.clone()).collect()
+}
+
+/// Passwords and one-time codes leave the clipboard after this.
+#[cfg(windows)]
+const CLEAR_AFTER: Duration = Duration::from_secs(30);
+/// Sequence number of the last secret or OTP code copied, for the clear when Ridge quits (0: none).
+#[cfg(windows)]
+static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
+
+/// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
+#[cfg(windows)]
+pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
+    unsafe {
+        let mut opened = false;
+        for _ in 0..10 {
+            if OpenClipboard(None).is_ok() {
+                opened = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        if !opened {
+            return Err("clipboard".into());
+        }
+        let result = (|| -> windows::core::Result<()> {
+            EmptyClipboard()?;
+            let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+            set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
+            let zero = 0u32.to_ne_bytes();
+            set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
+            set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
+            set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
+            Ok(())
+        })();
+        let _ = CloseClipboard();
+        result.map_err(|e| e.message())?;
+    }
+    if clear {
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        SECRET_SEQ.store(seq, Ordering::Relaxed);
+        thread::spawn(move || {
+            thread::sleep(CLEAR_AFTER);
+            clear_if_unchanged(seq);
+        });
+    }
+    Ok(())
+}
+
+/// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.
+#[cfg(windows)]
+pub(crate) fn clear_if_unchanged(seq: u32) {
+    for _ in 0..10 {
+        if unsafe { GetClipboardSequenceNumber() } != seq {
+            return;
+        }
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            unsafe {
+                let _ = EmptyClipboard();
+                let _ = CloseClipboard();
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// On quit the 30 s timer dies with the process: clear a copied secret or OTP code now.
+#[cfg(windows)]
+pub fn clear_on_exit() {
+    let seq = SECRET_SEQ.swap(0, Ordering::Relaxed);
+    if seq != 0 {
+        clear_if_unchanged(seq);
+    }
+}
+
+#[cfg(windows)]
+fn bytes_of(wide: &[u16]) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) }
+}
+
+#[cfg(windows)]
+unsafe fn set_data(format: u32, data: &[u8]) -> windows::core::Result<()> {
+    let global = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1))?;
+    let ptr = GlobalLock(global) as *mut u8;
+    if !ptr.is_null() {
+        std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
+        let _ = GlobalUnlock(global);
+    }
+    // On success the clipboard owns the memory.
+    SetClipboardData(format, Some(HANDLE(global.0)))?;
+    Ok(())
 }
 
 fn emit(app: &AppHandle, state: &ClipboardState) {

@@ -181,7 +181,6 @@ test("the bar's requests reach the notch field for field, and nothing in a wrong
     { kind: "refresh", what: "github", force: true },
     ...[1, 30, 1440, null].map((minutes) => ({ kind: "awake", minutes })),
     { kind: "awakeOff" },
-    { kind: "renewClaude" },
     { kind: "noticesClear" },
     { kind: "timerSilence" },
     { kind: "presentation" },
