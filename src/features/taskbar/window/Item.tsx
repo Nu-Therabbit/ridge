@@ -16,7 +16,7 @@ import { barShown } from "../store";
 export const MARK = 3;
 
 /** The bar's pointer (clientX, Infinity off the bar), the pitch from one button to the next and how far the name rises over the grown icon. */
-export type Magnify = { pointer: MotionValue<number>; unit: number; rise: number };
+export type Magnify = { pointer: MotionValue<number>; unit: number; scale: number; spread: number; rise: number };
 
 /**
  * The key of the button under the pointer, kept out of the bar's state: a hover draws again only the button it leaves and the one it
@@ -141,7 +141,7 @@ export function Item(props: {
  * Motion values only: React draws nothing while the pointer moves. The button's centre is measured once each time the pointer comes
  * onto the bar and after a render (the scale never moves the button).
  */
-function Magnified({ pointer, unit, top, children }: Magnify & { top: boolean; children: ReactNode }) {
+function Magnified({ pointer, unit, scale: most, spread, top, children }: Magnify & { top: boolean; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   const centre = useRef<number | null>(null);
   // Measured again after each render too: an app launched from the bar moves the buttons while the pointer stays on it.
@@ -156,7 +156,7 @@ function Magnified({ pointer, unit, top, children }: Magnify & { top: boolean; c
     const button = ref.current?.parentElement?.getBoundingClientRect();
     if (!button) return 1;
     centre.current ??= button.x + button.width / 2;
-    return magnify(x - centre.current, unit);
+    return magnify(x - centre.current, unit, most, spread);
   });
   const scale = useSpring(target, springs.glide);
   return (

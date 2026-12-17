@@ -67,6 +67,9 @@ export interface TaskbarSettings {
   hideMotion: "slide" | "fade";
   /** Start, the apps and Windows' buttons grow as a dock's icons under the pointer; off, they only lift, as with reduced motion (#110). */
   magnify: boolean;
+  /** How large the icon under the pointer grows, times its size, and from how many places away the icons start to grow (look.ts magnify). */
+  magnifyScale: number;
+  magnifySpread: number;
   zones: Record<Zone, BarItem[]>;
   height: number;
   iconSize: number;
@@ -150,6 +153,8 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   hideAlways: false,
   hideMotion: "slide",
   magnify: true,
+  magnifyScale: 1.5,
+  magnifySpread: 2.5,
   zones: { left: [], center: ["start", "apps"], right: ["weather", "tray", "status", "clock", "crest"] },
   height: 44,
   iconSize: 24,
@@ -201,6 +206,9 @@ export const WIDGET_SIZE = [75, 125] as const;
 /** The paddings at the bar's ends and the gaps to the screen's edge the settings offer, CSS px; bar.rs holds the gap to the same range. */
 export const PADDING = [0, 48] as const;
 export const EDGE_GAP = [0, 24] as const;
+/** The magnification the settings offer: the scale under the pointer, and the spread in places. */
+export const MAGNIFY_SCALE = [1.1, 2] as const;
+export const MAGNIFY_SPREAD = [1.5, 3.5] as const;
 /** The transparency the settings offer, percent. */
 export const TRANSPARENCY = [0, 100] as const;
 const SHAPES: BarShape[] = ["docked", "floating", "capsule", "tiles"];
@@ -303,6 +311,8 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     hideAlways: s.hideAlways === true,
     hideMotion: s.hideMotion === "fade" ? "fade" : "slide",
     magnify: s.magnify !== false,
+    magnifyScale: withinExact(s.magnifyScale, MAGNIFY_SCALE, d.magnifyScale),
+    magnifySpread: withinExact(s.magnifySpread, MAGNIFY_SPREAD, d.magnifySpread),
     zones,
     height: within(s.height, HEIGHT, d.height),
     iconSize: within(s.iconSize, ICON, d.iconSize),

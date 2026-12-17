@@ -305,7 +305,7 @@ export function TaskbarWindow() {
   }, [folderGone]);
   // Start, the apps, "…", Ridge and Windows' buttons grow as a dock's icons, by the pitch of the apps in use; widgets and tray icons only lift.
   // Switched off in the settings, they lift as they do with reduced motion (#110).
-  const mag = reduced || !s.taskbar.magnify ? undefined : { pointer, unit: (narrow ? compactIcon(size) + COMPACT_PAD : size + 16) + between, rise: labelRise(size, height) };
+  const mag = reduced || !s.taskbar.magnify ? undefined : { pointer, unit: (narrow ? compactIcon(size) + COMPACT_PAD : size + 16) + between, scale: s.taskbar.magnifyScale, spread: s.taskbar.magnifySpread, rise: labelRise(size, height, s.taskbar.magnifyScale) };
   // The tiles' boxes move without the bar resizing when a button comes or goes, or the icons change size (a tile is size + 16 wide).
   // An open menu or panel holds the bar up, and so does an app asking for attention.
   const layout = `${laid.map((b) => b.key)}|${JSON.stringify(zones)}|${size}|${trayVisible.map((i) => i.key)}|${fit.mode}:${fit.visible}:${fit.trayBack}:${fit.hide}|${glyphs}|${gap}|${padLeft}|${padRight}`;

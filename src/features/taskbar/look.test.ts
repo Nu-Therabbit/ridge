@@ -116,22 +116,47 @@ test("one box per group of tiles, empty groups dropped", () => {
   assert.deepEqual(groupBoxes([[empty]]), []);
 });
 
-test("the icon under the pointer grows by half, its neighbours less, and from two and a half places on not at all", () => {
+test("the icon under the pointer grows by half at the defaults, its neighbours less, and from two and a half places on not at all", () => {
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.001, `${a} is not about ${b}`);
-  assert.equal(magnify(0, 42), 1.5);
-  near(magnify(42, 42), 1.327);
-  near(magnify(-42, 42), 1.327);
-  near(magnify(84, 42), 1.048);
-  assert.equal(magnify(105, 42), 1);
-  assert.equal(magnify(400, 42), 1);
-  assert.equal(magnify(Infinity, 42), 1);
+  const at = (d: number) => magnify(d, 42, 1.5, 2.5);
+  assert.equal(at(0), 1.5);
+  near(at(42), 1.327);
+  near(at(-42), 1.327);
+  near(at(84), 1.048);
+  assert.equal(at(105), 1);
+  assert.equal(at(400), 1);
+  assert.equal(at(Infinity), 1);
+  assert.equal(at(NaN), 1);
+});
+
+test("the curve takes its height from the scale and its width from the spread", () => {
+  const unit = 40;
+  for (const scale of [1.1, 1.5, 1.75, 2]) {
+    for (const spread of [1.5, 2.5, 3.5]) {
+      const tag = `${scale} over ${spread}`;
+      const expected = (places: number) => (places < spread ? 1 + (scale - 1) * Math.cos((Math.PI * places) / (2 * spread)) ** 2 : 1);
+      for (const places of [0, 1, 2]) assert.ok(Math.abs(magnify(places * unit, unit, scale, spread) - expected(places)) < 1e-9, `${tag} at ${places}`);
+      assert.equal(magnify(0, unit, scale, spread), scale, tag);
+      assert.equal(magnify(spread * unit, unit, scale, spread), 1, tag);
+      assert.ok(magnify(spread * unit - 1, unit, scale, spread) > 1, tag);
+    }
+  }
 });
 
 test("a name rises by as much as its icon grows past the bar's top", () => {
-  assert.equal(labelRise(24, 44), 2);
-  assert.equal(labelRise(20, 32), 4);
-  assert.equal(labelRise(40, 64), 8);
-  assert.equal(labelRise(16, 44), 0);
+  assert.equal(labelRise(24, 44, 1.5), 2);
+  assert.equal(labelRise(20, 32, 1.5), 4);
+  assert.equal(labelRise(40, 64, 1.5), 8);
+  assert.equal(labelRise(16, 44, 1.5), 0);
+  assert.equal(labelRise(40, 64, 1.1), 0);
+});
+
+test("a name clears the icon at the largest scale, the 80 px icon included", () => {
+  assert.equal(labelRise(40, 64, 2), 28);
+  assert.equal(labelRise(40, 48, 2), 36);
+  assert.equal(labelRise(24, 44, 2), 14);
+  assert.equal(labelRise(16, 32, 2), 8);
+  assert.equal(labelRise(25, 44, 2), 16);
 });
 
 test("the room for the bar's items is the window less each shape's gaps and both paddings", () => {
