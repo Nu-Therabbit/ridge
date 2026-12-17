@@ -100,3 +100,29 @@ test("cards: saved data is normalised", () => {
   assert.deepEqual(Object.keys(n.prices), ["claude-opus-5-5"]);
   assert.deepEqual(shownIds(n.order, { claude: true, zai: true, codex: false }), ["zai", "claude"]);
 });
+
+// Per-model cost, for each provider whose data allows it: Claude Code and Codex log their tokens by model. The other five
+// report requests, balances or percentages, never tokens by model, so they have no rows.
+const perModel = (tool: "claude" | "codex", days: number) => {
+  const tools: TokenReport["tools"] = [
+    { id: "claude", found: true, files: 1, unreadable: 0, buckets: [b(0, "claude-opus-5-5", { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, cacheWrite1h: 1e6 }), { ...b(0, "claude-sonnet-4-5", { input: 1e6 }), band: 2 }, b(10, "claude-opus-5-5", { output: 1e6 })] },
+    { id: "codex", found: true, files: 1, unreadable: 0, buckets: [b(0, "gpt-5-codex", { input: 1e6, cacheRead: 1e6 }), b(10, "gpt-5-codex", { input: 1e6 })] },
+  ];
+  return byModel({ since: 0, tools }, new Set([tool]), dayStart(Date.now(), days - 1), {});
+};
+
+test("Claude Code: cost per model, with cache writes and the long-context price, inside the date range", () => {
+  const week = perModel("claude", 7);
+  assert.deepEqual(week.map((r) => [r.model, r.tokens]), [["claude-opus-5-5", 5e6], ["claude-sonnet-4-5", 1e6]]);
+  near(week[0].cost, 4 + 20 + 0.2 + 5 + 8);
+  near(week[1].cost, 6);
+  const month = perModel("claude", 30);
+  near(month.find((r) => r.model === "claude-opus-5-5")!.cost, 4 + 20 + 0.2 + 5 + 8 + 20);
+});
+
+test("Codex: cost per model, cached input at the cache price, inside the date range", () => {
+  const today = perModel("codex", 1);
+  assert.deepEqual(today.map((r) => [r.model, r.tokens]), [["gpt-5-codex", 2e6]]);
+  near(today[0].cost, 1.25 + 0.125);
+  near(perModel("codex", 30)[0].cost, 2 * 1.25 + 0.125);
+});

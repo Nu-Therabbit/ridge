@@ -10,15 +10,15 @@ export const ringProviders = (providers: UsageProvider[]) => providers.filter((p
 
 const clamp = (v: number) => Math.min(100, Math.max(0, v));
 
-/** A provider's ring in the row: the longer limit outside, the session inside (ringWindows.ts), and both named for a screen reader. */
-export function ringProps(p: UsageProvider): { value: number; inner: number | null; label: string } {
-  const r = ringWindows(p.windows);
-  if (!r) return { value: 0, inner: null, label: brandName[p.id] };
+/** A provider's rings in the row, outermost first (ringWindows.ts), each named for a screen reader. `inner`: those inside the outer one. */
+export function ringProps(p: UsageProvider): { value: number; inner: number[]; label: string } {
+  const [outer, ...inside] = ringWindows(p.windows);
+  if (!outer) return { value: 0, inner: [], label: brandName[p.id] };
   const part = (w: { kind: string; usedPercent: number }) => `${windowLabel(w.kind)} ${Math.round(clamp(w.usedPercent))}%`;
   return {
-    value: clamp(r.outer.usedPercent),
-    inner: r.inner && clamp(r.inner.usedPercent),
-    label: [`${brandName[p.id]} ${part(r.outer)}`, r.inner && part(r.inner)].filter(Boolean).join(", "),
+    value: clamp(outer.usedPercent),
+    inner: inside.map((w) => clamp(w.usedPercent)),
+    label: [`${brandName[p.id]} ${part(outer)}`, ...inside.map(part)].join(", "),
   };
 }
 
@@ -39,15 +39,23 @@ function Arc({ id, v, r, width, opacity = 1 }: { id: UsageId; v: number; r: numb
   );
 }
 
+/** Radius, stroke and opacity of each ring in the 12 px box, outermost first, by how many there are: three need thinner strokes. */
+const NESTED = [
+  [[5, 2, 1]],
+  [[5, 2, 1], [2.25, 1.5, 0.8]],
+  [[5.25, 1.5, 1], [3.25, 1.3, 0.85], [1.35, 1.3, 0.7]],
+] as const;
+
 /**
- * One quota (0..100) as a ring in the provider's colour, 12 px in the row; no letter (three of them start with C). `inner`: a
- * second, thinner ring inside it (the session). `label`: its name for a screen reader, when no text beside it says it.
+ * One provider's quota (0..100) as a ring in its colour, 12 px in the row; no letter (three of them start with C). `inner`: up to
+ * two more rings nested inside it, outermost first. `label`: its name for a screen reader, when no text beside it says it.
  */
-export function Ring({ id, value, inner = null, size = RING, label }: { id: UsageId; value: number; inner?: number | null; size?: number; label?: string }) {
+export function Ring({ id, value, inner = [], size = RING, label }: { id: UsageId; value: number; inner?: readonly number[]; size?: number; label?: string }) {
+  const values = [value, ...inner.slice(0, NESTED.length - 1)];
+  const look = NESTED[values.length - 1];
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" className="shrink-0 text-label" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      <Arc id={id} v={value} r={5} width={2} />
-      {inner !== null && <Arc id={id} v={inner} r={2.25} width={1.5} opacity={0.8} />}
+      {values.map((v, i) => <Arc key={i} id={id} v={v} r={look[i][0]} width={look[i][1]} opacity={look[i][2]} />)}
     </svg>
   );
 }
