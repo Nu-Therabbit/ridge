@@ -344,11 +344,6 @@ export function openBugReport() {
   else window.open("https://github.com/Nu-Therabbit/ridge/issues/new?template=bug_report.yml", "_blank", "noopener");
 }
 
-/** Ridge's rating page in the Microsoft Store app (Store build only). */
-export function openStoreReview() {
-  if (isNative) void invoke("open_store_review");
-}
-
 /** Puts files on the clipboard (Ctrl+V in Explorer pastes them). */
 export function copyFiles(paths: string[]): Promise<void> {
   return isNative ? invoke("copy_files", { paths }) : Promise.resolve();
@@ -368,17 +363,16 @@ function samplePicture(path: string): string {
 
 // ---------- Updates ----------
 
-/** `taskbar`: the build offers Ridge's taskbar, every Windows build but the Store one. */
+/** `taskbar`: the build offers Ridge's taskbar, every Windows build. */
 interface BuildInfo {
-  store: boolean;
   taskbar: boolean;
 }
 
 let buildInfo: Promise<BuildInfo> | undefined;
 
-/** Which build runs, asked once: the Microsoft Store build (Cargo feature `store`) is updated by the Store only. */
+/** What this build offers, asked once. */
 export const build = {
-  info: (): Promise<BuildInfo> => (buildInfo ??= isNative ? invoke<BuildInfo>("build_info") : Promise.resolve({ store: false, taskbar: false })),
+  info: (): Promise<BuildInfo> => (buildInfo ??= isNative ? invoke<BuildInfo>("build_info") : Promise.resolve({ taskbar: false })),
 };
 
 /** The anonymous daily count (src-tauri count.rs): true once crestisland.app counted this install today. */

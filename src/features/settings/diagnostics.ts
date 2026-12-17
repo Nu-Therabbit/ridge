@@ -3,7 +3,7 @@
 
 export interface Diagnostics {
   version: string;
-  build: "installer" | "portable" | "store";
+  build: "installer" | "portable";
   /** Windows edition ("Windows 11 Home") and build number, from Rust (sysinfo). */
   os: string | null;
   osBuild: string | null;

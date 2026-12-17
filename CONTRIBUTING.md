@@ -53,25 +53,6 @@ A Wayland client cannot place its own window or read the pointer, so on a Waylan
 
 Global shortcuts (Settings, Window) are X11 key grabs, and on a Wayland session they did not work from other apps on GNOME 50: the notch opens by hover or from the tray icon instead. The `GlobalShortcuts` portal is the way to make them work there; it is not done yet.
 
-### Microsoft Store build
-
-The Store gets its own package, built with the `store` Cargo feature:
-
-```powershell
-powershell -File scripts/store-package.ps1               # result: dist-store/Crest-<version>-x64.msix
-powershell -File scripts/store-package.ps1 -Arch arm64   # dist-store/Crest-<version>-arm64.msix
-powershell -File scripts/store-package.ps1 -Bundle       # both, and dist-store/Crest-<version>.msixbundle
-powershell -File scripts/store-package.ps1 -TestSign     # also a self-signed copy to install on this PC
-```
-
-An arm64 package cross-compiles on an x64 PC when Visual Studio has the "MSVC ARM64 build tools" and "C++ Clang compiler for Windows" components (ring, a TLS dependency, compiles its ARM64 code with clang). Partner Center takes the x64 and arm64 `.msix` side by side in one submission, or the `.msixbundle` in their place; the steps are at the top of the script.
-
-The script needs a Windows SDK for `makeappx` and `signtool` and takes the newest one under `C:\Program Files (x86)\Windows Kits\10\bin`. It builds into `src-tauri/target-store`, apart from the normal build, and gives the package the version from `tauri.conf.json` with a fourth part of 0. The manifest is `packaging/store/AppxManifest.xml`; Crest's entry also carries an alias for crest-notify, so `crest-notify` runs by name from any terminal once the package is installed. Upload the unsigned `.msix` to Partner Center, which signs Store packages itself.
-
-The Store build never updates itself: the updater plugin is not loaded, and Settings, General, Updates says that updates come from the Microsoft Store instead of offering a check. It is never portable, whatever sits next to the exe. Start with Windows goes through the package's startup task, which Task Manager lists under Startup apps, and stays off until the user turns it on. If the user switched it off there, Windows keeps it off and Settings tells them where to turn it back on.
-
-`-TestSign` creates a self-signed certificate in your user store the first time, with the package's Publisher as its subject, exports it to your temp folder and signs a copy of the package. Installing that copy needs the certificate in `LocalMachine\TrustedPeople`, which takes an elevated PowerShell. The script prints that command and the install command but runs nothing elevated.
-
 ### Releasing
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`). First write the notes: an entry for the version at the top of `src/changelog.json` (the app's What's new screen), `docs/releases/v0.2.0.md` (shown on the release page) and, for a feature release, the README's "New in" section. Then bump the version, commit and push; the bump refuses to run while the changelog entry or the release notes file is missing:

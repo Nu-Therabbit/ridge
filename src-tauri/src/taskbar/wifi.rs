@@ -138,7 +138,7 @@ fn finish(cancelled: bool, status: Result<WiFiConnectionStatus, ()>) -> Result<(
 static CONNECTING: Mutex<Option<IAsyncOperation<WiFiConnectionResult>>> = Mutex::new(None);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
-/// The calling window must be a bar. The Store package declares `wiFiControl` for the page (packaging/store/AppxManifest.xml).
+/// The calling window must be a bar.
 fn guard(window: &WebviewWindow) -> Result<(), String> {
     bar::from_bar(window)
 }

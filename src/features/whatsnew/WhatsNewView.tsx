@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { Star } from "../../ui/iconset";
 import { between, changelog, useUnseen } from "../../lib/changelog";
 import { checkForUpdate, installUpdate, update } from "../../lib/update";
-import { openStoreReview } from "../../platform/services";
 import { t } from "../../i18n";
 import { Button } from "../../ui/controls";
 import { ChangelogList } from "./ChangelogList";
@@ -39,12 +37,7 @@ export function WhatsNewView() {
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none]" style={{ maskImage: "linear-gradient(180deg, #000 calc(100% - 20px), transparent)" }}>
         <ChangelogList entries={entries} />
       </div>
-      {(u.store || available) && <div className="mx-3 flex items-center justify-end gap-3 border-t border-separator pt-3">
-        {u.store && (
-          <Button icon={Star} onClick={openStoreReview}>
-            {t("Ridge bewerten")}
-          </Button>
-        )}
+      {available && <div className="mx-3 flex items-center justify-end gap-3 border-t border-separator pt-3">
         {available &&
           (u.phase === "downloading" ? (
             <span className="tabular shrink-0 text-footnote text-label-2">{t("Wird geladen … {n} %", { n: Math.round(u.progress * 100) })}</span>

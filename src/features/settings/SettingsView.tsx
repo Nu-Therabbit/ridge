@@ -36,10 +36,8 @@ import { nav, navigate, settingsQuery } from "../../notch/nav";
 import { findTab, setupTab } from "../../notch/tabs";
 import {
   autostart,
-  build,
   display,
   openBugReport,
-  openStoreReview,
   portable,
   secrets,
   systemDiagnostics,
@@ -702,7 +700,6 @@ function PageContent({ page }: { page: PageId }) {
           <Weather />
           <Updates />
           <BackupSettings />
-          <Support />
         </>
       )}
       {page === "display" && (
@@ -793,7 +790,7 @@ function Updates() {
           </Button>
         )}
       </Row>
-      {u.external && <Row icon={u.store ? "storefront" : "update"} label={u.store ? t("Updates kommen über den Microsoft Store") : t("Updates kommen von dort, wo du Ridge installiert hast")} />}
+      {u.external && <Row icon="update" label={t("Updates kommen von dort, wo du Ridge installiert hast")} />}
       <DiagnosticsRow />
       <PortableNote />
       <AnimatePresence initial={false}>
@@ -855,10 +852,10 @@ function DiagnosticsRow() {
     const s = settings.get();
     const u = update.get();
     try {
-      const [sys, info, port] = await Promise.all([systemDiagnostics(), build.info(), portable.info()]);
+      const [sys, port] = await Promise.all([systemDiagnostics(), portable.info()]);
       const text = diagnosticsText({
         version: u.current ?? "unknown",
-        build: info.store ? "store" : port.portable ? "portable" : "installer",
+        build: port.portable ? "portable" : "installer",
         os: sys.os,
         osBuild: sys.build,
         arch: sys.arch,
@@ -895,18 +892,6 @@ function DiagnosticsRow() {
     <Row icon="troubleshoot" label={t("Diagnose kopieren")} hint={hint}>
       <Button onClick={() => void copy()}>{t("Kopieren")}</Button>
     </Row>
-  );
-}
-
-function Support() {
-  const { store } = update.use();
-  if (!store) return null;
-  return (
-    <Group title={t("Unterstützen")} id="settings-support">
-      <Row icon="star" label={t("Ridge bewerten")} hint={t("Eine Bewertung im Microsoft Store hilft anderen, Ridge zu finden")}>
-        <Button onClick={openStoreReview}>{t("Bewerten")}</Button>
-      </Row>
-    </Group>
   );
 }
 

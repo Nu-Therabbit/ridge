@@ -16,9 +16,7 @@ fn version() -> &'static str {
 
 /// "store" for the Microsoft Store build, "portable" for the portable zip, "github" for the installer and every Mac build.
 fn channel() -> &'static str {
-    if cfg!(feature = "store") {
-        "store"
-    } else if crate::portable::is_portable() {
+    if crate::portable::is_portable() {
         "portable"
     } else {
         "github"

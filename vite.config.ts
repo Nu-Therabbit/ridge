@@ -15,8 +15,6 @@ export default defineConfig(({ mode }) => ({
         html.replace('lang="de"', 'lang="en"').replace("<title>Ridge</title>", '<title>Ridge demo</title>\n    <meta name="robots" content="noindex" />'),
     },
   ],
-  // The Store package's build, for the tools it leaves out (src/platform/storeBuild.ts).
-  define: { "import.meta.env.RIDGE_STORE": JSON.stringify(process.env.RIDGE_STORE ?? "") },
   clearScreen: false,
   // More pages: the detached timer window, the copies of the closed notch on other monitors, the settings window and the
   // taskbar (the demo has none of them).

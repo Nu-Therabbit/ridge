@@ -353,8 +353,6 @@ pub fn run() {
     let builder = tauri::Builder::default()
         // A second launch doesn't open a second notch; it opens the settings of this one.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _| shell::second_launch(app)));
-    // The Store build starts with Windows through its package (startup.rs) and only the Store may update it.
-    #[cfg(not(feature = "store"))]
     let builder = builder
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Updates: signed installers from GitHub, only on click in the settings.
@@ -587,7 +585,6 @@ pub fn run() {
             build_info,
             count::daily_count,
             diagnostics_info,
-            open_store_review,
             web_search,
             browser_search::web_search_browser,
             open_bug_report,
@@ -1184,11 +1181,10 @@ fn app_quit(app: AppHandle) {
     app.exit(0)
 }
 
-/// Which build runs: the Microsoft Store one leaves updates to the Store. `taskbar`: the build offers Ridge's taskbar, every
-/// Windows build.
+/// What this build offers. `taskbar`: Ridge's taskbar, every Windows build.
 #[tauri::command]
 fn build_info() -> serde_json::Value {
-    serde_json::json!({ "store": cfg!(feature = "store"), "taskbar": cfg!(windows) })
+    serde_json::json!({ "taskbar": cfg!(windows) })
 }
 
 /// For Copy diagnostics (Settings, General): Windows edition and build, the architecture of this build and of the PC
@@ -1257,12 +1253,6 @@ fn open_bug_report() -> Result<(), String> {
     open_url(url)
 }
 
-/// Ridge's rating page in the Microsoft Store app; the buttons that call it show in the Store build only.
-#[tauri::command]
-fn open_store_review() -> Result<(), String> {
-    open_url("ms-windows-store://review/?ProductId=9N2KXJ2924KS")
-}
-
 /// The search engines of Overview's search line, by the id the settings save.
 const SEARCH_ENGINES: [(&str, &str); 4] = [
     ("google", "https://www.google.com/search"),
@@ -1289,8 +1279,8 @@ fn web_search(engine: String, query: String) -> Result<(), String> {
 
 /// Enables autostart on the very first launch; after that the tray check and settings decide.
 fn enable_autostart_once(app: &AppHandle) {
-    // A portable copy writes nothing outside its folder unless asked to (tray or settings); in the Store build the user turns it on.
-    if portable::is_portable() || cfg!(feature = "store") {
+    // A portable copy writes nothing outside its folder unless asked to (tray or settings).
+    if portable::is_portable() {
         return;
     }
     // The login item stores the running binary's path: one run from a dmg or Downloads would leave it dead after the move.
@@ -1415,10 +1405,9 @@ fn build_tray(app: &App) -> tauri::Result<()> {
 #[cfg(all(test, windows))]
 mod tests {
     #[test]
-    fn every_windows_build_offers_the_taskbar_the_store_one_too() {
+    fn every_windows_build_offers_the_taskbar() {
         let info = super::build_info();
         assert_eq!(info["taskbar"], serde_json::json!(cfg!(windows)));
-        assert_eq!(info["store"], serde_json::json!(cfg!(feature = "store")));
     }
 
     #[test]

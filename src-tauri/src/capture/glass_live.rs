@@ -259,7 +259,7 @@ async fn support(window: &WebviewWindow) -> Option<&'static str> {
     if let Some(known) = KNOWN.get() {
         return *known;
     }
-    let why = match unsupported(crate::windows_build(), crate::native_machine(), cfg!(feature = "store")) {
+    let why = match unsupported(crate::windows_build(), crate::native_machine()) {
         None => match capture(window).await {
             Some(true) => None,
             Some(false) => Some("unsupported"),
@@ -271,15 +271,13 @@ async fn support(window: &WebviewWindow) -> Option<&'static str> {
     *KNOWN.get_or_init(|| why)
 }
 
-/// The reasons that come before trying anything, in the contract's order. ARM64 and the Store build have never been tried,
+/// The reasons that come before trying anything, in the contract's order. ARM64 has never been tried,
 /// and a PC whose architecture cannot be read is not taken for x64.
-fn unsupported(build: u32, machine: Option<&str>, store: bool) -> Option<&'static str> {
+fn unsupported(build: u32, machine: Option<&str>) -> Option<&'static str> {
     if build < FIRST_BUILD {
         Some("old-windows")
     } else if machine == Some("aarch64") {
         Some("arm64")
-    } else if store {
-        Some("store")
     } else if machine != Some("x86_64") {
         Some("unsupported")
     } else {
@@ -818,20 +816,16 @@ mod tests {
     #[test]
     fn reasons_it_cannot_run_in_the_order_of_the_contract() {
         let x64 = Some("x86_64");
-        assert_eq!(unsupported(26100, x64, false), None);
-        assert_eq!(unsupported(26300, x64, false), None);
+        assert_eq!(unsupported(26100, x64), None);
+        assert_eq!(unsupported(26300, x64), None);
         // Windows 11 23H2: no MinUpdateInterval.
-        assert_eq!(unsupported(22631, x64, false), Some("old-windows"));
-        assert_eq!(unsupported(19045, x64, false), Some("old-windows"));
-        assert_eq!(unsupported(26100, Some("aarch64"), false), Some("arm64"));
-        assert_eq!(unsupported(26100, x64, true), Some("store"));
+        assert_eq!(unsupported(22631, x64), Some("old-windows"));
+        assert_eq!(unsupported(19045, x64), Some("old-windows"));
+        assert_eq!(unsupported(26100, Some("aarch64")), Some("arm64"));
         // An architecture it does not know or cannot read is no.
-        assert_eq!(unsupported(26100, Some("other"), false), Some("unsupported"));
-        assert_eq!(unsupported(26100, None, false), Some("unsupported"));
+        assert_eq!(unsupported(26100, Some("other")), Some("unsupported"));
+        assert_eq!(unsupported(26100, None), Some("unsupported"));
         // Several at once: the first one.
-        assert_eq!(unsupported(19045, Some("aarch64"), true), Some("old-windows"));
-        assert_eq!(unsupported(26100, Some("aarch64"), true), Some("arm64"));
-        assert_eq!(unsupported(26100, None, true), Some("store"));
     }
 
     #[test]
@@ -986,8 +980,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&Started { gen: 3, x: 470, y: 0, w: 600, h: 120 }).unwrap(), r#"{"gen":3,"x":470,"y":0,"w":600,"h":120}"#);
         let yes = Support { supported: true, reason: None };
         assert_eq!(serde_json::to_string(&yes).unwrap(), r#"{"supported":true,"reason":null}"#);
-        let no = Support { supported: false, reason: unsupported(26100, Some("x86_64"), true) };
-        assert_eq!(serde_json::to_string(&no).unwrap(), r#"{"supported":false,"reason":"store"}"#);
+        let no = Support { supported: false, reason: unsupported(26100, Some("aarch64")) };
+        assert_eq!(serde_json::to_string(&no).unwrap(), r#"{"supported":false,"reason":"arm64"}"#);
     }
 }
 

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import { t } from "../../i18n";
-import { update } from "../../lib/update";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
 import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
@@ -33,7 +32,6 @@ export function NoticeSwitches() {
   const paused = coexistencePaused.use();
   const status = sourceStatus.use();
   const failed = requestFailed.use();
-  const store = update.use().store;
   // Access may have changed in Windows Settings while Ridge ran: read again when the page opens and when its window comes back.
   useEffect(() => {
     refreshStatus();
@@ -67,8 +65,7 @@ export function NoticeSwitches() {
           </div>
         </Row>
       )}
-      {/* The Store build cannot change Windows' settings (banners.rs). */}
-      {n.enabled && n.windows && !store && !isLinux && (
+      {n.enabled && n.windows && !isLinux && (
         <Row
           icon="notifications_off"
           label={t("Windows-Banner ausblenden")}
@@ -91,7 +88,6 @@ export function NoticesSettings() {
   const n = settings.use().notices;
   const paused = coexistencePaused.use();
   const status = sourceStatus.use();
-  const store = update.use().store;
   const fileError = soundFileError.use();
   const apps = Object.entries(n.apps).sort((a, b) => a[1].localeCompare(b[1]));
 
@@ -101,14 +97,12 @@ export function NoticesSettings() {
         <NoticeSwitches />
         {n.enabled && (
           <>
-            {/* Ridge's own sound with the card (issue #31); the Store build cannot mute Windows' (banners.rs). */}
+            {/* Ridge's own sound with the card (issue #31). */}
             <Row icon="music_note"
               label={t("Ton")}
               hint={
                 isLinux
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint.")
-                  : store
-                  ? t("Spielt, wenn eine Mitteilung in der Notch erscheint. Den Windows-Ton schaltest du in den Windows-Einstellungen unter Benachrichtigungen aus.")
                   : (
                     <>
                       {t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Ridge läuft.")}
