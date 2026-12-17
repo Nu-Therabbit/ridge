@@ -1165,7 +1165,7 @@ fn on_exit(app: &AppHandle) {
     power::keep_awake_stop();
     // Nothing pops notices up once Ridge is gone; the next start hides the banners again.
     banners::restore();
-    vault::clear_on_exit();
+    clipboard::clear_on_exit();
     // What Screen Time counted since its last write, a few KB.
     screentime::stop();
     // Last, after what shows on screen: on a busy PC this writes some MB.
@@ -1337,6 +1337,30 @@ fn diagnostics_info(window: tauri::WebviewWindow) -> serde_json::Value {
         "scales": scales,
         "textScale": text_scale::get(),
     })
+}
+
+/// CurrentBuildNumber from the registry; GetVersionEx would report the manifest's version instead.
+#[cfg(windows)]
+pub(crate) fn windows_build() -> u32 {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 32];
+    let mut bytes = std::mem::size_of_val(&buf) as u32;
+    let found = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if found.is_err() {
+        return 0;
+    }
+    String::from_utf16_lossy(&buf[..bytes as usize / 2]).trim_end_matches('\0').parse().unwrap_or(0)
 }
 
 /// The PC's own architecture, which GetSystemInfo hides from an emulated process.

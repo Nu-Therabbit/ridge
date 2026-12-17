@@ -670,15 +670,15 @@ pub async fn notices_icon(app_id: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || start_icon(&app_id).or_else(|| registered_icon(&app_id))).await.ok().flatten()
 }
 
-/// Copies the one-time code of a notice the way the Vault copies a secret: marked so no clipboard history takes it
-/// (Ridge's, Win+V, the cloud), and emptied after 30 s unless something else was copied since (vault.rs).
+/// Copies the one-time code of a notice privately: marked so no clipboard history takes it
+/// (Ridge's, Win+V, the cloud), and emptied after 30 s unless something else was copied since (clipboard.rs).
 #[cfg(windows)]
 #[tauri::command]
 pub fn notices_copy_code(code: String) -> Result<(), String> {
     if !valid_code(&code) {
         return Err("not a code".into());
     }
-    crate::vault::copy_private(&code, true)
+    crate::clipboard::copy_private(&code, true)
 }
 
 /// The webview sends only what its detector found: 4 to 8 digits. Nothing else goes on the clipboard from here.

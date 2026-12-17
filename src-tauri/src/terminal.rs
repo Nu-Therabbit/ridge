@@ -11,8 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
-use windows::core::{w, HSTRING, PWSTR};
-use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON};
 use windows::Win32::System::JobObjects::{
@@ -108,29 +107,8 @@ pub fn terminal_info() -> ShellInfo {
         powershell: s(shell_exe("powershell").unwrap_or_default()),
         cmd: s(shell_exe("cmd").unwrap_or_default()),
         home: s(home()),
-        build_number: windows_build(),
+        build_number: crate::windows_build(),
     }
-}
-
-/// CurrentBuildNumber from the registry; GetVersionEx would report the manifest's version instead.
-pub(crate) fn windows_build() -> u32 {
-    let mut buf = [0u16; 32];
-    let mut bytes = std::mem::size_of_val(&buf) as u32;
-    let found = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
-            w!("CurrentBuildNumber"),
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr().cast()),
-            Some(&mut bytes),
-        )
-    };
-    if found.is_err() {
-        return 0;
-    }
-    String::from_utf16_lossy(&buf[..bytes as usize / 2]).trim_end_matches('\0').parse().unwrap_or(0)
 }
 
 /// `%NAME%` replaced by its value, as cmd does; a name that is not set stays as typed.
