@@ -6,7 +6,6 @@ import type { AlarmDuration, AlarmSound } from "../lib/sound";
 import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
 import { normalizeFocusSound, type FocusSound } from "../features/timer/focusSound";
-import { WATER_DEFAULTS, normalizeWater, type WaterConfig } from "../features/water/water";
 import { BRIGHTNESS_STEP_DEFAULT, normalizeBrightnessStep, type BrightnessStep } from "../features/overview/brightness";
 import { normalizeOverviewPowerButtons, type OverviewPowerButton } from "../features/overview/powerActions";
 import { OVERVIEW_PARTS_DEFAULT, normalizeOverviewParts, type OverviewParts } from "../features/overview/parts";
@@ -106,9 +105,9 @@ export interface Settings {
   updates: { auto: boolean };
   /** Look of the big countdown in the Timer tool and the detached timer window; background sound while a focus timer runs, volume 0 to 1. */
   timer: { look: TimerLook; clockLook: ClockLook; color: LookColor; clockColor: LookColor; focusSound: FocusSound; focusVolume: number; longBreak: boolean };
-  /** To-do reminders (sound), dates in plain words in the new-task field, the water reminder and the quote line in Overview. */
+  /** To-do reminders (sound), dates in plain words in the new-task field, and Overview. */
   /** `search`: Overview's web search line and its engine, or "off". `overview`: which of Overview's other parts show (overview/parts.ts). */
-  productivity: { reminderSound: boolean; nlDates: boolean; quotes: boolean; search: SearchSetting; water: WaterConfig; overview: OverviewParts; overviewPowerButtons: OverviewPowerButton[] };
+  productivity: { reminderSound: boolean; nlDates: boolean; search: SearchSetting; overview: OverviewParts; overviewPowerButtons: OverviewPowerButton[] };
   /**
    * Music: the lyrics panel in Now Playing is open; the Song title part shows the current lyric line; the closed notch
    * shows only cover and line while synced lyrics play; the player shown whatever else plays (media app ID, null = automatic).
@@ -210,7 +209,7 @@ const defaults: Settings = {
   presentation: { manual: false, auto: true, hideFromCapture: false },
   updates: { auto: true },
   timer: { look: "clean", clockLook: "standard", color: "orange", clockColor: "white", focusSound: "off", focusVolume: 0.3, longBreak: false },
-  productivity: { reminderSound: true, nlDates: true, quotes: false, search: "off", water: WATER_DEFAULTS, overview: OVERVIEW_PARTS_DEFAULT, overviewPowerButtons: normalizeOverviewPowerButtons(undefined) },
+  productivity: { reminderSound: true, nlDates: true, search: "off", overview: OVERVIEW_PARTS_DEFAULT, overviewPowerButtons: normalizeOverviewPowerButtons(undefined) },
   music: {
     lyricsOpen: false,
     titleLyrics: false,
@@ -372,7 +371,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       ...defaults.productivity,
       ...s.productivity,
       search: normalizeSearch(s.productivity?.search),
-      water: normalizeWater(s.productivity?.water),
       overview: normalizeOverviewParts(s.productivity?.overview, isMac),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },

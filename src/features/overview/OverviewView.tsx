@@ -22,7 +22,6 @@ import { WeatherIcon } from "../weather/WeatherView";
 import { settings } from "../../settings/store";
 import { formatAgo, formatTemp, formatTimeParts } from "../../lib/format";
 import { locale, t } from "../../i18n";
-import { QuoteLine } from "../quotes/QuoteLine";
 import { SearchLine } from "./SearchLine";
 import { Select } from "../../ui/controls";
 import { AWAKE_MINUTES, awakeLeft, awakeOn, formatLeft } from "./awake";
@@ -45,7 +44,7 @@ import { RecycleRow, useRecycle } from "./RecycleRow";
 export function OverviewView() {
   const presenting = usePresenting();
   // `parts`: which parts show (parts.ts, Settings > Tools); a hidden one reads nothing, and the size getter (tabs.ts) leaves out its row.
-  const { quotes, search, overview: parts, overviewPowerButtons } = settings.use().productivity;
+  const { search, overview: parts, overviewPowerButtons } = settings.use().productivity;
 
   const { outputs, listOpen: listWanted, device, toggle, pick } = useOutputs(parts.volume);
   // The output list hangs from the volume tile.
@@ -65,7 +64,7 @@ export function OverviewView() {
     if (!extra) return requestSize("overview", null);
     const base = findTab("overview")!.size;
     requestSize("overview", { w: base.w, h: base.h + extra });
-  }, [extra, quotes, search, parts]);
+  }, [extra, search, parts]);
   useEffect(() => () => requestSize("overview", null), []);
 
   return (
@@ -89,7 +88,6 @@ export function OverviewView() {
       {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
       {quick && <QuickControls state={quick} reload={reloadQuick} powerButtons={overviewPowerButtons} />}
       {recycleOn && <RecycleRow bin={bin} reload={reloadBin} />}
-      {quotes && <QuoteLine />}
       {search !== "off" && <SearchLine engine={search} />}
     </div>
   );

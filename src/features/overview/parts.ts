@@ -1,5 +1,5 @@
 // Overview's parts (OverviewView.tsx), each behind a switch in Settings > Tools, To-dos and Overview (#76), and the height they take. Pure.
-// The quote and the web search line keep their own settings (productivity.quotes, productivity.search).
+// The web search line keeps its own setting (productivity.search).
 
 export const OVERVIEW_PARTS = ["clock", "weather", "activity", "focus", "awake", "volume", "brightness", "controls", "recycle"] as const;
 export type OverviewPart = (typeof OVERVIEW_PARTS)[number];

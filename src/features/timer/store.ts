@@ -236,4 +236,4 @@ export function useSecondTick(active: boolean, phase = 0): number {
 }
 
 /** The countdown as the bar and the Overview write it: "24:59", from an hour "1:05:00". */
-export { formatClock } from "../teleprompter/model";
+export { formatClock } from "./formatClock";

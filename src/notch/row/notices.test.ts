@@ -27,23 +27,23 @@ test("track gate", () => {
 });
 
 test("priority", () => {
-  const none = { recording: false, timer: false, ask: false, saved: false, status: false, notice: false, quota: false, track: false, calendar: false, reminder: false, breaks: false, water: false, whatsnew: false };
-  const all = { recording: true, timer: true, ask: true, saved: true, status: true, notice: true, quota: true, track: true, calendar: true, reminder: true, breaks: true, water: true, whatsnew: true };
+  const none = { recording: false, timer: false, ask: false, saved: false, status: false, notice: false, quota: false, track: false, calendar: false, reminder: false, breaks: false, whatsnew: false };
+  const all = { recording: true, timer: true, ask: true, saved: true, status: true, notice: true, quota: true, track: true, calendar: true, reminder: true, breaks: true, whatsnew: true };
   assert.equal(topNotice(all), "recording");
   assert.equal(topNotice({ ...all, recording: false }), "timer");
   assert.equal(topNotice({ ...all, recording: false, timer: false }), "ask");
   assert.equal(topNotice({ ...all, recording: false, timer: false, ask: false }), "saved");
   assert.equal(topNotice({ ...all, recording: false, timer: false, ask: false, saved: false }), "status");
-  assert.equal(topNotice({ ...none, timer: true, status: true, notice: true, quota: true, track: true, reminder: true, water: true }), "timer");
+  assert.equal(topNotice({ ...none, timer: true, status: true, notice: true, quota: true, track: true, reminder: true }), "timer");
   assert.equal(topNotice({ ...none, status: true, notice: true, quota: true, track: true, reminder: true }), "status");
   assert.equal(topNotice({ ...none, notice: true, quota: true, track: true, reminder: true }), "notice");
   assert.equal(topNotice({ ...none, quota: true, track: true, reminder: true }), "quota");
-  assert.equal(topNotice({ ...none, track: true, calendar: true, reminder: true, water: true }), "track");
-  assert.equal(topNotice({ ...none, calendar: true, reminder: true, water: true }), "calendar");
-  assert.equal(topNotice({ ...none, reminder: true, water: true }), "reminder");
-  assert.equal(topNotice({ ...none, breaks: true, water: true, whatsnew: true }), "breaks");
+  assert.equal(topNotice({ ...none, track: true, calendar: true, reminder: true }), "track");
+  assert.equal(topNotice({ ...none, calendar: true, reminder: true }), "calendar");
+  assert.equal(topNotice({ ...none, reminder: true }), "reminder");
+  assert.equal(topNotice({ ...none, breaks: true, whatsnew: true }), "breaks");
   assert.equal(topNotice({ ...none, reminder: true, breaks: true }), "reminder");
-  assert.equal(topNotice({ ...none, water: true, whatsnew: true }), "water");
+  assert.equal(topNotice({ ...none, whatsnew: true }), "whatsnew");
   assert.equal(topNotice({ ...none, whatsnew: true }), "whatsnew");
   assert.equal(topNotice(none), null);
 });

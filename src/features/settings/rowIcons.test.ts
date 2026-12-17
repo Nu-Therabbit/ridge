@@ -15,7 +15,7 @@ const FILES = [
   "features/window/WindowSettings.tsx",
   "features/calendar/CalendarSettings.tsx",
   "features/notices/NoticesSettings.tsx",
-  "features/water/WaterSettings.tsx",
+  "features/overview/ProductivitySettings.tsx",
   "features/system/SystemSettings.tsx",
   "features/breaks/BreaksSettings.tsx",
   "features/settings/BackupSettings.tsx",

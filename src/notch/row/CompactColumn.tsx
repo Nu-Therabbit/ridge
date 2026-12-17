@@ -55,7 +55,7 @@ const TONE: Record<StatusAlert["tone"], string> = { normal: "var(--color-label)"
 /**
  * The notice as an icon on its own line (the notice text is too wide for a column), by the same priority as NoticeLayer: a finished
  * timer's alarm, which dismisses it (after a running recording: its dot, time, pause and stop); the status alert's icon; a live notice's app logo; a due to-do's alarm, which opens the To-dos.
- * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, quota, track, calendar and water notices stay off the column.
+ * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, quota, track and calendar notices stay off the column.
  */
 function useNoticeLine(): Line | null {
   const finished = timer.use().finished;
@@ -68,7 +68,7 @@ function useNoticeLine(): Line | null {
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
-  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, ask: !!ask, saved: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false });
+  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, ask: !!ask, saved: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, whatsnew: false });
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.

@@ -64,7 +64,7 @@ import { fps, useFpsPolling } from "../system/gaming";
 import { PlaceSearch } from "../weather/WeatherView";
 import { ClockLookSettings, TimerLookSettings } from "../timer/LookSettings";
 import { focusSounds, type FocusSound } from "../timer/focusSound";
-import { ProductivitySettings } from "../water/WaterSettings";
+import { ProductivitySettings } from "../overview/ProductivitySettings";
 import { BreaksSettings } from "../breaks/BreaksSettings";
 import { MusicSettings } from "../now-playing/MusicSettings";
 import { setMusic } from "../now-playing/music";
@@ -178,7 +178,6 @@ const sectionPage: Record<string, PageId> = {
   accounts: "accounts",
   tools: "tools",
   todos: "tools",
-  water: "tools",
   themes: "themes",
   design: "themes",
   system: "tools",

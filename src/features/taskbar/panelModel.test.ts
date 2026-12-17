@@ -170,15 +170,15 @@ test("a page goes back to the panel when its radio is gone, and stays while it i
   assert.equal(pageAfter("mixer", { wifi: null, bluetooth: null }), "mixer");
 });
 
-test("the six tools on saved stores and the Converter open in the panel too, the notch-only ones and Find on screen in the notch", () => {
+test("the four tools on saved stores and the Converter open in the panel too, the notch-only ones and Find on screen in the notch", () => {
   // The Converter reads the public rates itself, as in the notch.
-  const saved = ["notes", "todos", "water", "scratchpad", "habits", "clocks", "convert"];
+  const saved = ["notes", "todos", "scratchpad", "clocks", "convert"];
   for (const id of saved) assert.equal(opensInBar(tool(id)), true, id);
   // The notch runs nothing for them: barPanels.ts reads BAR_TOOLS.
   for (const id of saved) assert.equal(BAR_TOOLS.includes(id), false, id);
   // The full-screen tools and Find on screen, a page, stay in the notch.
-  for (const id of ["capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(PANEL_TOOLS.length, 23);
+  for (const id of ["capture", "find"]) assert.equal(opensInBar(tool(id)), false, id);
+  assert.equal(PANEL_TOOLS.length, 21);
 });
 
 test("the pinned tools that work in the bar's window open in its panel too, with nothing of the notch's", () => {

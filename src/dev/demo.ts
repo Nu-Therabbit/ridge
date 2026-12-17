@@ -15,7 +15,6 @@ import { statusAlert } from "../features/status/store";
 import { BUILT_IN_THEMES } from "../features/themes/themes";
 import { timer, timerActions } from "../features/timer/store";
 import { todoActions } from "../features/todos/store";
-import { waterDue } from "../features/water/store";
 import { calendar, calendarDue } from "../features/calendar/store";
 import { usage } from "../features/usage/store";
 import { recording, startRecording, stopRecording, takeShot } from "../features/capture/store";
@@ -46,7 +45,7 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  *   { cmd: "navigate", tool }   open the notch on a tool (a tool id, or settings | setup | whatsnew | find)
  *   { cmd: "open" } { cmd: "close" }
  *   { cmd: "notice", kind }     timer ask capture status-unplug status-bt volume brightness capslock mic todo
- *                               water calendar quota live song whatsnew recording
+ *                               calendar quota live song whatsnew recording
  *   { cmd: "play" } { cmd: "pause" }
  *   { cmd: "lang", code } { cmd: "style", style: notch | capsule | line } { cmd: "edge", edge: top | bottom | left | right }
  *   { cmd: "theme", id }
@@ -69,7 +68,7 @@ const params = new URLSearchParams(location.search);
 /** The dock, in an order that shows the best first. Every tool is on, the Windows-only ones included. */
 const DEMO_TOOLS = [
   "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather", "usage", "system",
-  "calendar", "notices", "capture", "recorder", "camera", "launcher", "water", "scratchpad",
+  "calendar", "notices", "capture", "recorder", "camera", "launcher", "scratchpad",
 ];
 
 /** A finger has no hover: the notch opens on a tap, and an open one stays until a tap outside. */
@@ -318,8 +317,6 @@ function notice(kind: string) {
       return mockStatus.mic();
     case "todo":
       return todoActions.add("Call the dentist", Date.now() - 1000);
-    case "water":
-      return waterDue.set(true);
     case "calendar": {
       const next = calendar.get().data?.events.find((x) => x.start > Date.now() && /meet/i.test(x.description)) ?? calendar.get().data?.events[0];
       if (next) calendarDue.set(next);
@@ -369,7 +366,6 @@ function clearNotices(kind: string) {
   asks.get().forEach((a) => answerAsk(a.id, null));
   dueTasks.get().forEach((x) => todoActions.done(x.id));
   if (kind !== "recording" && recording.get().phase !== "idle") stopRecording();
-  waterDue.set(false);
   calendarDue.set(null);
   demoOffer.on = false;
   update.set((s) => (s.phase === "available" ? { ...s, phase: "current", version: null } : s));

@@ -573,7 +573,7 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
 });
 
 test("the bar offers every tool but the three whose widget opens the same panel, and Find on screen last", () => {
-  assert.equal(TOOL_BUTTONS.length, 24);
+  assert.equal(TOOL_BUTTONS.length, 21);
   for (const id of ["timer", "calendar", "weather"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
   for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "translate"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");

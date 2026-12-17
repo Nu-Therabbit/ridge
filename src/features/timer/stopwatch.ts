@@ -1,7 +1,7 @@
 // The stopwatch: start, pause, laps and what it reads. Pure, so the rules are tested without the app around them; the saved store
 // and its actions are in store.ts.
 
-import { formatClock } from "../teleprompter/model.ts";
+import { formatClock } from "./formatClock.ts";
 
 export interface Stopwatch {
   /** Date.now() of the current run, null while paused or reset. */
