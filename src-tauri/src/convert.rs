@@ -62,7 +62,10 @@ pub async fn open_path(path: String) -> Result<(), String> {
         // The associated app; not through `explorer <file>`, which splits a name with a comma. On an STA thread, as the main
         // thread was, since shell extensions expect one.
         #[cfg(windows)]
-        return crate::launcher::on_sta(move || crate::open_url(&path)).unwrap_or_else(|| Err("open-failed".into()));
+        {
+            crate::terminal::refresh_process_environment();
+            return crate::launcher::on_sta(move || crate::open_url(&path)).unwrap_or_else(|| Err("open-failed".into()));
+        }
         #[cfg(not(windows))]
         crate::open_url(&path)
     })

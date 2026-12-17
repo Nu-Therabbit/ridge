@@ -1,17 +1,19 @@
 //! Terminal tool: one shell session in a Windows pseudo console (ConPTY).
 //! The shell runs as the user; its output only goes to the notch over a channel.
 
-use std::ffi::c_void;
+use std::collections::HashSet;
+use std::ffi::{c_void, OsString};
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
-use windows::core::{w, HSTRING, PWSTR};
+use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON};
@@ -20,7 +22,7 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
 };
 use windows::Win32::Security::{TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY};
-use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
+use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock, SetEnvironmentVariableW};
 use windows::Win32::System::Pipes::{CreatePipe, PeekNamedPipe};
 use windows::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess, InitializeProcThreadAttributeList, OpenProcessToken,
@@ -251,6 +253,95 @@ unsafe fn fresh_environment() -> Option<Environment> {
     Some(Environment(block))
 }
 
+/// Parses a Windows UTF-16 double-NUL-terminated environment block into `(key, value)` pairs.
+fn parse_env_wide(wide: &[u16]) -> Vec<(OsString, OsString)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < wide.len() {
+        let len = wide[i..].iter().position(|&c| c == 0).unwrap_or(wide.len() - i);
+        if len == 0 {
+            break;
+        }
+        let entry = &wide[i..i + len];
+        // Skip cmd's internal drive-working-directory entries like `=C:=C:\...`.
+        if entry[0] != b'=' as u16 {
+            if let Some(eq) = entry.iter().position(|&c| c == b'=' as u16) {
+                if eq > 0 {
+                    out.push((OsString::from_wide(&entry[..eq]), OsString::from_wide(&entry[eq + 1..])));
+                }
+            }
+        }
+        i += len + 1;
+    }
+    out
+}
+
+/// Reads the double-NUL-terminated UTF-16 block from `CreateEnvironmentBlock` into pairs.
+/// Returns an empty list if the terminating double NUL is not found within `MAX_U16`, so callers skip rather than apply a truncated block.
+unsafe fn read_env_block(ptr: *const u16) -> Vec<(OsString, OsString)> {
+    if ptr.is_null() {
+        return Vec::new();
+    }
+    // Find the terminating double NUL (bounded so a malformed block can never scan forever).
+    const MAX_U16: usize = 512 * 1024;
+    let mut len = 0usize;
+    let mut found = false;
+    while len + 1 < MAX_U16 {
+        let a = *ptr.add(len);
+        let b = *ptr.add(len + 1);
+        len += 1;
+        if a == 0 && b == 0 {
+            len += 1;
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return Vec::new();
+    }
+    parse_env_wide(std::slice::from_raw_parts(ptr, len))
+}
+
+/// Computes variables to set and previously tracked variables to remove, plus the updated tracked key set (#222).
+fn env_diff<'a>(
+    tracked: &HashSet<String>,
+    fresh: &'a [(OsString, OsString)],
+    current: impl Fn(&OsString) -> Option<OsString>,
+) -> (Vec<(&'a OsString, &'a OsString)>, Vec<String>, HashSet<String>) {
+    let mut next_keys = HashSet::with_capacity(fresh.len());
+    let mut to_set = Vec::new();
+    for (k, v) in fresh {
+        next_keys.insert(k.to_string_lossy().to_ascii_lowercase());
+        if current(k).as_ref() != Some(v) {
+            to_set.push((k, v));
+        }
+    }
+    let mut to_remove: Vec<String> = tracked.iter().filter(|old| !next_keys.contains(*old)).cloned().collect();
+    to_remove.sort();
+    (to_set, to_remove, next_keys)
+}
+
+/// Refreshes Crest's own process environment from the current user and system registry blocks (`CreateEnvironmentBlock`),
+/// so apps launched via `ShellExecuteW` / `ShellExecuteExW` see variables added, changed or removed after Crest started (#222).
+pub(crate) fn refresh_process_environment() {
+    static TRACKED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let lock = TRACKED.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut tracked = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(env) = (unsafe { fresh_environment() }) else { return };
+    let pairs = unsafe { read_env_block(env.0 as *const u16) };
+    if pairs.is_empty() {
+        return;
+    }
+    let (to_set, to_remove, next_keys) = env_diff(&tracked, &pairs, |k| std::env::var_os(k));
+    for (k, v) in to_set {
+        let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(k.as_os_str()), &HSTRING::from(v.as_os_str())) };
+    }
+    for old in to_remove {
+        let _ = unsafe { SetEnvironmentVariableW(&HSTRING::from(old.as_str()), PCWSTR::null()) };
+    }
+    *tracked = next_keys;
+}
+
 fn spawn(exe: &Path, command_line: &str, cwd: &Path, size: COORD) -> windows::core::Result<(Pty, File)> {
     unsafe {
         let (mut in_read, mut in_write, mut out_read, mut out_write) = (HANDLE::default(), HANDLE::default(), HANDLE::default(), HANDLE::default());
@@ -371,7 +462,9 @@ pub fn terminal_clipboard_text() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::expand_env;
+    use super::{env_diff, expand_env, parse_env_wide};
+    use std::collections::{HashMap, HashSet};
+    use std::ffi::OsString;
 
     #[test]
     fn start_folder_expands_variables() {
@@ -380,5 +473,56 @@ mod tests {
         assert_eq!(expand_env(r"%CREST_NOT_SET%\src"), r"%CREST_NOT_SET%\src");
         assert_eq!(expand_env("50%"), "50%");
         assert_eq!(expand_env(r"D:\a b"), r"D:\a b");
+    }
+
+    #[test]
+    fn parses_windows_unicode_environment_blocks() {
+        let mut wide: Vec<u16> = Vec::new();
+        for s in ["=C:=C:\\Users", "CREST_TEST=hello", "COMPLEX=a=b=c", "EMPTY="] {
+            wide.extend(s.encode_utf16());
+            wide.push(0);
+        }
+        wide.push(0);
+        // Trailing garbage after double-NUL must be ignored.
+        wide.extend("IGNORED=1".encode_utf16());
+        wide.push(0);
+        let pairs = parse_env_wide(&wide);
+        assert_eq!(
+            pairs,
+            vec![
+                (OsString::from("CREST_TEST"), OsString::from("hello")),
+                (OsString::from("COMPLEX"), OsString::from("a=b=c")),
+                (OsString::from("EMPTY"), OsString::from("")),
+            ]
+        );
+    }
+
+    #[test]
+    fn env_diff_plans_adds_updates_and_removals() {
+        let tracked: HashSet<String> = ["keep", "update", "removed"].into_iter().map(String::from).collect();
+        let current: HashMap<String, OsString> = [
+            ("keep", "same"),
+            ("update", "old"),
+            ("removed", "gone"),
+            ("process_only", "untouched"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), OsString::from(v)))
+        .collect();
+        let fresh = vec![
+            (OsString::from("KEEP"), OsString::from("same")),
+            (OsString::from("UPDATE"), OsString::from("new")),
+            (OsString::from("ADDED"), OsString::from("val")),
+        ];
+        let (to_set, to_remove, next_keys) = env_diff(&tracked, &fresh, |k| current.get(&k.to_string_lossy().to_ascii_lowercase()).cloned());
+        assert_eq!(
+            to_set,
+            vec![
+                (&OsString::from("UPDATE"), &OsString::from("new")),
+                (&OsString::from("ADDED"), &OsString::from("val")),
+            ]
+        );
+        assert_eq!(to_remove, vec!["removed".to_owned()]);
+        assert_eq!(next_keys, ["keep", "update", "added"].into_iter().map(String::from).collect());
     }
 }
