@@ -47,7 +47,6 @@ export function MusicSettings() {
             <Switch label={t("Mit der Songtext-Taste")} checked={music.closedFollowsButton} onChange={(closedFollowsButton) => setMusic({ closedFollowsButton })} />
           </Row>
         )}
-        {/* The Mac sends no audio levels, so the looks would only move on their own. */}
         {<Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>
             <Segmented
               id="music-eq-style"

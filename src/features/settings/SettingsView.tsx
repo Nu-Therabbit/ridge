@@ -263,8 +263,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const taskbarShown = useTaskbarShown();
   const material = design.use() === "material";
   const reduced = useReducedMotion() === true;
-  // Resources reads Windows' counters, and live notices have no Mac version (the tool is in WINDOWS_ONLY, src/notch/tabs.ts). The
-  // Taskbar's pages show only where the bar can run.
+  // The Taskbar's pages show only where the bar can run.
   const pages = allPages.filter((p) => scopeOf(p.id) !== "taskbar" || taskbarShown);
   // A page the list does not show (the Taskbar's, once they hide) falls back to its scope's first, then General.
   const page = pages.some((p) => p.id === saved[saved.scope]) ? saved[saved.scope] : (pages.find((p) => scopeOf(p.id) === saved.scope)?.id ?? "general");
@@ -1108,7 +1107,7 @@ function Display() {
         </Row>
       )}
       {/* With one screen the switch shows only while on, so it can go off. */}
-      {monitors.length > 1 || d.brightnessAll && (
+      {(monitors.length > 1 || d.brightnessAll) && (
         <Row icon="brightness_5" label={t("Gleiche Helligkeit auf allen Bildschirmen")} hint={t("Der Helligkeitsregler stellt jeden Bildschirm ein: externe Monitore über DDC/CI, den Laptop-Bildschirm über Windows")}>
           <Switch label={t("Gleiche Helligkeit auf allen Bildschirmen")} checked={d.brightnessAll} onChange={(brightnessAll) => updateSettings((cur) => ({ display: { ...cur.display, brightnessAll } }))} />
         </Row>
@@ -1160,7 +1159,6 @@ function Display() {
       <Row icon="data_usage" label={t("Hinweis bei Kontingent 70 und 90 %")} hint={t("Braucht den Teil AI-Nutzung")}>
         <Switch label={t("Hinweis bei Kontingent 70 und 90 %")} checked={s.closed.quotaAlerts} onChange={(quotaAlerts) => updateSettings((cur) => ({ closed: { ...cur.closed, quotaAlerts } }))} />
       </Row>
-      {/* The status events (power, network, Bluetooth, volume, brightness, lock keys) have no Mac backend; hiding Windows' own flyout is Windows' only. */}
       {<>
           <Row icon="notification_important" label={t("Statusmeldungen")} />
           {statusAlerts.map(([k, label, hint, icon]) => (
@@ -1212,7 +1210,6 @@ function Display() {
             </Row>
           )}
         </>}
-      {/* Hardware readings and FPS have no Mac backend yet. */}
       {<>
           <Row icon="sports_esports"
             label={t("Gaming-Modus")}
@@ -1300,8 +1297,6 @@ function ShapePreview({ d }: { d: string }) {
     </svg>
   );
 }
-
-/** Closed-row parts fed by Windows-only code (hardware readings, the Bluetooth batteries). */
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {

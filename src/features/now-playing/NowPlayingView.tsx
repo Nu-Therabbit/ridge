@@ -493,7 +493,7 @@ function IconButton(props: { label: string; onClick: () => void; children: React
   );
 }
 
-/** No player: what to check when one plays but Ridge does not see it, the commonest reason first (Spotify's overlay, the Mac's Automation permission). */
+/** No player: what to check when one plays but Ridge does not see it, the commonest reason first (Spotify's overlay). */
 function Empty() {
   return (
     <EmptyState

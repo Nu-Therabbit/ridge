@@ -225,7 +225,7 @@ export function Notch() {
   const broken = glassBroken.use();
   const shot = snapshot.use();
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
-  const armed = themes.glass || shot.ready && !broken;
+  const armed = (themes.glass || shot.ready) && !broken;
   // Each store hook runs on every render, as for `urgent` above.
   const presentingMode = usePresenting();
   const sharing = privacy.use().screen;

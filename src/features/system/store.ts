@@ -208,7 +208,6 @@ function wantedBesidesTemps(): boolean {
   return s.tools.some((x) => x.id === "system" && x.enabled) || s.gaming.mode !== "off" || (s.closed.parts.readings && rowVisible.get()) || barParts.get().includes("readings") || barParts.get().includes("processes");
 }
 
-// system_stats has no Mac backend.
 const wanted = () => wantedBesidesTemps() || barParts.get().includes("temps");
 
 /**

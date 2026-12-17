@@ -1,6 +1,6 @@
 // Settings model of the closed notch's row: which parts show and in what order. Pure, so the saved shape can be repaired (and tested) without the app around it.
 
-export const PART_IDS = ["timer", "rings", "title", "readings", "equalizer", "clock", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread", ] as const;
+export const PART_IDS = ["timer", "rings", "title", "readings", "equalizer", "clock", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread"] as const;
 export type PartId = (typeof PART_IDS)[number];
 /** Widgets of Ridge's bar alone: the closed row draws nothing for them, and its settings do not list them. */
 export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "keepawake", "unread"];

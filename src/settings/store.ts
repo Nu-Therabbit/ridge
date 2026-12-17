@@ -310,12 +310,17 @@ interface Removed {
   wallpapers?: unknown;
   files?: unknown;
   pomelo?: unknown;
+  discord?: unknown;
+  github?: unknown;
+  leetcode?: unknown;
+  cloudflare?: unknown;
+  screenTime?: unknown;
 }
 
 /** A base currency Ridge offers, or "" for the region's. */
 const normalizeBase = (b: unknown): string => (typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "");
 
-function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, ...s }: Settings & Removed): Settings {
+function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Tools Ridge no longer has go, plugins' (`plugin:<id>`) among them.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id));
@@ -354,7 +359,7 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
     presentation: { ...defaults.presentation, ...s.presentation },
-    updates: { ...defaults.updates, ...s.updates },
+    updates: { auto: s.updates?.auto ?? defaults.updates.auto },
     timer: {
       ...defaults.timer,
       ...s.timer,
@@ -366,8 +371,8 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       longBreak: s.timer?.longBreak === true,
     },
     productivity: {
-      ...defaults.productivity,
-      ...s.productivity,
+      reminderSound: s.productivity?.reminderSound ?? defaults.productivity.reminderSound,
+      nlDates: s.productivity?.nlDates ?? defaults.productivity.nlDates,
       search: normalizeSearch(s.productivity?.search),
       overview: normalizeOverviewParts(s.productivity?.overview),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
