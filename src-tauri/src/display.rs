@@ -830,19 +830,21 @@ pub(crate) fn put(window: &WebviewWindow, wanted: Option<&str>, c: &Config, line
         let (x, top) = at.position(monitor_px, size);
         window.set_position(PhysicalPosition::new(monitor.position().x + x, monitor.position().y + top))
     };
-    // The first move changes the window's DPI. Centre it for the size it will have there, not for its old monitor:
+    // The first move can change the window's DPI. Centre it for the size it will have there, not for its old monitor:
     // otherwise the notch (and the mirror moving the other way) can jump out from under the pointer before the next pass.
     if (window.scale_factor()? - monitor.scale_factor()).abs() > 0.001 {
         move_to(physical_size(logical, monitor.scale_factor()))?;
     }
-    // Check the actual size after the DPI change. Windows can resize the window itself during that move.
-    let mut size = window.outer_size()?;
-    let (w, h) = physical_size(logical, window.scale_factor()?);
-    if (size.width as i32 - w).abs() > 2 || (size.height as i32 - h).abs() > 2 {
-        window.set_size(LogicalSize::new(logical.0, logical.1))?;
-        size = window.outer_size()?;
+    // The move below can itself trigger the DPI change. Windows resizes from the top left, so centre again at the new size.
+    for _ in 0..2 {
+        let mut size = window.outer_size()?;
+        let (w, h) = physical_size(logical, window.scale_factor()?);
+        if (size.width as i32 - w).abs() > 2 || (size.height as i32 - h).abs() > 2 {
+            window.set_size(LogicalSize::new(logical.0, logical.1))?;
+            size = window.outer_size()?;
+        }
+        move_to((size.width as i32, size.height as i32))?;
     }
-    move_to((size.width as i32, size.height as i32))?;
     Ok(())
 }
 
