@@ -12,9 +12,12 @@
 //! A forward waits on Explorer at most `FORWARD_MS`, so no app waits long on a busy Explorer through Crest. Crest's own appbar
 //! calls (explorer.rs, auto-hide) are the exception: they wait for Explorer's answer as they did before the spy.
 //!
-//! The icons that pass are kept for the bars (`apply`), all but Crest's own, with their pictures, which a worker thread makes
-//! from a copy of each app's icon. The bars hear the list `EMIT_MS` after it changes, and a click on one reaches its app as from
-//! Windows' tray (`taskbar_tray_click`). Without the spy's window there are no icons.
+//! The icons that pass are kept for the bars (`apply_with_pending`), all but Crest's own, with their pictures, which a worker thread
+//! makes from a copy of each app's icon. The bars hear the list `EMIT_MS` after it changes, and a click on one reaches its app as from
+//! Windows' tray (`taskbar_tray_click`). Beyond the initial `TaskbarCreated` broadcast (`announce`), an icon first learned via
+//! `NIM_MODIFY` without a known version or callback posts a targeted `TaskbarCreated` (`ask_reregister`) to its window once Explorer
+//! accepts the change (or does not answer), so the app can re-register with its callback and version. Without the spy's window there
+//! are no icons.
 //!
 //! The spy runs while a zone holds the tray (`taskbar_tray_on`) and the bar's thread runs (mod.rs). Its thread never waits on the
 //! main thread, never takes explorer's lock and holds no lock across a forward, during which the messages sent to it run (an
@@ -28,6 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde::Serialize;
@@ -85,8 +89,8 @@ static SPY: AtomicIsize = AtomicIsize::new(0);
 static CLASS: Once = Once::new();
 /// For the spy's emits.
 pub(super) static APP: OnceLock<AppHandle> = OnceLock::new();
-/// The icons, their pictures, the rect last clicked and what the bars last heard.
-static STORE: Mutex<Store> = Mutex::new(Store { icons: Vec::new(), images: BTreeMap::new(), clicked: None, sent: Vec::new() });
+/// The icons, their pictures, pending versions, the rect last clicked and what the bars last heard.
+static STORE: Mutex<Store> = Mutex::new(Store { icons: Vec::new(), pending_versions: Vec::new(), images: BTreeMap::new(), clicked: None, sent: Vec::new() });
 /// The menu a right click asked for: its app's process, the bar that sent the click and how many of the app's pop-up menus are
 /// open. Set by `taskbar_tray_click`, taken by `on_menu` and `on_front` from the bar's thread (mod.rs) when the menu is over.
 static MENU: Mutex<Option<Menu>> = Mutex::new(None);
@@ -110,10 +114,19 @@ thread_local! {
     /// passes icons on to the first `Shell_TrayWnd`, which the spy is, would hand each copy straight back, copied back again until
     /// the stack ran out. Only the same bytes are that echo: another app's message arriving meanwhile goes its way as usual.
     static COPYING: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    /// Per-window debounce for targeted `TaskbarCreated` re-registration requests when an unknown icon arrives via `NIM_MODIFY` (#224).
+    static ASKED_CREATED: RefCell<HashMap<u32, Instant>> = RefCell::new(HashMap::new());
 }
+
+/// Minimum interval between targeted `TaskbarCreated` asks for the same window handle (#224).
+const REREGISTER_COOLDOWN: Duration = Duration::from_secs(10);
+/// Cap on remembered `NIM_SETVERSION` messages for icons not yet in `Store::icons`.
+const MAX_PENDING_VERSIONS: usize = 64;
 
 struct Store {
     icons: Vec<Entry>,
+    /// `NIM_SETVERSION` seen before its icon's `NIM_ADD` / `NIM_MODIFY`, applied once the icon appears (#224).
+    pending_versions: Vec<(IconKey, u32)>,
     /// PNGs by a hash of their bytes, the `img` of the icons that show them.
     images: BTreeMap<String, Vec<u8>>,
     /// In physical screen px: the answer to the icon position request.
@@ -461,9 +474,11 @@ unsafe fn vanish(spy: HWND) {
     {
         let mut store = store();
         store.icons.clear();
+        store.pending_versions.clear();
         store.images.clear();
         store.clicked = None;
     }
+    ASKED_CREATED.with_borrow_mut(HashMap::clear);
     publish();
     if ANNOUNCED.replace(0) != 0 {
         if UNHEARD.replace(false) {
@@ -571,7 +586,7 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
             if COPYING.with_borrow(|c| c.as_deref() == Some(bytes)) {
                 return 1;
             }
-            keep(spy, op, icon);
+            let reregister = keep(spy, op, icon);
             // Another program's tray keeps its icons too; Explorer's answer is the one that goes back.
             let outer = COPYING.replace(Some(bytes.to_vec()));
             for other in other_trays() {
@@ -589,6 +604,9 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
                 let copy = COPYDATASTRUCT { dwData: data.dwData, cbData: again.len() as u32, lpData: again.as_ptr() as *mut _ };
                 return forward(WM_COPYDATA, wparam, LPARAM(&copy as *const COPYDATASTRUCT as isize), false);
             }
+            if let Some(hwnd) = should_reregister(reregister, answer) {
+                ask_reregister(hwnd);
+            }
             answer.unwrap_or(0)
         }
         Msg::Other => forward(WM_COPYDATA, wparam, lparam, false),
@@ -596,9 +614,16 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
 }
 
 /// Whether Explorer said no to adding an icon. Explorer refuses an add of an icon it has (the same window and id, or GUID),
-/// and it has every icon: the spy passes each one on, and only Crest's own `TaskbarCreated` (`announce`) asks for them again.
+/// and it has every icon: the spy passes each one on, and Crest's `TaskbarCreated` messages (`announce` and `ask_reregister`)
+/// are what ask apps to register them again.
 fn add_refused(op: IconOp, answer: Option<isize>) -> bool {
     op == IconOp::Add && answer == Some(0)
+}
+
+/// Whether a targeted `TaskbarCreated` should go out after Explorer has answered the `NIM_MODIFY`: skipped when Explorer
+/// explicitly refused (`Some(0)`), since Explorer does not have that icon; still sent on a non-zero answer or `None`.
+fn should_reregister(hwnd: Option<u32>, answer: Option<isize>) -> Option<u32> {
+    hwnd.filter(|_| answer != Some(0))
 }
 
 /// Whether an icon message that apps send again on `TaskbarCreated` never reached Explorer: none answered in time, or there
@@ -607,50 +632,117 @@ fn unheard(op: IconOp, answer: Option<isize>) -> bool {
     answer.is_none() && matches!(op, IconOp::Add | IconOp::Modify | IconOp::SetVersion)
 }
 
+/// Asks one icon's owning window to re-register via a targeted `TaskbarCreated` (debounced per window), posted asynchronously
+/// so the app handles it after its own `Shell_NotifyIcon` call returns (#224).
+fn ask_reregister(hwnd: u32) {
+    if hwnd == 0 {
+        return;
+    }
+    let now = Instant::now();
+    let send = ASKED_CREATED.with_borrow_mut(|asked| {
+        if asked.get(&hwnd).is_some_and(|t| now.duration_since(*t) < REREGISTER_COOLDOWN) {
+            return false;
+        }
+        asked.retain(|_, t| now.duration_since(*t) < REREGISTER_COOLDOWN * 6);
+        asked.insert(hwnd, now);
+        true
+    });
+    if !send {
+        return;
+    }
+    let msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    if msg != 0 {
+        let _ = unsafe { PostMessageW(Some(handle(hwnd)), msg, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 /// An icon message into the store. The app may destroy its icon once its call returns, so the picture is copied here and made
-/// into a PNG on the worker; a handle that cannot be copied leaves the picture there is, and 0 takes it away.
-fn keep(spy: HWND, op: IconOp, data: IconData) {
+/// into a PNG on the worker; a handle that cannot be copied leaves the picture there is, and 0 takes it away. Returns the owning
+/// window handle when `copy_data` should ask it to re-register after Explorer answers.
+fn keep(spy: HWND, op: IconOp, data: IconData) -> Option<u32> {
     let owner = window_pid(handle(data.hwnd));
     let picture = data.hicon.filter(|_| matches!(op, IconOp::Add | IconOp::Modify));
     let asked = data.key.clone();
-    let (changed, key) = {
-        let mut store = store();
-        let changed = apply(&mut store.icons, op, data, owner, std::process::id());
-        prune(&mut store);
-        (changed, find(&store.icons, &asked).map(|i| store.icons[i].key.clone()))
+    let (changed, reregister, key) = {
+        let mut guard = store();
+        let store = &mut *guard;
+        let (changed, reregister) = apply_with_pending(&mut store.icons, &mut store.pending_versions, op, data, owner, std::process::id());
+        prune(store);
+        (changed, reregister, find(&store.icons, &asked).map(|i| store.icons[i].key.clone()))
     };
     if changed {
         arm(spy);
     }
-    let (Some(key), Some(picture)) = (key, picture) else { return };
+    let (Some(key), Some(picture)) = (key, picture) else { return reregister };
     let copy = match picture {
         0 => None,
         // Sign-extended as a window handle (`handle`).
         h => match unsafe { CopyIcon(HICON(h as i32 as isize as _)) } {
             Ok(copy) => Some(Copied(copy)),
-            Err(_) => return,
+            Err(_) => return reregister,
         },
     };
     // A worker that has ended hands the copy back in the error, which drops and destroys it.
     WORKER.with_borrow(|worker| worker.as_ref().map(|w| w.send((key, copy))));
+    reregister
+}
+
+/// Applies an icon message to the icons (convenience wrapper without pending versions for tests).
+#[cfg(test)]
+fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own_pid: u32) -> bool {
+    let mut pending = Vec::new();
+    apply_with_pending(icons, &mut pending, op, data, owner_pid, own_pid).0
+}
+
+fn take_pending(pending: &mut Vec<(IconKey, u32)>, key: &IconKey, hwnd: u32, uid: u32) -> Option<u32> {
+    let pos = pending.iter().position(|(k, _)| match k {
+        IconKey::Id { hwnd: h, uid: u } => *h == hwnd && *u == uid,
+        other => other == key,
+    })?;
+    Some(pending.remove(pos).1)
 }
 
 /// Applies an icon message to the icons, as Windows' tray does: an add or a change of an icon it does not have adds it, if its
-/// window is there and is not Crest's (`own_pid`) nor Windows' own (`windows_own`); a version is kept for the clicks. Whether what
-/// the bars show changed.
-fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own_pid: u32) -> bool {
+/// window is there and is not Crest's (`own_pid`) nor Windows' own (`windows_own`); a version is kept for the clicks (and a
+/// `NIM_SETVERSION` seen before its icon appears is held in `pending` until it does). Returns whether what the bars show changed,
+/// and `Some(hwnd)` when an unknown icon is first learned via `NIM_MODIFY` without a known version or callback (#224).
+fn apply_with_pending(
+    icons: &mut Vec<Entry>,
+    pending: &mut Vec<(IconKey, u32)>,
+    op: IconOp,
+    data: IconData,
+    owner_pid: u32,
+    own_pid: u32,
+) -> (bool, Option<u32>) {
     let before = visible(icons);
+    let mut reregister = None;
     match (op, find(icons, &data.key)) {
         (IconOp::Delete, Some(at)) => {
-            icons.remove(at);
+            let removed = icons.remove(at);
+            let _ = take_pending(pending, &removed.key, removed.hwnd, removed.uid);
+        }
+        (IconOp::Delete, None) => {
+            let _ = take_pending(pending, &data.key, data.hwnd, data.uid);
         }
         (IconOp::SetVersion, Some(at)) => icons[at].version = data.version.unwrap_or(icons[at].version),
+        (IconOp::SetVersion, None) => {
+            if let Some(ver) = data.version {
+                if let Some(entry) = pending.iter_mut().find(|(k, _)| *k == data.key) {
+                    entry.1 = ver;
+                } else {
+                    if pending.len() >= MAX_PENDING_VERSIONS {
+                        pending.remove(0);
+                    }
+                    pending.push((data.key, ver));
+                }
+            }
+        }
         (IconOp::Add | IconOp::Modify, at) => {
             let at = match at {
                 // A GUID icon added again from Crest's own window becomes Crest's: it leaves, as one never stays.
                 Some(at) if data.hwnd != 0 && owner_pid == own_pid => {
                     icons.remove(at);
-                    return before != visible(icons);
+                    return (before != visible(icons), None);
                 }
                 // Its window again, as ManagedShell refreshes it: a GUID icon may come back from a new window and id.
                 Some(at) if data.hwnd != 0 => {
@@ -662,8 +754,12 @@ fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own
                     at
                 }
                 Some(at) => at,
-                None if owner_pid == 0 || owner_pid == own_pid || windows_own(&data.key) => return false,
+                None if owner_pid == 0 || owner_pid == own_pid || windows_own(&data.key) => return (false, None),
                 None => {
+                    let pending_ver = take_pending(pending, &data.key, data.hwnd, data.uid);
+                    if op == IconOp::Modify && (pending_ver.is_none() || data.callback.unwrap_or(0) == 0) {
+                        reregister = Some(data.hwnd);
+                    }
                     let guid = match data.key {
                         IconKey::Guid(g) => Some(g),
                         IconKey::Id { .. } => None,
@@ -677,7 +773,7 @@ fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own
                         hwnd: data.hwnd,
                         uid: data.uid,
                         callback: 0,
-                        version: 0,
+                        version: pending_ver.unwrap_or(0),
                         tip: String::new(),
                         hidden: false,
                         img_key: None,
@@ -698,7 +794,7 @@ fn apply(icons: &mut Vec<Entry>, op: IconOp, data: IconData, owner_pid: u32, own
         }
         _ => {}
     }
-    before != visible(icons)
+    (before != visible(icons), reregister)
 }
 
 /// Windows' own volume, network and power icons (`7820AE73`..`75`, as ManagedShell lists them): on some versions (23H2) Explorer
@@ -1102,5 +1198,52 @@ mod tests {
     fn a_forward_never_waits_long() {
         assert!(FORWARD_MS <= 500);
         assert_eq!(FORWARD_FLAGS, SMTO_ABORTIFHUNG | SMTO_NORMAL);
+    }
+
+    #[test]
+    fn a_set_version_before_the_icon_appears_is_remembered_and_applied() {
+        let mut icons = Vec::new();
+        let mut pending = Vec::new();
+        // SetVersion arrives before Crest knows the icon (missed Add / race): saved in pending.
+        let set = IconData { version: Some(4), ..icon(None, None) };
+        let (changed, reregister) = apply_with_pending(&mut icons, &mut pending, IconOp::SetVersion, set, APP, CREST);
+        assert!(!changed);
+        assert_eq!(reregister, None);
+        assert_eq!(pending.len(), 1);
+        // Once the icon arrives via Modify with callback, it inherits version 4 and emits NIN_SELECT on left click.
+        let modify = IconData { callback: Some(0x8007), ..icon(Some("Xbox"), None) };
+        let (changed, reregister) = apply_with_pending(&mut icons, &mut pending, IconOp::Modify, modify, APP, CREST);
+        assert!(changed);
+        assert_eq!(reregister, None);
+        assert!(pending.is_empty());
+        assert_eq!(icons[0].version, 4);
+        assert_eq!(click_messages(Button::Left, icons[0].version).last(), Some(&NIN_SELECT));
+    }
+
+    #[test]
+    fn an_icon_first_learned_from_modify_asks_its_window_to_reregister() {
+        let mut icons = Vec::new();
+        let mut pending = Vec::new();
+        // First seen via Modify with no prior Add/SetVersion: asks the owning window to re-register.
+        let (changed, reregister) = apply_with_pending(&mut icons, &mut pending, IconOp::Modify, icon(Some("Steam"), None), APP, CREST);
+        assert!(changed);
+        assert_eq!(reregister, Some(0x1234));
+        assert_eq!(icons[0].version, 0);
+        // Subsequent Modify on the now-known icon does not re-ask.
+        let (_, reregister2) = apply_with_pending(&mut icons, &mut pending, IconOp::Modify, icon(Some("Steam 2"), None), APP, CREST);
+        assert_eq!(reregister2, None);
+        // Delete clears any pending version for an unknown icon.
+        apply_with_pending(&mut icons, &mut pending, IconOp::SetVersion, IconData { key: IconKey::Id { hwnd: 0x9999, uid: 1 }, hwnd: 0x9999, uid: 1, version: Some(4), ..icon(None, None) }, APP, CREST);
+        assert_eq!(pending.len(), 1);
+        apply_with_pending(&mut icons, &mut pending, IconOp::Delete, IconData { key: IconKey::Id { hwnd: 0x9999, uid: 1 }, hwnd: 0x9999, uid: 1, ..icon(None, None) }, APP, CREST);
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn reregister_is_skipped_only_when_explorer_refuses_the_modify() {
+        assert_eq!(should_reregister(Some(0x1234), Some(0)), None);
+        assert_eq!(should_reregister(Some(0x1234), Some(1)), Some(0x1234));
+        assert_eq!(should_reregister(Some(0x1234), None), Some(0x1234));
+        assert_eq!(should_reregister(None, Some(1)), None);
     }
 }
