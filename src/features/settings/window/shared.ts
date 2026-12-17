@@ -15,6 +15,7 @@ import { backupFiles } from "../../../platform/services";
 import { vault } from "../../../platform/vault";
 import { settings } from "../../../settings/store";
 import { calendar, refreshCalendar } from "../../calendar/store";
+import { coexistencePaused } from "../../coexistence/store";
 import { discordState, reconnectDiscord } from "../../discord/store";
 import { github, refreshGithub } from "../../github/store";
 import { hotkeysResting, shortcutResult } from "../../launcher/store";
@@ -59,6 +60,7 @@ export const sharedStores: Record<string, Shared> = {
   monitors,
   restored,
   sourceStatus,
+  coexistencePaused,
 };
 
 /** A request from the settings window or the bar, carried out here in the notch by the function the window called. */

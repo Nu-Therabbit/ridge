@@ -2243,6 +2243,15 @@ export const windowShell = {
     if (isNative) void invoke("crash_log", { text });
   },
 };
+
+export const coexistence = {
+  paused: (): Promise<boolean> => (isNative && !noWinApis ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
+  onPaused: (handler: (paused: boolean) => void): (() => void) => {
+    if (!isNative || noWinApis) return () => {};
+    const off = listen<boolean>("coexistence://paused", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+};
 // ---------- Screen Time (src-tauri/src/screentime.rs) ----------
 
 /** One app's day: its name, its exe's path (null on a Mac) and its seconds in front for each local hour, 24 of them. */

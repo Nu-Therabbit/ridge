@@ -5,6 +5,7 @@ import { clipboard } from "../../platform/clipboard";
 import { noticeWindowsShot } from "../capture/store";
 import { notchOpen } from "../../notch/useNotchState";
 import { settings } from "../../settings/store";
+import { coexistencePaused } from "../coexistence/store";
 import { focusMode } from "../../notch/focus";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
@@ -143,6 +144,7 @@ export function startStatusWatch() {
   // Hidden by the hide shortcut; a window rule's hiding comes as `screen`.
   let windowHidden = false;
   const configure = () => {
+    const paused = coexistencePaused.get();
     const alerts = settings.get().closed.statusAlerts;
     const inFocus = focusMode.get();
     const quiet = inFocus || fullscreen.get();
@@ -152,12 +154,13 @@ export function startStatusWatch() {
     // Off, the watcher forgets the devices; the next scan is a new baseline, so the ones remembered here would hide a reconnect.
     if (!alerts.bt) devices.clear();
     const keys = !inFocus && (!fullscreen.get() || alerts.everywhere);
-    const c = { ddc: alerts.brightness, locks: alerts.lock && keys, insert: alerts.insert && keys, bt: alerts.bt, volume: alerts.volume, mic: alerts.mic, focus: alerts.focus && !quiet, hideOsd: osdHidden(alerts, { focus: inFocus, fullscreen: fullscreen.get(), hidden: screen.get() === "hide" || windowHidden }), osdArmed: osdArmed(alerts), brightnessAll: settings.get().display.brightnessAll };
+    const c = { ddc: alerts.brightness, locks: alerts.lock && keys, insert: alerts.insert && keys, bt: alerts.bt, volume: alerts.volume, mic: alerts.mic, focus: alerts.focus && !quiet, hideOsd: !paused && osdHidden(alerts, { focus: inFocus, fullscreen: fullscreen.get(), hidden: screen.get() === "hide" || windowHidden }), osdArmed: !paused && osdArmed(alerts), brightnessAll: settings.get().display.brightnessAll };
     if (JSON.stringify(c) === sent) return;
     sent = JSON.stringify(c);
     status.configure(c);
   };
   settings.subscribe(configure);
+  coexistencePaused.subscribe(configure);
   focusMode.subscribe(configure);
   fullscreen.subscribe(configure);
   screen.subscribe(configure);

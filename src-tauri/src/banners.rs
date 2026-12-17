@@ -33,14 +33,15 @@ const SOUND_MARK: PCWSTR = w!("RidgeMutedSound");
 /// A per-app setting Ridge turns off for the apps whose notices it shows: the value Windows reads, Ridge's mark on what
 /// it changed, whether the app still has Windows' default (one the user set is not Ridge's to mark), and turning it off.
 struct Switch {
+    is_banner: bool,
     value: PCWSTR,
     mark: PCWSTR,
     at_default: fn(&HSTRING) -> bool,
     turn_off: fn(&HSTRING) -> Result<(), String>,
 }
 
-const BANNERS: Switch = Switch { value: BANNER, mark: MARK, at_default: banner_on, turn_off: banner_off };
-const SOUNDS: Switch = Switch { value: SOUND, mark: SOUND_MARK, at_default: sound_default, turn_off: sound_off };
+const BANNERS: Switch = Switch { is_banner: true, value: BANNER, mark: MARK, at_default: banner_on, turn_off: banner_off };
+const SOUNDS: Switch = Switch { is_banner: false, value: SOUND, mark: SOUND_MARK, at_default: sound_default, turn_off: sound_off };
 
 /// The banner is on unless the value says 0.
 fn banner_on(key: &HSTRING) -> bool {
@@ -68,6 +69,7 @@ static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[tauri::command(async)]
 pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let hide = hide && !crate::coexistence::is_paused();
     // The Store build's banners go off in Settings, which leaves the same empty window behind.
     empty_banner::watch(hide);
     if cfg!(feature = "store") {
@@ -84,6 +86,7 @@ pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn notices_sounds(mute: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let mute = mute && !crate::coexistence::is_paused();
     if cfg!(feature = "store") {
         return Err("store".into());
     }
@@ -103,6 +106,13 @@ fn set(root: &str, s: &Switch, off: bool, apps: Vec<String>) -> Result<(), Strin
     for app in &apps {
         let key = HSTRING::from(format!(r"{root}\{app}"));
         if exists(&key) && (s.at_default)(&key) {
+            if root == SETTINGS {
+                if s.is_banner {
+                    crate::coexistence::record_banner(app, read(&key, BANNER), Some(0));
+                } else {
+                    crate::coexistence::record_sound(app, None, Some(String::new()));
+                }
+            }
             // Mark first: a mark without the value only restores Windows' default.
             let done = write(&key, s.mark, 1).and_then(|()| (s.turn_off)(&key));
             if first.is_ok() {
@@ -128,12 +138,39 @@ fn restore_in(root: &str) {
 }
 
 fn unmark(root: &str, sub: &str, s: &Switch) {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
     let key = HSTRING::from(format!(r"{root}\{sub}"));
-    // No value is Windows' default: banners on, its own sound.
-    unsafe {
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.value);
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.mark);
+    // Only restore Windows' default if the value still equals what Ridge set; values changed by others stay.
+    let still_ours = if s.is_banner {
+        read(&key, BANNER) == Some(0)
+    } else {
+        read_text(&key, SOUND).is_some_and(|v| v.is_empty())
+    };
+    let restored = if still_ours {
+        let err = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.value) };
+        err == ERROR_SUCCESS || err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND
+    } else {
+        true
+    };
+    if restored {
+        unsafe {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.mark);
+        }
+        if root == SETTINGS {
+            if s.is_banner {
+                crate::coexistence::clear_banner(sub);
+            } else {
+                crate::coexistence::clear_sound(sub);
+            }
+        }
     }
+}
+
+fn read_text(key: &HSTRING, name: PCWSTR) -> Option<String> {
+    use windows::Win32::System::Registry::RRF_RT_REG_SZ;
+    let (mut buf, mut size) = ([0u16; 260], 520u32);
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) } == ERROR_SUCCESS;
+    ok.then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
 }
 
 /// An app id that names a key below Settings. A desktop app's id such as `{GUID}\App\app.exe` is a path of nested keys;

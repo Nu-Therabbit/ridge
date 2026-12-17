@@ -303,7 +303,13 @@ pub(crate) fn restore_locked(hid_here: bool) {
         remove_listed(&appbars, appbar.is_some());
     }
     if let (true, Some(hwnd)) = (steps.autohide_off, appbar) {
-        appbar_call(hwnd, ABM_SETSTATE, 0);
+        let autohide_now = appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0;
+        if autohide_now {
+            appbar_call(hwnd, ABM_SETSTATE, 0);
+        }
+        crate::coexistence::clear_taskbar_autohide();
+    } else if record == Record::Missing && !hid_here {
+        crate::coexistence::clear_taskbar_autohide();
     }
     if let (true, Some(path)) = (steps.remove, &path) {
         let _ = fs::remove_file(path);
@@ -311,6 +317,9 @@ pub(crate) fn restore_locked(hid_here: bool) {
     if steps.show {
         post(&taskbars, SW_SHOWNA);
         HID_HERE.store(false, Ordering::SeqCst);
+        crate::coexistence::clear_taskbar_hidden();
+    } else if record == Record::Missing && !hid_here {
+        crate::coexistence::clear_taskbar_hidden();
     }
 }
 
@@ -415,6 +424,10 @@ fn hide_locked(scan: &mut Scan, record: Record, full: bool) {
         // Asked only for a new record: an existing one always wins.
         let autohide_now = saved.is_none() && appbar.is_some_and(|hwnd| appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0);
         let crests = autohide_is_crests(saved, autohide_now, appbar.is_some());
+        if saved.is_none() && appbar.is_some() {
+            crate::coexistence::record_taskbar_autohide(autohide_now, crests || autohide_now);
+        }
+        crate::coexistence::record_taskbar_hidden(false, true);
         if let Err(e) = crate::write_atomic(&path, format(crests).as_bytes()) {
             eprintln!("taskbar: record not written, Windows' taskbar stays: {e}");
             return;
@@ -445,7 +458,7 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
         return true;
     }
     let Some(mut scan) = try_lock() else { return false };
-    if rehide(scan.mode, taskbar) && !given_back(record_now()) && guarded(&mut scan) {
+    if rehide(scan.mode, taskbar) && !crate::coexistence::is_paused() && !given_back(record_now()) && guarded(&mut scan) {
         let _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
     }
     // Shown, it may have come ahead of the tray's spy: a post to the spy's thread, which raises itself (tray.rs).
@@ -458,7 +471,7 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
 /// `on_show`.
 pub(crate) fn on_taskbar_created() -> bool {
     let Some(mut scan) = try_lock() else { return false };
-    if scan.mode == Mode::Hidden {
+    if scan.mode == Mode::Hidden && !crate::coexistence::is_paused() {
         let record = record_now();
         if !given_back(record) {
             hide_locked(&mut scan, record, true);
@@ -488,6 +501,7 @@ pub(crate) fn retry_autohide() -> bool {
     let appbar = appbar_taskbar(shell_pid());
     let autohide_now = appbar.is_some_and(|hwnd| appbar_call(hwnd, ABM_GETSTATE, 0) as u32 & ABS_AUTOHIDE != 0);
     let (Some(claim), Some(path)) = (retry_claim(scan.missed, appbar.is_some(), autohide_now), record_path()) else { return true };
+    crate::coexistence::record_taskbar_autohide(autohide_now, claim || autohide_now);
     if let Err(e) = crate::write_atomic(&path, format(claim).as_bytes()) {
         eprintln!("taskbar: record not written, auto-hide stays off: {e}");
         return true;

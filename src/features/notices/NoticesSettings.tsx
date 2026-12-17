@@ -7,6 +7,7 @@ import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
 import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
 import { isLinux } from "../../platform/native";
+import { coexistencePaused } from "../coexistence/store";
 
 const modeText: Record<string, string> = {
   "event-log": "Aktiv · liest jede neue Mitteilung, sobald Windows sie meldet",
@@ -29,6 +30,7 @@ const patch = (p: (n: NoticeSettings) => Partial<NoticeSettings>) => updateSetti
  */
 export function NoticeSwitches() {
   const n = settings.use().notices;
+  const paused = coexistencePaused.use();
   const status = sourceStatus.use();
   const failed = requestFailed.use();
   const store = update.use().store;
@@ -67,7 +69,16 @@ export function NoticeSwitches() {
       )}
       {/* The Store build cannot change Windows' settings (banners.rs). */}
       {n.enabled && n.windows && !store && !isLinux && (
-        <Row icon="notifications_off" label={t("Windows-Banner ausblenden")} hint={t("Mitteilungen erscheinen nur in Ridge und bleiben in der Mitteilungszentrale von Windows")}>
+        <Row
+          icon="notifications_off"
+          label={t("Windows-Banner ausblenden")}
+          hint={
+            <>
+              {t("Mitteilungen erscheinen nur in Ridge und bleiben in der Mitteilungszentrale von Windows")}
+              {paused && <span className="mt-1 block text-caution">{t("Pausiert, solange Crest läuft")}</span>}
+            </>
+          }
+        >
           <Switch label={t("Windows-Banner ausblenden")} checked={n.hideBanners} onChange={(hideBanners) => patch(() => ({ hideBanners }))} />
         </Row>
       )}
@@ -78,6 +89,7 @@ export function NoticeSwitches() {
 /** Live notices: master switch, sources, quiet hours and the rule for each app seen. */
 export function NoticesSettings() {
   const n = settings.use().notices;
+  const paused = coexistencePaused.use();
   const status = sourceStatus.use();
   const store = update.use().store;
   const fileError = soundFileError.use();
@@ -97,7 +109,12 @@ export function NoticesSettings() {
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint.")
                   : store
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint. Den Windows-Ton schaltest du in den Windows-Einstellungen unter Benachrichtigungen aus.")
-                  : t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Ridge läuft.")
+                  : (
+                    <>
+                      {t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Ridge läuft.")}
+                      {paused && <span className="mt-1 block text-caution">{t("Pausiert, solange Crest läuft")}</span>}
+                    </>
+                  )
               }
             >
               <div className="flex items-center gap-2">
