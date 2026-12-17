@@ -21,7 +21,7 @@ import { normalizeFavorites } from "../launcher/apps";
 import { activeTheme, darkInk } from "../themes/store";
 import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../themes/ThemeSettings";
 import { barVeil, themeVeils } from "./look";
-import { fitIcon, HEIGHT, ICON, moveItem, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
+import { EDGE_GAP, fitIcon, HEIGHT, ICON, moveItem, PADDING, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
 import { demoBarOffered, setTaskbar } from "./store";
 import { coexistencePaused } from "../coexistence/store";
 import { AddSys, AddTool, AddWidget, WidgetOptions } from "./WidgetRows";
@@ -461,7 +461,7 @@ export function TaskbarApps() {
  * Colours, theme and the glass's sliders are the ones of Notch → Themes.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify } = settings.use().taskbar;
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
@@ -537,6 +537,10 @@ export function TaskbarLook() {
       </div>
       {/* A reserving bar's height moves its strip and resizes maximized windows: written once, on release. */}
       <PxRow icon="height" label={t("Höhe")} value={height} min={HEIGHT[0]} max={HEIGHT[1]} live={!(reserving && !autoHide)} onChange={(height) => setTaskbar({ height })} />
+      <PxRow icon="padding" label={t("Left padding")} value={padLeft} min={PADDING[0]} max={PADDING[1]} step={1} onChange={(padLeft) => setTaskbar({ padLeft })} />
+      <PxRow icon="padding" label={t("Right padding")} value={padRight} min={PADDING[0]} max={PADDING[1]} step={1} onChange={(padRight) => setTaskbar({ padRight })} />
+      {/* In a reserving bar's strip like its height, so written once, on release, as the height is. */}
+      {shape !== "docked" && <PxRow icon="open_with" label={t("Gap to screen edge")} value={edgeGap} min={EDGE_GAP[0]} max={EDGE_GAP[1]} step={1} live={!(reserving && !autoHide)} onChange={(edgeGap) => setTaskbar({ edgeGap })} />}
       {/* The size the bar draws: a lower bar keeps the saved one and a taller bar gives it back (fitIcon). */}
       <PxRow icon="aspect_ratio" label={t("Symbolgröße")} value={fitIcon(height, iconSize)} min={ICON[0]} max={fitIcon(height, ICON[1])} onChange={(iconSize) => setTaskbar({ iconSize })} />
       {/* Against the icons' size: at 100 % the widgets follow the icons as before (widgets.ts widgetScale). */}
@@ -603,7 +607,7 @@ export function TaskbarLook() {
  * A slider with its value in CSS px, in even steps: the icon then sits in the bar's middle on whole pixels. Not `live`, it shows the
  * dragged value and calls `onChange` once, on release.
  */
-function PxRow({ label, icon, value, min, max, onChange, live = true }: { label: string; icon: RowSymbol; value: number; min: number; max: number; onChange: (v: number) => void; live?: boolean }) {
+function PxRow({ label, icon, value, min, max, step = 2, onChange, live = true }: { label: string; icon: RowSymbol; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; live?: boolean }) {
   const dragged = useRef<number | undefined>(undefined);
   const [shown, setShown] = useState<number>();
   const hold = (v: number) => {
@@ -619,7 +623,7 @@ function PxRow({ label, icon, value, min, max, onChange, live = true }: { label:
   return (
     <Row icon={icon} label={label}>
       <div className="flex w-52 items-center gap-2">
-        <Slider label={label} value={v} min={min} max={max} step={2} onChange={live ? onChange : hold} onRelease={live ? undefined : release} />
+        <Slider label={label} value={v} min={min} max={max} step={step} onChange={live ? onChange : hold} onRelease={live ? undefined : release} />
         <span className="tabular w-14 shrink-0 text-end text-caption text-label-2">{v} px</span>
       </div>
     </Row>

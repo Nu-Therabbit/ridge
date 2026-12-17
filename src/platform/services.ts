@@ -1277,8 +1277,8 @@ export type Hotspot = { state: "on" | "off" | "turning" | "offline" | "policy" |
  */
 export const taskbar = {
   /** On or off, `height` CSS px tall, docked to the screen's edge (no gaps) or not, on the bottom or the top edge. The notch only. */
-  apply: (enabled: boolean, height: number, docked: boolean, edge: "bottom" | "top", keepClear = false): Promise<void> =>
-    isNative ? invoke("taskbar_apply", { enabled, height, docked, edge, keepClear }) : Promise.resolve(),
+  apply: (enabled: boolean, height: number, docked: boolean, edge: "bottom" | "top", keepClear: boolean, gap: number): Promise<void> =>
+    isNative ? invoke("taskbar_apply", { enabled, height, docked, edge, keepClear, gap }) : Promise.resolve(),
   /** The Start entries pinned on Windows' taskbar, in Windows' order; empty when none is pinned or none can be read, an error only when the Start list cannot be read. The notch and the settings only. */
   importPins: (): Promise<Favorite[]> => (isNative ? invoke<Favorite[]>("taskbar_import_pins") : Promise.resolve([])),
   /** The ids to remember (those pinned on Windows' taskbar now, then those the read missed but kept), the apps pinned there and the ids unpinned since `last` (the `now` of the answer before; null the first time, which changes nothing); `ok` false with all else empty when that cannot be read, and nothing is to change. The notch only. */

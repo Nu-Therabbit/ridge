@@ -72,6 +72,11 @@ export interface TaskbarSettings {
   iconSize: number;
   /** The widgets' size against the icons', percent: at 100 they follow the icons as before (widgets.ts widgetScale). */
   widgetSize: number;
+  /** The room inside the bar before its first item and after its last, CSS px. */
+  padLeft: number;
+  padRight: number;
+  /** The room between a bar off the edge and the screen's edges, CSS px; a docked bar has none, whatever this says (look.ts barGap). */
+  edgeGap: number;
   surface: "notch" | "theme";
   pinned: Favorite[] | null;
   windowsPins: string[] | null;
@@ -149,6 +154,9 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   height: 44,
   iconSize: 24,
   widgetSize: 100,
+  padLeft: 4,
+  padRight: 4,
+  edgeGap: 4,
   surface: "notch",
   pinned: null,
   windowsPins: null,
@@ -190,6 +198,9 @@ export const HEIGHT = [32, 64] as const;
 export const ICON = [16, 40] as const;
 /** The widgets' sizes the settings offer, percent of the icons'. */
 export const WIDGET_SIZE = [75, 125] as const;
+/** The paddings at the bar's ends and the gaps to the screen's edge the settings offer, CSS px; bar.rs holds the gap to the same range. */
+export const PADDING = [0, 48] as const;
+export const EDGE_GAP = [0, 24] as const;
 /** The transparency the settings offer, percent. */
 export const TRANSPARENCY = [0, 100] as const;
 const SHAPES: BarShape[] = ["docked", "floating", "capsule", "tiles"];
@@ -270,6 +281,9 @@ export const variantOf = <K extends keyof WidgetVariants>(variants: unknown, id:
   isVariant(variants, id) ? ((variants as Record<string, unknown>)[id] as WidgetVariants[K]) : WIDGET_VARIANTS[id][0];
 const within = (v: unknown, [min, max]: readonly [number, number], fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(min, v))) : fallback;
+/** As `within`, a fraction kept. */
+const withinExact = (v: unknown, [min, max]: readonly [number, number], fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 
 /**
  * Whatever was saved (nothing before the bar existed) becomes valid bar settings. The icon size is held to its own range, not to
@@ -293,6 +307,9 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     height: within(s.height, HEIGHT, d.height),
     iconSize: within(s.iconSize, ICON, d.iconSize),
     widgetSize: within(s.widgetSize, WIDGET_SIZE, d.widgetSize),
+    padLeft: withinExact(s.padLeft, PADDING, d.padLeft),
+    padRight: withinExact(s.padRight, PADDING, d.padRight),
+    edgeGap: withinExact(s.edgeGap, EDGE_GAP, d.edgeGap),
     surface: s.surface === "theme" ? "theme" : "notch",
     pinned,
     windowsPins: Array.isArray(s.windowsPins) ? [...new Set(s.windowsPins.filter((id): id is string => typeof id === "string"))] : null,

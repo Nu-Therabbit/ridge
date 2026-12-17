@@ -4,7 +4,7 @@ import type { Zone } from "./model.ts";
 export interface FitEntry { id: string; w: number; gives?: "tray" | "widget" }
 /** What the bar measured: everything `fitBar` needs, in CSS px. */
 export interface FitMeasure {
-  /** The room inside the bar: innerWidth - 2 * barGap(shape) - 8. */
+  /** The room inside the bar: the window less the gaps and the padding (look.ts barInner). */
   inner: number;
   /** Between two items: itemGap(shape). */
   gap: number;

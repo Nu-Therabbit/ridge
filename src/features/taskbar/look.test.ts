@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { BarShape } from "./model.ts";
-import { LOOK, barGap, barLook, cornerButtons, barNeed, barRadius, barVeil, glassArea, glassShapes, groupBoxes, hitBoxes, itemGap, labelRise, magnify, themeVeils, tilePlaces } from "./look.ts";
+import { LOOK, barGap, barInner, cornerReach, barLook, cornerButtons, barNeed, barRadius, barVeil, glassArea, glassShapes, groupBoxes, hitBoxes, itemGap, labelRise, magnify, themeVeils, tilePlaces } from "./look.ts";
 import { GLASS, liveZone } from "../../notch/glass/params.ts";
 
 test("the surface's veil", () => {
@@ -32,7 +32,9 @@ test("a theme's veils from its tokens", () => {
 
 test("gaps by shape, and corners by shape and look", () => {
   const shapes: BarShape[] = ["docked", "floating", "capsule", "tiles"];
-  assert.deepEqual(shapes.map((s) => barGap(s)), [0, 4, 4, 4]);
+  assert.deepEqual(shapes.map((s) => barGap(s, 4)), [0, 4, 4, 4]);
+  assert.deepEqual(shapes.map((s) => barGap(s, 0)), [0, 0, 0, 0]);
+  assert.deepEqual(shapes.map((s) => barGap(s, 24)), [0, 24, 24, 24]);
   // Between the items in a zone: 6 px on every shape, the tiles' own gap on Tiles.
   assert.deepEqual(shapes.map((s) => itemGap(s)), [6, 6, 6, LOOK.tileGap]);
   assert.deepEqual(shapes.map((s) => barRadius(s, 44, "crest")), [0, 12, 22, 12]);
@@ -130,4 +132,17 @@ test("a name rises by as much as its icon grows past the bar's top", () => {
   assert.equal(labelRise(20, 32), 4);
   assert.equal(labelRise(40, 64), 8);
   assert.equal(labelRise(16, 44), 0);
+});
+
+test("the room for the bar's items is the window less each shape's gaps and both paddings", () => {
+  const shapes = ["docked", "floating", "capsule", "tiles"] as const;
+  assert.deepEqual(shapes.map((s) => barInner(1920, s, 4, 4, 4)), [1912, 1904, 1904, 1904]);
+  assert.deepEqual(shapes.map((s) => barInner(1920, s, 0, 0, 0)), [1920, 1920, 1920, 1920]);
+  assert.deepEqual(shapes.map((s) => barInner(1920, s, 24, 48, 12)), [1860, 1812, 1812, 1812]);
+});
+
+test("a corner button reaches past the padding at any padding", () => {
+  assert.equal(cornerReach(4), 8);
+  for (let p = 0; p <= 48; p++) assert.ok(cornerReach(p) > p && cornerReach(p) >= 8, String(p));
+  assert.equal(cornerReach(48), 52);
 });

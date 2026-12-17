@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type Dispatch, type DragEvent, type MouseEventHandler, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type Dispatch, type DragEvent, type MouseEventHandler, type RefObject, type SetStateAction } from "react";
 import { AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
 import { DotsThree, SquaresFour } from "../../../ui/iconset";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -22,7 +22,7 @@ import { awake, startAwake, stopAwake } from "../../overview/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
 import { COMPACT_PAD, DRAG_REST, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
-import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
+import { barGap, cornerButtons, cornerReach, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
 import { BarEdgeContext, barEdgeNow } from "./barEdge";
 import { StartMark } from "./StartMark";
@@ -239,7 +239,8 @@ export function TaskbarWindow() {
   const size = fitIcon(height, iconSize);
   // The mark sits in the middle of the room under the icon, on whole pixels.
   const markAt = Math.round(((height - size) / 2 - markThick(marks)) / 2);
-  const gap = barGap(shape);
+  const { padLeft, padRight, edgeGap } = s.taskbar;
+  const gap = barGap(shape, edgeGap);
   const tiles = shape === "tiles";
   const between = itemGap(shape);
   // Too many apps for the room: narrower buttons, then the last ones behind "…", the app in front and those asking for attention kept
@@ -253,6 +254,9 @@ export function TaskbarWindow() {
     zones,
     shape,
     size,
+    edgeGap,
+    padLeft,
+    padRight,
     scale: widgetScale(height, iconSize, s.taskbar.widgetSize),
     count: buttons.length,
     trayCount: trayVisible.length,
@@ -304,7 +308,7 @@ export function TaskbarWindow() {
   const mag = reduced || !s.taskbar.magnify ? undefined : { pointer, unit: (narrow ? compactIcon(size) + COMPACT_PAD : size + 16) + between, rise: labelRise(size, height) };
   // The tiles' boxes move without the bar resizing when a button comes or goes, or the icons change size (a tile is size + 16 wide).
   // An open menu or panel holds the bar up, and so does an app asking for attention.
-  const layout = `${laid.map((b) => b.key)}|${JSON.stringify(zones)}|${size}|${trayVisible.map((i) => i.key)}|${fit.mode}:${fit.visible}:${fit.trayBack}:${fit.hide}|${glyphs}`;
+  const layout = `${laid.map((b) => b.key)}|${JSON.stringify(zones)}|${size}|${trayVisible.map((i) => i.key)}|${fit.mode}:${fit.visible}:${fit.trayBack}:${fit.hide}|${glyphs}|${gap}|${padLeft}|${padRight}`;
   const { down, place: placeMenuZone, placePreview } = useHitZone(bar, shape, edge, setBoxes, layout, {
     open: menu !== null || open !== null || preview !== null || focusIn,
     attention: buttons.some((b) => indicator(b, active, flashing) === "attention"),
@@ -1053,7 +1057,7 @@ export function TaskbarWindow() {
             all[to].focus({ preventScroll: true });
           }}
           className={shape === "capsule" ? "self-center" : undefined}
-          style={{ margin: barMargin(edge, gap, shape === "capsule") }}
+          style={{ margin: barMargin(edge, gap, shape === "capsule"), "--corner-left": `${cornerReach(padLeft)}px`, "--corner-right": `${cornerReach(padRight)}px` } as CSSProperties}
           // The bar only, never a menu or the panel above it.
           // Not while dragging: no icon grows under the ghost.
           // Nor while a preview card is open: the icons hold still round its button.
@@ -1070,7 +1074,7 @@ export function TaskbarWindow() {
           {/* Positioned, so it draws over the glass's canvas. The capsule puts the three zones in a row, as close as its buttons. */}
           {shape === "capsule" ? (
             <motion.div {...slide}>
-              <Capsule style={{ height, borderRadius: look.radius, background: look.background }} gap={between}>
+              <Capsule style={{ height, borderRadius: look.radius, background: look.background }} gap={between} padLeft={padLeft} padRight={padRight}>
                 {ZONES.map(([zone]) => zones[zone].map(place))}
               </Capsule>
             </motion.div>
@@ -1079,8 +1083,8 @@ export function TaskbarWindow() {
               {...slide}
               // Each side at least as wide as what it holds: a full side moves the centre aside rather than covering it, and the apps
               // go behind "…" only when the bar is full (fit.ts counts each side once).
-              className="relative grid grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] px-1 text-label"
-              style={{ ...slide.style, height, borderRadius: look.radius, background: tiles ? undefined : look.background }}
+              className="relative grid grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] text-label"
+              style={{ ...slide.style, height, paddingLeft: padLeft, paddingRight: padRight, borderRadius: look.radius, background: tiles ? undefined : look.background }}
             >
               {ZONES.map(([zone, justify]) => (
                 // A side zone holding the apps grows to them and moves the centre aside; the fit leaves the other side its room.

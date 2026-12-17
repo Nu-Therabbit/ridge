@@ -11,17 +11,27 @@ import { GLASS, parseTint } from "../../notch/glass/params.ts";
 /** A box on the page, CSS px. */
 export interface Box { x: number; y: number; w: number; h: number }
 
-/** gap: the room under and beside a bar off the edge; tileGap: between tiles; radius: Ridge's corners of a floating bar and a tile; maxTiles: the tiles the shader draws as glass. */
-export const LOOK = { gap: 4, tileGap: 6, radius: 12, maxTiles: 24 } as const;
+/** tileGap: between tiles; radius: Ridge's corners of a floating bar and a tile; maxTiles: the tiles the shader draws as glass. */
+export const LOOK = { tileGap: 6, radius: 12, maxTiles: 24 } as const;
 
 /** The room between two items in a zone: 6 px, the tiles' own gap on Tiles. */
 export function itemGap(shape: BarShape): number {
   return shape === "tiles" ? LOOK.tileGap : 6;
 }
 
-/** The room under and beside the bar: none for a docked bar. */
-export function barGap(shape: BarShape): number {
-  return shape === "docked" ? 0 : LOOK.gap;
+/** The room under and beside the bar, of the edge gap set in Settings: none for a docked bar. */
+export function barGap(shape: BarShape, edgeGap: number): number {
+  return shape === "docked" ? 0 : edgeGap;
+}
+
+/** The room inside a bar on a window `width` wide, for its items (fit.ts). */
+export function barInner(width: number, shape: BarShape, edgeGap: number, padLeft: number, padRight: number): number {
+  return width - 2 * barGap(shape, edgeGap) - padLeft - padRight;
+}
+
+/** How far a corner button reaches out past itself (global.css data-corner): over the padding and 4 px more, never under 8. */
+export function cornerReach(padding: number): number {
+  return Math.max(8, padding + 4);
 }
 
 /**

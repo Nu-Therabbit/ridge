@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { fitBar, type Fit, type FitEntry, type FitMeasure } from "../fit";
-import { barGap, itemGap } from "../look";
+import { barInner, itemGap } from "../look";
 import { COMPACT_PAD, compactIcon, trayIcon, type BarItem, type BarShape, type Zone } from "../model";
 import { isSys, isTool, isWidget, sysPrimaryOnly } from "../widgets";
 
@@ -19,7 +19,7 @@ const same = (a: BarFit, b: BarFit) =>
  */
 export function useAppFit(
   bar: RefObject<HTMLElement | null>,
-  i: { zones: Record<Zone, BarItem[]>; shape: BarShape; size: number; scale: number; count: number; trayCount: number; primary: boolean; clockAll: boolean; glyphs: number; split: FitMeasure["split"] },
+  i: { zones: Record<Zone, BarItem[]>; shape: BarShape; size: number; edgeGap: number; padLeft: number; padRight: number; scale: number; count: number; trayCount: number; primary: boolean; clockAll: boolean; glyphs: number; split: FitMeasure["split"] },
 ): BarFit {
   const widths = useRef(new Map<string, number>());
   const scaled = useRef(i.scale);
@@ -30,7 +30,7 @@ export function useAppFit(
   const measure = useCallback(() => {
     const el = bar.current;
     if (!el) return;
-    const { zones, shape, size, scale, count, trayCount, primary, clockAll, split } = now.current;
+    const { zones, shape, size, edgeGap, padLeft, padRight, scale, count, trayCount, primary, clockAll, split } = now.current;
     // A hidden widget's remembered width follows the widgets' scale, the 8 px a side its button keeps staying (widgets.ts widgetWidth).
     // shortcut: a widget on Stato's pill keeps the pill's sides instead, a few px off until it shows again; remember the body's width if that ever moves one in and out.
     if (scale !== scaled.current) for (const [id, w] of widths.current) if (isWidget(id)) widths.current.set(id, ((w - 16) * scale) / scaled.current + 16);
@@ -47,7 +47,7 @@ export function useAppFit(
     };
     const next = fitBar(
       {
-        inner: innerWidth - 2 * barGap(shape) - 8,
+        inner: barInner(innerWidth, shape, edgeGap, padLeft, padRight),
         gap: itemGap(shape),
         row: shape === "capsule",
         apps: ZONES.find((z) => zones[z].includes("apps")) ?? null,
@@ -65,7 +65,7 @@ export function useAppFit(
     const both = { ...next, hideW: next.hide.map((id) => widths.current.get(id) ?? 0) };
     setFit((f) => (same(f, both) ? f : both));
   }, [bar]);
-  const key = `${JSON.stringify(i.zones)}|${i.shape}|${i.size}|${i.scale}|${i.count}|${i.trayCount}|${i.primary}|${i.clockAll}|${i.glyphs}|${JSON.stringify(i.split)}`;
+  const key = `${JSON.stringify(i.zones)}|${i.shape}|${i.size}|${i.edgeGap}|${i.padLeft}|${i.padRight}|${i.scale}|${i.count}|${i.trayCount}|${i.primary}|${i.clockAll}|${i.glyphs}|${JSON.stringify(i.split)}`;
   useLayoutEffect(() => {
     now.current = i;
     measure();
