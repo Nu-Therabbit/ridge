@@ -9,7 +9,7 @@ import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
 import { focusMode, setFocusMode } from "./focus";
-import { clickOpens, focusLine, openModeNow, startsOnNotch, togglesFocus } from "./focusRules";
+import { clickOpens, focusLine, hoverDelayNow, isFullscreenHold, openModeNow, startsOnNotch, togglesFocus } from "./focusRules";
 import { dragArea, edgeOf, placementKey, useDragToMove, viewLine, windowLength, windowY } from "./drag";
 import { useLiveActivity } from "./live";
 import { CompactRow } from "./row/CompactRow";
@@ -91,7 +91,7 @@ const BARE_FADE_S = 0.2;
 const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: number } | null>(null);
 
 export function Notch() {
-  const { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
+  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
   const focus = focusMode.use();
   const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes, closed: closedSettings, taskbar } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
@@ -169,7 +169,9 @@ export function Notch() {
   useLayoutEffect(() => {
     if (status === "open" && prevStatus.current !== "open") {
       const resumed = Date.now() - closedAt.current < RESUME_MS;
-      const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS, settings.get().behavior.hoverParts);
+      const cur = settings.get();
+      const holdMs = isFullscreenHold(cur.openMode, cur.fullscreenOpen, fullscreen.get()) ? cur.fullscreenHoldMs : 0;
+      const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS + holdMs, cur.behavior.hoverParts);
       const asked = trayTab.current ?? takeOpenTarget();
       const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
       // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
@@ -580,7 +582,8 @@ export function Notch() {
     if (!allowed) return;
     if (status === "peek") {
       const s = settings.get();
-      const id = window.setTimeout(() => requestSnapshot(), snapshotLead(openModeNow(s.openMode, s.fullscreenClick, fullscreen.get()), hoverDelayMs[s.hoverDelay]));
+      const fs = fullscreen.get();
+      const id = window.setTimeout(() => requestSnapshot(), snapshotLead(openModeNow(s.openMode, s.fullscreenOpen, fs), hoverDelayNow(hoverDelayMs[s.hoverDelay], s.fullscreenOpen, fs, s.fullscreenHoldMs)));
       return () => window.clearTimeout(id);
     }
     const now = snapshot.get();
@@ -704,6 +707,17 @@ export function Notch() {
             </div>
             {lineIdle && status !== "open" && !hiddenForFullscreen && <LineProgress along={side ? "y" : "x"} />}
           </div>
+          {status === "peek" && hold !== null && (
+            <div className={`pointer-events-none absolute z-30 overflow-hidden rounded-full ${side ? (edge === "left" ? "inset-y-3 left-0 w-[2px]" : "inset-y-3 right-0 w-[2px]") : "inset-x-3 top-0 h-[2px]"}`}>
+              <motion.div
+                key={`${hold.run}:${hold.ms}`}
+                className="h-full w-full origin-center rounded-full bg-white/45"
+                initial={side ? { scaleY: 0, opacity: 0.7 } : { scaleX: 0, opacity: 0.7 }}
+                animate={side ? { scaleY: 1, opacity: 1 } : { scaleX: 1, opacity: 1 }}
+                transition={{ duration: hold.ms / 1000, ease: "linear" }}
+              />
+            </div>
+          )}
           {editing && status !== "open" && <ClosedResize style={style} edge={edge} widest={span} />}
           {/* Open they stand in the header. */}
           {status === "open" && !line && !idleLine && <PrivacyDots />}
