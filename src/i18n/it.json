@@ -2487,5 +2487,6 @@
  "Gesamtdauer zeigen": "Mostra la durata totale",
  "Alle GPUs zeigen": "Mostra tutte le GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "Una riga per GPU nello strumento, invece di cambiarla con un clic",
- "Schalte die Leiste aus, bevor du Ridge deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Spegni la barra prima di disinstallare Ridge. Altrimenti la barra delle applicazioni di Windows torna solo al prossimo accesso, e se poi si nasconde da sola, disattivalo nelle Impostazioni di Windows alla voce Barra delle applicazioni"
+ "Schalte die Leiste aus, bevor du Ridge deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Spegni la barra prima di disinstallare Ridge. Altrimenti la barra delle applicazioni di Windows torna solo al prossimo accesso, e se poi si nasconde da sola, disattivalo nelle Impostazioni di Windows alla voce Barra delle applicazioni",
+ "Pausiert, solange Crest läuft": "In pausa mentre Crest è in esecuzione"
 }

@@ -67,6 +67,7 @@ import { searchSettings, type SearchEntry } from "./search";
 import { github } from "../github/store";
 import { leetcode } from "../leetcode/store";
 import { settings, updateAsk, updateSettings, type AskProvider } from "../../settings/store";
+import { coexistencePaused } from "../coexistence/store";
 import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { BAR_ONLY, PET_IDS, PET_SIZE, closedLyrics, closedLyricsPatch, type ClosedSettings, type PartId, type PetId } from "../../notch/row/parts";
@@ -1240,6 +1241,7 @@ const statusAlerts: [keyof ClosedSettings["statusAlerts"], string, string, RowSy
 /** Where and when the notch shows up. */
 function Display() {
   const s = settings.use();
+  const paused = coexistencePaused.use();
   const d = s.display;
   const fpsError = fps.use().error;
   // The unlock row shows once the counter has answered "no-admin", so ask while gaming mode is on, not only when a game is up.
@@ -1347,7 +1349,21 @@ function Display() {
         <>
           <Row icon="notification_important" label={t("Statusmeldungen")} />
           {statusAlerts.filter(([k]) => !(isLinux && k === "hideOsd")).map(([k, label, hint, icon]) => (
-            <Row key={k} icon={icon} label={t(label)} hint={t(hint)}>
+            <Row
+              key={k}
+              icon={icon}
+              label={t(label)}
+              hint={
+                k === "hideOsd" && paused ? (
+                  <>
+                    {t(hint)}
+                    <span className="mt-1 block text-caution">{t("Pausiert, solange Crest läuft")}</span>
+                  </>
+                ) : (
+                  t(hint)
+                )
+              }
+            >
               <Switch label={t(label)} checked={s.closed.statusAlerts[k]} onChange={(v) => updateSettings((cur) => ({ closed: { ...cur.closed, statusAlerts: { ...cur.closed.statusAlerts, [k]: v } } }))} />
             </Row>
           ))}

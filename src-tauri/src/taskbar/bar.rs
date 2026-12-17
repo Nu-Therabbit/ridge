@@ -121,6 +121,24 @@ fn strip(height: f64, docked: bool, keep_clear: bool) -> (bool, f64) {
     (docked || keep_clear, band_for(height, docked))
 }
 
+pub(crate) fn pause_for_coexistence(app: &AppHandle) {
+    let _applying = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
+    disable_bar(app);
+}
+
+fn disable_bar(app: &AppHandle) {
+    switch_off();
+    // Windows' taskbar back before the bar goes. Explorer's lock is free again before the thread is joined below.
+    explorer::set_mode(Mode::Off);
+    hit_test::untrack(&app.state::<HitState>(), LABEL);
+    HANDLE.store(0, Ordering::SeqCst);
+    take_down(app, LABEL);
+    // The other monitors' bars go too, the primary's being gone.
+    super::screens::sync(app);
+    set_band(app, 0.0);
+    super::stop();
+}
+
 /// Turns the bar on or off and sets its height, and whether it is docked to the screen's edge (`None`, from an older
 /// caller: not docked), which takes the gaps out of its band, its edge (`"top"`; anything else, or none, the bottom), and whether a
 /// bar that is not docked keeps its room in the work area all the same (`keep_clear`, `strip`). The notch only, from the Taskbar
@@ -131,17 +149,9 @@ fn strip(height: f64, docked: bool, keep_clear: bool) -> (bool, f64) {
 pub async fn taskbar_apply(enabled: bool, height: f64, docked: Option<bool>, edge: Option<String>, keep_clear: Option<bool>, app: AppHandle) -> Result<(), String> {
     // To the end of the call, which never awaits.
     let _applying = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
+    let enabled = enabled && !crate::coexistence::is_paused();
     if !enabled {
-        switch_off();
-        // Windows' taskbar back before the bar goes. Explorer's lock is free again before the thread is joined below.
-        explorer::set_mode(Mode::Off);
-        hit_test::untrack(&app.state::<HitState>(), LABEL);
-        HANDLE.store(0, Ordering::SeqCst);
-        take_down(&app, LABEL);
-        // The other monitors' bars go too, the primary's being gone.
-        super::screens::sync(&app);
-        set_band(&app, 0.0);
-        super::stop();
+        disable_bar(&app);
         return Ok(());
     }
     ENABLED.store(true, Ordering::SeqCst);

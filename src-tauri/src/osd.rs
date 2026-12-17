@@ -45,6 +45,9 @@ static BURST: AtomicBool = AtomicBool::new(false);
 /// is still on and hiding resumes soon, as when a fullscreen app ends, so the guard process is kept rather than started again).
 pub fn set(hide: bool, armed: bool) {
     let mut guard = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    // Read under the lock: a hand-over to another notch app (coexistence.rs) sets the flag, then calls this.
+    let paused = crate::coexistence::is_paused();
+    let (hide, armed) = (hide && !paused, armed && !paused);
     if hide {
         if guard.as_mut().is_none_or(|c| !matches!(c.try_wait(), Ok(None))) {
             *guard = spawn_guard().inspect_err(|e| eprintln!("osd: guard failed, the indicator stays: {e}")).ok();

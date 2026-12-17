@@ -33,14 +33,15 @@ const SOUND_MARK: PCWSTR = w!("RidgeMutedSound");
 /// A per-app setting Ridge turns off for the apps whose notices it shows: the value Windows reads, Ridge's mark on what
 /// it changed, whether the app still has Windows' default (one the user set is not Ridge's to mark), and turning it off.
 struct Switch {
+    is_banner: bool,
     value: PCWSTR,
     mark: PCWSTR,
     at_default: fn(&HSTRING) -> bool,
     turn_off: fn(&HSTRING) -> Result<(), String>,
 }
 
-const BANNERS: Switch = Switch { value: BANNER, mark: MARK, at_default: banner_on, turn_off: banner_off };
-const SOUNDS: Switch = Switch { value: SOUND, mark: SOUND_MARK, at_default: sound_default, turn_off: sound_off };
+const BANNERS: Switch = Switch { is_banner: true, value: BANNER, mark: MARK, at_default: banner_on, turn_off: banner_off };
+const SOUNDS: Switch = Switch { is_banner: false, value: SOUND, mark: SOUND_MARK, at_default: sound_default, turn_off: sound_off };
 
 /// The banner is on unless the value says 0.
 fn banner_on(key: &HSTRING) -> bool {
@@ -68,6 +69,7 @@ static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[tauri::command(async)]
 pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let hide = hide && !crate::coexistence::is_paused();
     // The Store build's banners go off in Settings, which leaves the same empty window behind.
     empty_banner::watch(hide);
     if cfg!(feature = "store") {
@@ -84,6 +86,7 @@ pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn notices_sounds(mute: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let mute = mute && !crate::coexistence::is_paused();
     if cfg!(feature = "store") {
         return Err("store".into());
     }
@@ -121,6 +124,12 @@ pub fn restore() {
     }
 }
 
+/// Another notch app started (coexistence.rs): `restore`, one at a time with the notch's own changes.
+pub(crate) fn hand_back() {
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    restore();
+}
+
 fn restore_in(root: &str) {
     for s in [&BANNERS, &SOUNDS] {
         marked(root, s.mark).iter().for_each(|sub| unmark(root, sub, s));
@@ -128,12 +137,32 @@ fn restore_in(root: &str) {
 }
 
 fn unmark(root: &str, sub: &str, s: &Switch) {
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
     let key = HSTRING::from(format!(r"{root}\{sub}"));
-    // No value is Windows' default: banners on, its own sound.
-    unsafe {
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.value);
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.mark);
+    // Only restore Windows' default if the value still equals what Ridge set; values changed by others stay.
+    let still_ours = if s.is_banner {
+        read(&key, BANNER) == Some(0)
+    } else {
+        read_text(&key, SOUND).is_some_and(|v| v.is_empty())
+    };
+    let restored = if still_ours {
+        let err = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.value) };
+        err == ERROR_SUCCESS || err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND
+    } else {
+        true
+    };
+    if restored {
+        unsafe {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, s.mark);
+        }
     }
+}
+
+fn read_text(key: &HSTRING, name: PCWSTR) -> Option<String> {
+    use windows::Win32::System::Registry::RRF_RT_REG_SZ;
+    let (mut buf, mut size) = ([0u16; 260], 520u32);
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) } == ERROR_SUCCESS;
+    ok.then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
 }
 
 /// An app id that names a key below Settings. A desktop app's id such as `{GUID}\App\app.exe` is a path of nested keys;
@@ -373,13 +402,6 @@ mod tests {
         assert_eq!(read(&k_off, BANNER), Some(0));
     }
 
-    fn text(key: &HSTRING, name: PCWSTR) -> Option<String> {
-        use windows::Win32::System::Registry::RRF_RT_REG_SZ;
-        let (mut buf, mut size) = ([0u16; 260], 520u32);
-        let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) } == ERROR_SUCCESS;
-        ok.then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
-    }
-
     /// Mutes Windows' sound for made-up apps and gives it back; sounds the user set are left as they are (issue #31).
     #[test]
     fn mutes_and_restores_sounds() {
@@ -392,14 +414,34 @@ mod tests {
         write_text(&k_silent, SOUND, "").unwrap();
         write_text(&k_own, SOUND, r"C:\Sounds\ping.wav").unwrap();
         set(&root.settings(), &SOUNDS, true, vec![app.into(), silent.into(), own.into()]).unwrap();
-        assert_eq!((text(&k_app, SOUND), read(&k_app, SOUND_MARK)), (Some(String::new()), Some(1)));
-        assert_eq!((text(&k_silent, SOUND), read(&k_silent, SOUND_MARK)), (Some(String::new()), None));
-        assert_eq!((text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
+        assert_eq!((read_text(&k_app, SOUND), read(&k_app, SOUND_MARK)), (Some(String::new()), Some(1)));
+        assert_eq!((read_text(&k_silent, SOUND), read(&k_silent, SOUND_MARK)), (Some(String::new()), None));
+        assert_eq!((read_text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
         // The banner switch does not see the sound's mark, and the exit path restores both.
         assert!(marked(&root.settings(), MARK).is_empty());
         restore_in(&root.settings());
         assert_eq!((has(&k_app, SOUND), read(&k_app, SOUND_MARK)), (false, None));
-        assert_eq!(text(&k_own, SOUND), Some(r"C:\Sounds\ping.wav".into()));
-        assert_eq!(text(&k_silent, SOUND), Some(String::new()));
+        assert_eq!(read_text(&k_own, SOUND), Some(r"C:\Sounds\ping.wav".into()));
+        assert_eq!(read_text(&k_silent, SOUND), Some(String::new()));
+    }
+
+    /// What Ridge turned off and someone else turned on or changed since (Crest while Ridge was paused, the user in
+    /// Windows' settings) is theirs: giving back takes only Ridge's mark.
+    #[test]
+    fn gives_back_only_what_is_still_its_own() {
+        let root = TestRoot::new("ours");
+        let (shown, own) = ("Ridge.ShownAgain", "Ridge.OwnSound");
+        let [k_shown, k_own] = [shown, own].map(|a| root.key(a));
+        for k in [&k_shown, &k_own] {
+            write(k, w!("Enabled"), 1).unwrap();
+        }
+        set(&root.settings(), &BANNERS, true, vec![shown.into()]).unwrap();
+        set(&root.settings(), &SOUNDS, true, vec![own.into()]).unwrap();
+        write(&k_shown, BANNER, 1).unwrap();
+        write_text(&k_own, SOUND, r"C:\Sounds\ping.wav").unwrap();
+        restore_in(&root.settings());
+        assert_eq!((read(&k_shown, BANNER), read(&k_shown, MARK)), (Some(1), None));
+        assert_eq!((read_text(&k_own, SOUND), read(&k_own, SOUND_MARK)), (Some(r"C:\Sounds\ping.wav".into()), None));
+        assert!(marked(&root.settings(), MARK).is_empty() && marked(&root.settings(), SOUND_MARK).is_empty());
     }
 }

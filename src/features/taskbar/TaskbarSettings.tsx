@@ -24,6 +24,7 @@ import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../the
 import { barLook, barVeil, themeVeils } from "./look";
 import { fitIcon, HEIGHT, ICON, moveItem, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
 import { demoBarOffered, setTaskbar } from "./store";
+import { coexistencePaused } from "../coexistence/store";
 import { AddSys, AddTool, AddWidget, WidgetOptions } from "./WidgetRows";
 import { toolInfo } from "./toolInfo";
 import { addWidget, isSys, isTool, isWidget, removeWidget, shownZones, sysOf, toolOf } from "./widgets";
@@ -60,6 +61,7 @@ const APPS_ON_LABEL: Record<AppsOn, string> = { all: "Allen Taskleisten", main: 
 /** The bar on or off, in Taskbar → General and in the first-run setup. */
 export function TaskbarSwitch() {
   const enabled = settings.use().taskbar.enabled;
+  const paused = coexistencePaused.use();
   // A Store package runs nothing as it is uninstalled, so nothing gives Windows' taskbar back then (taskbar/explorer.rs).
   const store = update.use().store;
   return (
@@ -69,6 +71,12 @@ export function TaskbarSwitch() {
       hint={
         <>
           {t("Blendet die Windows-Taskleiste aus und zeigt die von Ridge auf jedem Bildschirm. Ausgeschaltet oder wenn Ridge endet, kommt die von Windows zurück")}
+          {paused && (
+            <span className="mt-1 flex items-start gap-1 text-caution">
+              <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
+              {t("Pausiert, solange Crest läuft")}
+            </span>
+          )}
           {store && (
             <span className="mt-1 block">
               {t("Schalte die Leiste aus, bevor du Ridge deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus")}
@@ -85,6 +93,7 @@ export function TaskbarSwitch() {
 /** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click beside its buttons does, and where the system icons it leaves out are. */
 export function TaskbarGeneral() {
   const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
+  const paused = coexistencePaused.use();
   // The Store package cannot hand the Windows keys to the bar (Rust keys.rs): no switch there.
   const store = update.use().store;
   // Bars that stay up with auto-hide on (Rust front.rs `stays_up`), read as the page opens and when the switch changes.
@@ -182,6 +191,12 @@ export function TaskbarGeneral() {
           hint={
             <>
               {t("Win+1 bis Win+9 und Win+0 öffnen die Apps der Leiste, Win+T springt zu ihren Apps und Win+B zum Infobereich. Beim Ein- und Ausschalten startet der Windows-Explorer neu, offene Explorer-Fenster können sich dabei schließen")}
+              {paused && (
+                <span className="mt-1 flex items-start gap-1 text-caution">
+                  <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
+                  {t("Pausiert, solange Crest läuft")}
+                </span>
+              )}
               {enabled && winKeys && keysNote && (
                 <span className="mt-1 flex items-start gap-1 text-caution">
                   <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />

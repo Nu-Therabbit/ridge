@@ -445,7 +445,7 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
         return true;
     }
     let Some(mut scan) = try_lock() else { return false };
-    if rehide(scan.mode, taskbar) && !given_back(record_now()) && guarded(&mut scan) {
+    if rehide(scan.mode, taskbar) && !crate::coexistence::is_paused() && !given_back(record_now()) && guarded(&mut scan) {
         let _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
     }
     // Shown, it may have come ahead of the tray's spy: a post to the spy's thread, which raises itself (tray.rs).
@@ -458,7 +458,7 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
 /// `on_show`.
 pub(crate) fn on_taskbar_created() -> bool {
     let Some(mut scan) = try_lock() else { return false };
-    if scan.mode == Mode::Hidden {
+    if scan.mode == Mode::Hidden && !crate::coexistence::is_paused() {
         let record = record_now();
         if !given_back(record) {
             hide_locked(&mut scan, record, true);

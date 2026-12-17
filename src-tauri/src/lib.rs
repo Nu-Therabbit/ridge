@@ -16,6 +16,8 @@ mod camera;
 mod capture;
 mod clipboard;
 #[cfg(windows)]
+mod coexistence;
+#[cfg(windows)]
 mod controls;
 mod count;
 #[cfg(windows)]
@@ -475,6 +477,8 @@ pub fn run() {
             sysevents::status_configure,
             #[cfg(windows)]
             sysevents::status_bar,
+            #[cfg(windows)]
+            coexistence::coexistence_paused,
             #[cfg(windows)]
             system::system_icon,
             #[cfg(windows)]
@@ -1122,6 +1126,8 @@ pub fn run() {
             // A run that ended without restoring the Windows indicator (and whose guard was ended with it) is cleaned up here.
             #[cfg(windows)]
             osd::restore();
+            #[cfg(windows)]
+            coexistence::init_and_watch(app.handle().clone());
             // The same for Windows' taskbar, on its own thread (SHAppBarMessage waits on Explorer); it never runs after the
             // bar's first hide, which runs it first when it comes earlier.
             #[cfg(windows)]
@@ -1723,6 +1729,7 @@ mod tests {
         assert!(ok("taskbar", "taskbar_app_volume") && ok("taskbar-1", "taskbar_app_volume") && !ok("settings", "taskbar_app_volume"));
         // Which monitors get a bar and which windows each lists: a setting, so the notch's alone.
         assert!(ok("notch", "taskbar_spread") && !ok("taskbar", "taskbar_spread") && !ok("settings", "taskbar_spread"));
+        assert!(ok("notch", "coexistence_paused") && ok("settings", "coexistence_paused") && !ok("taskbar", "coexistence_paused") && !ok("timer", "coexistence_paused"));
         // Each bar says when its page slid it off the screen, for its own label; no other window has a bar to slide.
         assert!(ok("taskbar", "taskbar_slid") && ok("taskbar-1", "taskbar_slid") && !ok("settings", "taskbar_slid"));
         // The settings' note on a bar that cannot slide away; the bar has no use for it.

@@ -1,4 +1,5 @@
 import { followStores } from "../../lib/bridge";
+import { coexistencePaused } from "../coexistence/store";
 import { createStore } from "../../lib/store";
 import { listening, tauriTransport } from "../../lib/tauriTransport";
 import { isNative, noWinApis } from "../../platform/native";
@@ -74,7 +75,11 @@ export function startTaskbar() {
       });
   };
   const sync = () => {
+    const paused = coexistencePaused.get();
+    // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
+    if (paused === null) return;
     const { enabled, height, shape, pinned, autoHide, activeScreenOnly, hideAlways, allScreens, appsOn, position, allDesktops, endTask, keepClear } = settings.get().taskbar;
+    const active = enabled && !paused;
     const wantTray = trayOnBar(settings.get().taskbar.zones);
     // Outside the queue: a flag the display poll reads, which never waits for a bar to be built or taken down.
     if (`${autoHide}|${activeScreenOnly}|${hideAlways}` !== hides) {
@@ -125,10 +130,10 @@ export function startTaskbar() {
       void taskbar.keepPins(keptPinIds(pinned, settings.get().launcher.favorites)).catch(() => {});
     }
     // Once as the bar comes on, for what changed while Ridge was closed, then on each change Rust hears.
-    if (enabled && !offPins) {
+    if (active && !offPins) {
       offPins = taskbar.onWindowsPins(followPins);
       followPins();
-    } else if (!enabled && offPins) {
+    } else if (!active && offPins) {
       offPins();
       offPins = null;
     }
@@ -136,23 +141,23 @@ export function startTaskbar() {
     const docked = shape === "docked";
     // Another shape keeps its room only when asked (#108).
     const clear = !docked && keepClear;
-    const key = `${enabled}|${height}|${docked}|${position}|${clear}`;
+    const key = `${active}|${height}|${docked}|${position}|${clear}`;
     if (key !== last) {
       last = key;
       // One change at a time, in their order: Rust finishes each (an Off once its window is gone) before the next is sent, after a
       // failed one too.
-      const apply = () => taskbar.apply(enabled, height, docked, position, clear);
+      const apply = () => taskbar.apply(active, height, docked, position, clear);
       queue = queue.then(apply, apply);
     }
     // The notch off only while the bar is on (#137), after the bar's change so the bar is there first.
-    const island = !islandOff(settings.get().behavior, enabled);
+    const island = !islandOff(settings.get().behavior, active);
     if (island !== lastIsland) {
       lastIsland = island;
       const send = () => display.island(island);
       queue = queue.then(send, send);
     }
     // After the bar's change, in the same queue: Rust turns Windows' own animation off only while the bar is on.
-    const anim = enabled ? settings.get().taskbar.windowAnimation : "off";
+    const anim = active ? settings.get().taskbar.windowAnimation : "off";
     if (anim !== lastAnim) {
       lastAnim = anim;
       const send = () => taskbar.windowAnimation(anim);
@@ -162,9 +167,9 @@ export function startTaskbar() {
     // the bar's changes sent so far: the bar turned off gives Windows' taskbar back before the keys' Explorer restart. The first
     // sync sends the saved state, so a start after a crash with the switch or the bar off gives the keys back; as the start, it
     // never restarts Explorer (#104).
-    const wantKeys = keysWanted(settings.get().taskbar);
+    const wantKeys = active && keysWanted(settings.get().taskbar);
     if (wantKeys !== keys) {
-      const start = keys === null;
+      const start = keys === null || paused;
       keys = wantKeys;
       const send = () => taskbar.keys(wantKeys, start).then(() => {}, () => {});
       const bar = queue;
@@ -173,6 +178,7 @@ export function startTaskbar() {
   };
   sync();
   settings.subscribe(sync);
+  coexistencePaused.subscribe(sync);
 }
 
 /** The bar's entry only: follows Rust's list as the mirror follows its picture (src/mirror/main.ts), and fetches the icons it lacks. */

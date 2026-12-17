@@ -6,6 +6,7 @@ import { holdOpen } from "../../notch/useNotchState";
 import { noticeSource, systemControls, windowShell, type IncomingNotice, type NoticeSourceStatus } from "../../platform/services";
 import { focusMode } from "../../notch/focus";
 import { settings, updateSettings } from "../../settings/store";
+import { coexistencePaused } from "../coexistence/store";
 import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
@@ -170,6 +171,9 @@ const sendBanners = whenChanged((hide, apps) =>
 const sendSounds = whenChanged((mute, apps) => noticeSource.sounds(mute, apps).catch(() => {}));
 
 function syncWindows(again = false) {
+  const paused = coexistencePaused.get();
+  // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
+  if (paused === null) return;
   const n = settings.get().notices, st = sourceStatus.get();
   const on = n.enabled && n.windows;
   // Before the first status, or while the source is still starting, its state is unknown: wait rather than give the
@@ -177,7 +181,7 @@ function syncWindows(again = false) {
   if (on && (n.hideBanners || n.sound !== "off") && (!statusSeen || (st.access === "allowed" && st.mode === "off"))) return;
   const live = on && st.access === "allowed" && st.mode !== "failed";
   const apps = live ? Object.keys(n.apps).filter((a) => ruleFor(n.rules, a) === "show") : [];
-  const hide = live && n.hideBanners, mute = live && n.sound !== "off";
+  const hide = !paused && live && n.hideBanners, mute = !paused && live && n.sound !== "off";
   // `again`: an app Windows gave a fresh key (reinstalled, reset) is turned off again; Rust skips the ones already off.
   sendBanners(hide, hide ? apps : [], again);
   sendSounds(mute, mute ? apps : [], again);
@@ -197,6 +201,7 @@ function whenChanged(send: (off: boolean, apps: string[]) => Promise<unknown>) {
 // The notch alone tells Rust which banners and sounds to keep.
 if (isNotchWindow) {
   settings.subscribe(() => syncWindows());
+  coexistencePaused.subscribe(() => syncWindows(true));
   sourceStatus.subscribe(() => {
     statusSeen = true;
     syncWindows();

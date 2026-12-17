@@ -2248,6 +2248,16 @@ export const windowShell = {
     if (isNative) void invoke("crash_log", { text });
   },
 };
+
+/** Whether Ridge pauses the features that change Windows while another notch app runs (src-tauri/src/coexistence.rs). */
+export const coexistence = {
+  paused: (): Promise<boolean> => (isNative && !noWinApis ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
+  /** Resolves once listening. */
+  onPaused: async (handler: (paused: boolean) => void): Promise<() => void> => {
+    if (!isNative || noWinApis) return () => {};
+    return listen<boolean>("coexistence://paused", (e) => handler(e.payload));
+  },
+};
 // ---------- Screen Time (src-tauri/src/screentime.rs) ----------
 
 /** One app's day: its name, its exe's path (null on a Mac) and its seconds in front for each local hour, 24 of them. */
