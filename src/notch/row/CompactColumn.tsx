@@ -6,7 +6,8 @@ import { BATTERY_W } from "../../ui/glyphModel";
 import { BatteryGlyph } from "../../ui/glyphs";
 import { STATUS_ICON } from "./statusIcons";
 import { hueVar } from "../../features/themes/hues";
-import { content, pulse } from "../../design/motion";
+import { content, fade, pulse, springs } from "../../design/motion";
+import { useStill } from "../../design/still";
 import { t } from "../../i18n";
 import { ringing, timerActions, useSecondTick } from "../../features/timer/store";
 import { pauseRecording, recording, stopRecording } from "../../features/capture/store";
@@ -131,25 +132,13 @@ function useNoticeLine(): Line | null {
         w: NOTICE_ICON,
         h: NOTICE_ICON + LEVEL_GAP + LEVEL_H,
         draw: () => (
-          <span className="flex flex-col items-center" style={{ gap: LEVEL_GAP, color: TONE[status.tone] }}>
-            <I size={NOTICE_ICON} weight="fill" style={status.accent && { color: hueVar(status.accent) }} />
-            <span className="overflow-hidden rounded-full bg-fill-3" style={{ width: NOTICE_ICON, height: LEVEL_H }}>
-              <span className="block h-full rounded-full" style={{ width: `${level}%`, background: status.icon === "speaker-x" ? "var(--color-label-3)" : "currentColor" }} />
-            </span>
-          </span>
+          <ColumnStatusIcon tone={TONE[status.tone]} accent={status.accent} level={level} icon={status.icon} I={I} />
         ),
       };
     }
     // Only the icon fits: the text goes in the tooltip and for screen readers, a key switched off or a device that left is dimmed.
     return line(`notice-${status.kind}-${status.icon}${status.off ? "-off" : ""}`, () => (
-      <span className="flex" role="img" aria-label={status.text} title={status.text} style={{ color: status.accent ? hueVar(status.accent) : TONE[status.tone], opacity: status.off ? 0.45 : 1 }}>
-        {/* A power alert's battery as wide as an icon, so lower. */}
-        {status.charge ? (
-          <BatteryGlyph percent={status.charge.percent} charging={status.charge.charging} tint={null} size={Math.floor((NOTICE_ICON * 16) / BATTERY_W)} />
-        ) : (
-          <I size={NOTICE_ICON} weight="fill" />
-        )}
-      </span>
+      <ColumnStatusBadge status={status} I={I} />
     ));
   }
   if (kind === "notice" && pop) return line(`notice-pop-${pop.id}`, () => <AppIcon n={pop} size={NOTICE_ICON} />);
@@ -165,6 +154,51 @@ function useNoticeLine(): Line | null {
     ));
   }
   return null;
+}
+
+const COLUMN_POP = {
+  from: { opacity: 0, scale: 0.82 },
+  // The presets themselves, not a copy made at import, so a change of Style reaches them (motion.ts setMotionDesign).
+  transition: { default: springs.pop, opacity: fade },
+};
+
+function ColumnStatusIcon({ tone, accent, level, icon, I }: { tone: string; accent: StatusAlert["accent"]; level: number; icon: StatusAlert["icon"]; I: (typeof STATUS_ICON)[StatusAlert["icon"]] }) {
+  const still = useStill();
+  return (
+    <span className="flex flex-col items-center" style={{ gap: LEVEL_GAP, color: tone }}>
+      <motion.span key={icon} className="flex" initial={still ? false : COLUMN_POP.from} animate={{ opacity: 1, scale: 1 }} transition={COLUMN_POP.transition}>
+        <I size={NOTICE_ICON} weight="fill" style={accent && { color: hueVar(accent) }} />
+      </motion.span>
+      <span className="overflow-hidden rounded-full bg-fill-3" style={{ width: NOTICE_ICON, height: LEVEL_H }}>
+        <span className="block h-full rounded-full" style={{ width: `${level}%`, background: icon === "speaker-x" ? "var(--color-label-3)" : "currentColor" }} />
+      </span>
+    </span>
+  );
+}
+
+function ColumnStatusBadge({ status, I }: { status: StatusAlert; I: (typeof STATUS_ICON)[StatusAlert["icon"]] }) {
+  const still = useStill();
+  const targetOpacity = status.off ? 0.45 : 1;
+  return (
+    <motion.span
+      key={`${status.kind}:${status.icon}:${status.tone}:${status.off ? "off" : "on"}`}
+      className="flex"
+      role="img"
+      aria-label={status.text}
+      title={status.text}
+      style={{ color: status.accent ? hueVar(status.accent) : TONE[status.tone] }}
+      initial={still ? false : COLUMN_POP.from}
+      animate={{ opacity: targetOpacity, scale: 1 }}
+      transition={COLUMN_POP.transition}
+    >
+      {/* A power alert's battery as wide as an icon, so lower. */}
+      {status.charge ? (
+        <BatteryGlyph percent={status.charge.percent} charging={status.charge.charging} animate={status.charge.charging} tint={null} size={Math.floor((NOTICE_ICON * 16) / BATTERY_W)} />
+      ) : (
+        <I size={NOTICE_ICON} weight="fill" />
+      )}
+    </motion.span>
+  );
 }
 
 /**
@@ -190,7 +224,7 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   const running = timer.use().endsAt !== null;
   const call = useDiscordCall();
   const rings = ringProviders(usage.use().providers);
-  const readings = useReadings(closed, useGamingLive());
+  const readings = useReadings(closed, useGamingLive(), true);
   const dots = usePrivacyDots();
   const awakeOn = !!awake.use();
   const h12 = s.units.clock === "12";
