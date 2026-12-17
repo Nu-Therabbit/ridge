@@ -1,7 +1,8 @@
 //! The window previews over the bar's card (design part B, fallback 2B). One small Win32 popup per thumbnail, owned by the bar
 //! and made, moved and destroyed on the main thread by a sync command, so no thread of its own. The popups are layered and
-//! click-through as find.rs's highlight, so the pointer reaches the bar's page below them, and always out of captures: where
-//! that cannot be set, the slot gets no thumbnail at all. DWM composes the live thumbnail on the GPU; the page draws the card.
+//! click-through as find.rs's highlight, so the pointer reaches the bar's page below them, and copy their owner bar's display
+//! affinity so they stay out of captures whenever Hide Crest or the bar's Glass excludes the bar (#221). DWM composes the live
+//! thumbnail on the GPU; the page draws the card.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -18,10 +19,10 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowDisplayAffinity, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, GW_OWNER, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_ERASEBKGND,
+    WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use super::{bar, tasks};
@@ -172,10 +173,14 @@ pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>) -> Result<Vec<Op
     Ok(answers)
 }
 
-/// Display affinity for preview popups: excluded from capture only when "Hide Crest from screen sharing and recordings" is on (#221).
-/// Unconditionally applying `WDA_EXCLUDEFROMCAPTURE` triggers NVIDIA ShadowPlay / Instant Replay's DRM block on every hover.
-fn preview_affinity(hide_from_capture: bool) -> WINDOW_DISPLAY_AFFINITY {
-    if hide_from_capture { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }
+/// Reads the owner bar's display affinity so the popup matches it (keeping it excluded if the read fails, #221).
+unsafe fn owner_affinity(owner: HWND) -> WINDOW_DISPLAY_AFFINITY {
+    let mut flag = 0u32;
+    if unsafe { GetWindowDisplayAffinity(owner, &mut flag) }.is_ok() {
+        WINDOW_DISPLAY_AFFINITY(flag)
+    } else {
+        WDA_EXCLUDEFROMCAPTURE
+    }
 }
 
 /// A popup over the bar (`owner`) with `source`'s thumbnail registered in it, or None, with no popup left, when any step fails.
@@ -186,9 +191,9 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS, ..Default::default() });
         });
         let hwnd = CreateWindowExW(POPUP_EX, CLASS, w!("Crest preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(instance.into()), None).ok()?;
-        let hidden = crate::sharing::hidden();
+        let affinity = owner_affinity(owner);
         let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)
-            .and_then(|_| if hidden { SetWindowDisplayAffinity(hwnd, preview_affinity(true)) } else { Ok(()) })
+            .and_then(|_| if affinity != WDA_NONE { SetWindowDisplayAffinity(hwnd, affinity) } else { Ok(()) })
             .and_then(|_| {
                 let corner = DWMWCP_ROUNDSMALL;
                 let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
@@ -273,13 +278,19 @@ pub(crate) fn clear(label: &str) {
     }
 }
 
-/// Updates display affinity of any currently visible preview popups when "Hide Crest from screen sharing and recordings" changes (#221).
+/// Syncs display affinity of any currently visible preview popups with their owner bar window (#221).
 /// Main thread only, where the popups live.
-pub(crate) fn set_hidden(on: bool) {
+pub(crate) fn sync_affinity() {
     let hwnds: Vec<isize> = SHOWN.with_borrow(|m| m.values().flat_map(|t| t.values().map(|x| x.hwnd)).collect());
-    let affinity = preview_affinity(on);
     for hwnd in hwnds {
-        let _ = unsafe { SetWindowDisplayAffinity(HWND(hwnd as _), affinity) };
+        let popup = HWND(hwnd as _);
+        let affinity = unsafe {
+            match GetWindow(popup, GW_OWNER) {
+                Ok(owner) if !owner.0.is_null() => owner_affinity(owner),
+                _ => WDA_EXCLUDEFROMCAPTURE,
+            }
+        };
+        let _ = unsafe { SetWindowDisplayAffinity(popup, affinity) };
     }
 }
 
@@ -364,11 +375,5 @@ mod tests {
         let body = &code[code.find("pub fn taskbar_preview").unwrap()..];
         let first = body[body.find('{').unwrap() + 1..].trim_start();
         assert!(first.starts_with("bar::from_bar(&window)?;"), "{}", &first[..first.len().min(60)]);
-    }
-
-    #[test]
-    fn preview_popups_only_exclude_from_capture_when_sharing_hide_is_on() {
-        assert_eq!(preview_affinity(false), WDA_NONE);
-        assert_eq!(preview_affinity(true), WDA_EXCLUDEFROMCAPTURE);
     }
 }

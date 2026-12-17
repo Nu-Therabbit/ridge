@@ -35,7 +35,7 @@ pub async fn sharing_hide(on: bool, app: AppHandle) {
 #[cfg(windows)]
 fn apply(app: &AppHandle, on: bool) {
     crate::capture::set_hidden(app, on);
-    let _ = app.run_on_main_thread(move || crate::taskbar::preview::set_hidden(on));
+    let _ = app.run_on_main_thread(crate::taskbar::preview::sync_affinity);
 }
 
 /// Every window, and a window opened later (`protect_new`).
