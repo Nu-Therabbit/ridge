@@ -309,7 +309,8 @@ export function startNotices() {
     const key = `${enabled && windows}|${enabled && cli}`;
     if (key === last) return;
     last = key;
-    noticeSource.configure(enabled && windows, enabled && cli);
+    // Agent hooks have no switch yet, so the pipe refuses their messages.
+    noticeSource.configure(enabled && windows, enabled && cli, false);
     // Switched off: nothing of what was read stays on screen or in memory, but the action centre is left alone.
     if (!enabled) {
       history.set([]);
