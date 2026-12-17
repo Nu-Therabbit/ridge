@@ -174,13 +174,13 @@ export function Notch() {
       const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
       // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
       if (!asked && pick && "notice" in pick) pick.notice();
-      else if (target) navigate(target);
+      else if (target) navigate(target, null, false);
       // In the browser demo a fresh install opens on the setup until it is finished or skipped; the app shows it in the settings window.
-      else if (!isNative && !settings.get().setup.done) navigate(setupTab.id);
+      else if (!isNative && !settings.get().setup.done) navigate(setupTab.id, null, false);
       else {
         // The live activity's tool, the tool open last or the one chosen (Settings, Window: Opens on, #87).
         const start = startTool(settings.get().behavior.openOn, live.id ?? null, visible.map((t) => t.id), resumed);
-        if (start) navigate(start);
+        if (start) navigate(start, null, false);
       }
       trayTab.current = null;
     }

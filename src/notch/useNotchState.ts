@@ -6,6 +6,7 @@ import { hoverDelayMs, settings } from "../settings/store";
 import { closeDelayMs } from "../features/window/model";
 import { fullscreen } from "../features/system/gaming";
 import { openModeNow } from "./focusRules";
+import { canClearVisitHoldOnLeave, canClearVisitHoldOnVisit } from "./visitHold";
 
 export type NotchStatus = "closed" | "peek" | "open";
 
@@ -36,15 +37,13 @@ export const held = () => holds.get() > 0;
  */
 let awaitVisit = false;
 let awaitFrom = 0;
-/** springs.morph (0.36 s) and the tail of its bounce. */
-const SETTLE_MS = 500;
 export function stayUntilVisit() {
   awaitVisit = true;
   awaitFrom = performance.now();
 }
 /** The pointer moved over the notch. */
 export function visited() {
-  if (performance.now() - awaitFrom >= SETTLE_MS) awaitVisit = false;
+  if (canClearVisitHoldOnVisit(awaitVisit, awaitFrom, performance.now())) awaitVisit = false;
 }
 
 /*
@@ -147,9 +146,11 @@ export function useNotchState() {
   }, [setStatus, later]);
 
   const onPointerLeave = useCallback(() => {
+    const wasHovering = hovering.current;
     hovering.current = false;
     noticeHover.set(false);
     window.clearTimeout(timer.current);
+    if (canClearVisitHoldOnLeave(awaitVisit, awaitFrom, performance.now(), wasHovering)) awaitVisit = false;
     if (statusRef.current === "peek") setStatus("closed");
     else if (statusRef.current === "open" && mayAutoClose()) later(closeDelay(), "closed");
   }, [setStatus, later]);
