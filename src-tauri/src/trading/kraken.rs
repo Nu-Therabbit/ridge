@@ -185,11 +185,18 @@ const LEGACY: &[&str] = &[
     "ZJPY", "ZAUD",
 ];
 
+/// Kraken tickers that end in a digit. Before a suffix, a lock length ("DOT28.S") and the last digit of
+/// one of these ("USD1.F", Kraken Rewards) look the same: USD1 is not USD, and L3 is not "L".
+const DIGIT_TICKERS: &[&str] = &[
+    "AI3", "API3", "AUSDT0", "B2", "B3", "BANANAS31", "BRL1", "C98", "ETH2", "GAME2", "L3", "LUNA2", "REPV2", "SN8", "SN44", "SN51", "SN62",
+    "SN64", "SN75", "USD1", "USDT0", "XL1", "XU3O8",
+];
+
 /// "XXBT" → "BTC", "ZEUR" → "EUR", "DOT.S" → "DOT", "DOT28.S" → "DOT", "ETH2.S" → "ETH", "USDC.M" → "USDC".
 pub fn asset(code: &str) -> String {
     let base = code.split('.').next().unwrap_or(code);
-    // Bonded staking adds the lock length ("DOT28.S").
-    let base = if base.len() < code.len() { base.trim_end_matches(|c: char| c.is_ascii_digit()) } else { base };
+    // Bonded staking adds the lock length ("DOT28.S"); a ticker that itself ends in a digit keeps it ("USD1.F").
+    let base = if base.len() < code.len() && !DIGIT_TICKERS.contains(&base) { base.trim_end_matches(|c: char| c.is_ascii_digit()) } else { base };
     let base = if LEGACY.contains(&base) { &base[1..] } else { base };
     match base {
         "XBT" => "BTC",
@@ -197,6 +204,8 @@ pub fn asset(code: &str) -> String {
         // Kraken's code for Nano, which CoinGecko and Binance know as XNO.
         "NANO" => "XNO",
         "ETH2" => "ETH",
+        // Kraken's code for Terra, which CoinGecko knows as LUNA.
+        "LUNA2" => "LUNA",
         other => other,
     }
     .to_string()
@@ -229,6 +238,14 @@ mod tests {
         assert_eq!(asset("DOT.S"), "DOT");
         assert_eq!(asset("DOT28.S"), "DOT");
         assert_eq!(asset("KSM07.S"), "KSM");
+        assert_eq!(asset("USD1.F"), "USD1");
+        assert_eq!(asset("USDT0.F"), "USDT0");
+        assert_eq!(asset("L3.F"), "L3");
+        assert_eq!(asset("API3.F"), "API3");
+        assert_eq!(asset("C98.F"), "C98");
+        assert_eq!(asset("LUNA2.F"), "LUNA");
+        assert_eq!(asset("LUNA2"), "LUNA");
+        assert_eq!(asset("ETH2"), "ETH");
         assert_eq!(asset("XXDG"), "DOGE");
         assert_eq!(asset("NANO"), "XNO");
         assert_eq!(asset("XTZ"), "XTZ");
