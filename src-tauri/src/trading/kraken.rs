@@ -185,18 +185,18 @@ const LEGACY: &[&str] = &[
     "ZJPY", "ZAUD",
 ];
 
-/// Kraken tickers that end in a digit. Before a suffix, a lock length ("DOT28.S") and the last digit of
-/// one of these ("USD1.F", Kraken Rewards) look the same: USD1 is not USD, and L3 is not "L".
+/// Kraken tickers that end in a digit. A lock length is only written before ".S" ("DOT28.S"), so other
+/// suffixes ("USD1.F", Kraken Rewards) never trim; this list keeps a staked digit ticker ("ETH2.S") whole too.
 const DIGIT_TICKERS: &[&str] = &[
-    "AI3", "API3", "AUSDT0", "B2", "B3", "BANANAS31", "BRL1", "C98", "ETH2", "GAME2", "L3", "LUNA2", "REPV2", "SN8", "SN44", "SN51", "SN62",
-    "SN64", "SN75", "USD1", "USDT0", "XL1", "XU3O8",
+    "AI3", "API3", "AUSDT0", "B2", "B3", "BANANAS31", "BRL1", "C98", "ETH2", "GAME2", "L3", "LUNA2", "REPV2", "SN8", "SN44", "SN51", "SN53",
+    "SN62", "SN64", "SN75", "USD1", "USDT0", "XL1", "XU3O8",
 ];
 
 /// "XXBT" → "BTC", "ZEUR" → "EUR", "DOT.S" → "DOT", "DOT28.S" → "DOT", "ETH2.S" → "ETH", "USDC.M" → "USDC".
 pub fn asset(code: &str) -> String {
-    let base = code.split('.').next().unwrap_or(code);
-    // Bonded staking adds the lock length ("DOT28.S"); a ticker that itself ends in a digit keeps it ("USD1.F").
-    let base = if base.len() < code.len() && !DIGIT_TICKERS.contains(&base) { base.trim_end_matches(|c: char| c.is_ascii_digit()) } else { base };
+    let (base, suffix) = code.split_once('.').unwrap_or((code, ""));
+    // Bonded staking adds the lock length before ".S" ("DOT28.S"); any other suffix keeps the digits ("USD1.F", "SN53.F").
+    let base = if suffix == "S" && !DIGIT_TICKERS.contains(&base) { base.trim_end_matches(|c: char| c.is_ascii_digit()) } else { base };
     let base = if LEGACY.contains(&base) { &base[1..] } else { base };
     match base {
         "XBT" => "BTC",
@@ -204,8 +204,9 @@ pub fn asset(code: &str) -> String {
         // Kraken's code for Nano, which CoinGecko and Binance know as XNO.
         "NANO" => "XNO",
         "ETH2" => "ETH",
-        // Kraken's code for Terra, which CoinGecko knows as LUNA.
+        // Kraken's LUNA2 is Terra and its LUNA is Terra Classic; CoinGecko's symbols are LUNA and LUNC.
         "LUNA2" => "LUNA",
+        "LUNA" => "LUNC",
         other => other,
     }
     .to_string()
@@ -245,6 +246,10 @@ mod tests {
         assert_eq!(asset("C98.F"), "C98");
         assert_eq!(asset("LUNA2.F"), "LUNA");
         assert_eq!(asset("LUNA2"), "LUNA");
+        assert_eq!(asset("LUNA"), "LUNC");
+        assert_eq!(asset("LUNA.S"), "LUNC");
+        assert_eq!(asset("SN53.F"), "SN53");
+        assert_eq!(asset("SN53"), "SN53");
         assert_eq!(asset("ETH2"), "ETH");
         assert_eq!(asset("XXDG"), "DOGE");
         assert_eq!(asset("NANO"), "XNO");
