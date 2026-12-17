@@ -45,7 +45,7 @@ import { useHue } from "../../themes/hues";
 import { BarGlass, useBarSurface } from "./BarGlass";
 import { Capsule } from "./Capsule";
 import { AppsPanel, FolderIcon } from "./AppsPanel";
-import { AppMenu, BarMenu, CrestMenu, FolderMenu, GroupMenu, MoveMenu, RecycleMenu, WindowList, WindowMenu, closeWindows, type HitRect } from "./BarMenu";
+import { AppMenu, BarMenu, RidgeMenu, FolderMenu, GroupMenu, MoveMenu, RecycleMenu, WindowList, WindowMenu, closeWindows, type HitRect } from "./BarMenu";
 import { BarPanel } from "./BarPanel";
 import { dropStaleScan } from "./DisksPanel";
 import { EjectMenu } from "./EjectMenu";
@@ -81,7 +81,7 @@ export const primary = !isNative || getCurrentWebviewWindow().label === "taskbar
 
 /**
  * What a menu lists: an app's right-click menu, an app's windows (as they were when it opened), its window's or its group's, Move to
- * folder's, a folder's own, the Crest menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
+ * folder's, a folder's own, the Ridge menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
  * widget's own.
  */
 type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
@@ -313,7 +313,7 @@ export function TaskbarWindow() {
   useEffect(() => {
     if (folderGone) closePanel();
   }, [folderGone]);
-  // Start, the apps, "…", Crest and Windows' buttons grow as a dock's icons, by the pitch of the apps in use; widgets and tray icons only lift.
+  // Start, the apps, "…", Ridge and Windows' buttons grow as a dock's icons, by the pitch of the apps in use; widgets and tray icons only lift.
   // Switched off in the settings, they lift as they do with reduced motion (#110).
   const mag = reduced || !s.taskbar.magnify ? undefined : { pointer, unit: (narrow ? compactIcon(size) + COMPACT_PAD : size + 16) + between, rise: labelRise(size, height) };
   // The tiles' boxes move without the bar resizing when a button comes or goes, or the icons change size (a tile is size + 16 wide).
@@ -496,7 +496,7 @@ export function TaskbarWindow() {
    */
   const onKey = async (k: BarKey) => {
     if (k.kind === "search") {
-      // Crest's own search key: the panel over the search box, or over the bar's middle when this bar has no box.
+      // Ridge's own search key: the panel over the search box, or over the bar's middle when this bar has no box.
       await taskbar.focus().catch(() => {});
       const box = bar.current?.querySelector<HTMLElement>('[data-kind="sys:searchbox"]');
       return openPanel({ kind: "search" }, box ? spanOf(box) : { x: innerWidth / 2 - 1, w: 2 });
@@ -553,7 +553,7 @@ export function TaskbarWindow() {
 
   /**
    * A widget opens its tool in the panel over it, or a panel of the bar's own (widgets.ts widgetPanel): the disk widget its drives, every
-   * bar's clock, the time progress and the date Crest's Notices over its Calendar, the crypto widget its coin's week, Device batteries
+   * bar's clock, the time progress and the date Ridge's Notices over its Calendar, the crypto widget its coin's week, Device batteries
    * the quick panel's Bluetooth page. Unread opens the app under the pointer (`slot`) or the one in front. A
    * click on a key of its face (`key`) does what the key does, and so does every click on the microphone; a wallpaper step that fails
    * opens Wallpapers. The stopwatch's click starts or pauses it, Keep awake's turns it on until turned off or off. The timer opens the
@@ -614,7 +614,7 @@ export function TaskbarWindow() {
       onEnd: end,
     });
   };
-  /** A widget, a tool button, a Windows button, Stato or the Crest button dragged (ItemDrop). */
+  /** A widget, a tool button, a Windows button, Stato or the Ridge button dragged (ItemDrop). */
   const dragFrom =
     (id: BarItem): ItemProps["onPointerDown"] =>
     (e) =>
@@ -658,7 +658,7 @@ export function TaskbarWindow() {
           const r = e.currentTarget.getBoundingClientRect();
           togglePanel({ kind: "widgets" }, { x: r.x, w: r.width });
         }}
-        // No menu of its own, as ^ and "…": the Crest menu over the pointer.
+        // No menu of its own, as ^ and "…": the Ridge menu over the pointer.
         onContextMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
       >
         <SquaresFour size={trayIcon(size)} weight="regular" />
@@ -666,7 +666,7 @@ export function TaskbarWindow() {
     );
   };
 
-  // Each item draws in a branch of its own: an item added to BarItem without one is a type error, not a second Crest button. `free`: a
+  // Each item draws in a branch of its own: an item added to BarItem without one is a type error, not a second Ridge button. `free`: a
   // hidden item drawn in moreButton's panel, with no tile, no magnifying and no drag (its cell would go as the panel closes for the drag).
   const render = (id: BarItem, free = false) => {
     if (!free && fit.hide.includes(id)) return fit.hide[0] === id ? moreButton() : null;
@@ -831,7 +831,7 @@ export function TaskbarWindow() {
             const r = e.currentTarget.getBoundingClientRect();
             togglePanel({ kind: "apps" }, { x: r.x, w: r.width });
           }}
-          // No menu of its own, as ^: the Crest menu over the pointer.
+          // No menu of its own, as ^: the Ridge menu over the pointer.
           onContextMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
         >
           <DotsThree size={appIcon} weight="regular" />
@@ -861,7 +861,7 @@ export function TaskbarWindow() {
           paused={paused}
           onClick={(e, key, slot) => (!free && afterDrag(e)) || clickWidget(id, e.currentTarget, key, slot)}
           onPointerDown={free ? undefined : dragFrom(id)}
-          // A widget with rows of its own opens its menu over it; the others the Crest menu over the pointer, as beside the buttons.
+          // A widget with rows of its own opens its menu over it; the others the Ridge menu over the pointer, as beside the buttons.
           onContextMenu={(e) => (hasWidgetMenu(id) || split ? toggle({ kind: "widget", id }, e.currentTarget) : setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 }))}
         />
       );
@@ -886,7 +886,7 @@ export function TaskbarWindow() {
             openTool(tool, e.currentTarget);
           }}
           onPointerDown={free ? undefined : dragFrom(id)}
-          // No menu of its own, as a widget: the Crest menu over the pointer.
+          // No menu of its own, as a widget: the Ridge menu over the pointer.
           onContextMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
         >
           <ToolGlyph tool={tool} size={trayIcon(size)} plus={look.look === "plus"} />
@@ -907,7 +907,7 @@ export function TaskbarWindow() {
             magnify: free ? undefined : mag,
             expanded: sysPanel(sys) === null ? undefined : open?.content.kind === sysPanel(sys),
             onPointerDown: free ? undefined : dragFrom(id),
-            // No menu of its own, as a widget: the Crest menu over the pointer; the Recycle Bin has Open and Empty, the hotspot its settings.
+            // No menu of its own, as a widget: the Ridge menu over the pointer; the Recycle Bin has Open and Empty, the hotspot its settings.
             onContextMenu: (e) =>
               sys === "recycle" || sys === "hotspot" ? toggle({ kind: sys }, e.currentTarget) : setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 }),
           }}
@@ -936,7 +936,7 @@ export function TaskbarWindow() {
           tile={tilesFor(visible.length + 1)}
           tiles={tiles}
           more={trayMore}
-          // No menu of its own, as a widget: the Crest menu over the pointer.
+          // No menu of its own, as a widget: the Ridge menu over the pointer.
           onMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
         />
       );
@@ -960,14 +960,14 @@ export function TaskbarWindow() {
             togglePanel({ kind: "quick" }, anchor);
           }}
           onPointerDown={dragFrom(id)}
-          // No menu of its own, as a widget: the Crest menu over the pointer.
+          // No menu of its own, as a widget: the Ridge menu over the pointer.
           onMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
         />
       );
     if (id === "crest")
       return (
         <Item
-          {...item("crest", t("Crest-Menü"))}
+          {...item("crest", t("Ridge-Menü"))}
           kind="crest"
           tile={tile()}
           magnify={mag}
@@ -1030,7 +1030,7 @@ export function TaskbarWindow() {
         e.preventDefault();
         e.stopPropagation();
       }}
-      // A right click beside the buttons, on the bar or in the gap under it: the Crest menu, over the pointer. Not in the panel.
+      // A right click beside the buttons, on the bar or in the gap under it: the Ridge menu, over the pointer. Not in the panel.
       onContextMenu={(e) => {
         if ((e.target as Element).closest("button, [role=menu], [role=dialog]")) return;
         setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 });
@@ -1052,7 +1052,7 @@ export function TaskbarWindow() {
           // The site's demo lets the pointer through its layer except here (src/dev/demoBar.tsx), as Rust does around the bar.
           data-bar
           role="toolbar"
-          aria-label={t("Crest-Taskleiste")}
+          aria-label={t("Ridge-Taskleiste")}
           onPointerDownCapture={() => {
             keyNav.current = false;
             setFocusIn(false);
@@ -1124,7 +1124,7 @@ export function TaskbarWindow() {
               key={`${menu.kind}@${menu.x}`}
               title={
                 menu.kind === "crest"
-                  ? t("Crest-Menü")
+                  ? t("Ridge-Menü")
                   : menu.kind === "recycle"
                     ? t("Papierkorb")
                     : menu.kind === "recent"
@@ -1145,7 +1145,7 @@ export function TaskbarWindow() {
               onPlace={placeMenuZone}
             >
               {menu.kind === "crest" ? (
-                <CrestMenu close={closeMenu} />
+                <RidgeMenu close={closeMenu} />
               ) : menu.kind === "recycle" ? (
                 <RecycleMenu close={closeMenu} anchor={menu.anchor instanceof HTMLElement ? spanOf(menu.anchor) : { x: menu.x, w: menu.w }} />
               ) : menu.kind === "recent" ? (
@@ -1269,7 +1269,7 @@ export function TaskbarWindow() {
             : null
         }
       />
-      {/* Under Material in the bar's ink as ItemDrop is, so Liquid Glass +'s dark ink reaches its disc and line; Crest's as before, outside it.
+      {/* Under Material in the bar's ink as ItemDrop is, so Liquid Glass +'s dark ink reaches its disc and line; Ridge's as before, outside it.
           After the panel, which an icon is dragged out of. */}
       {appDesign === "material" ? (
         <div data-theme-ink dir="ltr" className="contents" style={look.ink}>

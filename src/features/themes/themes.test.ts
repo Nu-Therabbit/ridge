@@ -86,10 +86,10 @@ test("Dark resolves to exactly the tokens in tokens.css", () => {
   }
 });
 
-test("Crest style: every theme resolves to the recorded variables", () => {
-  // Recorded before the Material style, in a file the resolver cannot rewrite: the Crest style must keep every colour.
+test("Ridge style: every theme resolves to the recorded variables", () => {
+  // Recorded before the Material style, in a file the resolver cannot rewrite: the Ridge style must keep every colour.
   const recorded: Record<string, Record<string, string>> = JSON.parse(readFileSync(new URL("./crest-vars.fixture.json", import.meta.url), "utf8"));
-  // The only variables the Material style may add: its role tokens, which repeat colours Crest already paints.
+  // The only variables the Material style may add: its role tokens, which repeat colours Ridge already paints.
   const roles = ["--color-primary", "--color-on-primary", "--color-secondary-container", "--color-on-secondary-container", "--color-tertiary"];
   assert.deepEqual(Object.keys(recorded).sort(), BUILT_IN_THEMES.map((t) => t.id).sort());
   for (const t of BUILT_IN_THEMES) {
@@ -100,7 +100,7 @@ test("Crest style: every theme resolves to the recorded variables", () => {
   }
 });
 
-test("Crest style: the five role tokens repeat label, black, fill-3, label and label", () => {
+test("Ridge style: the five role tokens repeat label, black, fill-3, label and label", () => {
   for (const t of BUILT_IN_THEMES) {
     const v = resolveTheme(t).vars;
     assert.deepEqual(
@@ -151,7 +151,7 @@ test("fills, separator and label-4 follow the corrected foreground", () => {
   for (const name of ["--color-fill-1", "--color-fill-3", "--color-separator", "--color-label-4"]) assert.equal(parseColor(r.vars[name])!.r, fg.r, name);
 });
 
-test("Dark keeps Crest's idle accent and its own link colour", () => {
+test("Dark keeps Ridge's idle accent and its own link colour", () => {
   const v = resolveTheme(dark).vars;
   assert.equal(v["--theme-accent"], "#0a84ff");
   assert.equal(v["--color-link"], "#419cff");
@@ -215,7 +215,7 @@ test("theme file validation", () => {
   assert.deepEqual(keys({ name: "x" }), ["„colors“ fehlt oder ist kein Objekt"]);
   assert.deepEqual(keys({ name: "x", colors: { foregound: "#fff" } }), ["Unbekannte Farbe „{key}“"]);
   assert.deepEqual(keys({ name: "x", colors: { accent: "blue" } }), ["„{key}“ ist keine Farbe: {value}"]);
-  assert.deepEqual(keys({ format: 2, name: "x", colors: {} }), ["Format {n} ist neuer als diese Version von Crest"]);
+  assert.deepEqual(keys({ format: 2, name: "x", colors: {} }), ["Format {n} ist neuer als diese Version von Ridge"]);
   assert.deepEqual(keys({ colors: {} }), ["Name oder ID fehlt"]);
   assert.deepEqual(keys({ name: "x", colors: {}, closedNotch: "white" }), ["„closedNotch“ muss „black“ oder „background“ sein"]);
   assert.equal(validateTheme({ name: "x", colors: {}, closedNotch: "background" }).theme?.closedNotch, "background");
@@ -283,7 +283,7 @@ test("cover tint: off by default, on only when saved as true", () => {
   assert.equal(normalizeThemeSettings({ coverTint: "true" }).coverTint, false);
 });
 
-test("the Style: Crest by default and for anything unknown, Material only when saved", () => {
+test("the Style: Ridge by default and for anything unknown, Material only when saved", () => {
   assert.equal(normalizeThemeSettings({}).design, "crest");
   assert.equal(normalizeThemeSettings({ design: "material" }).design, "material");
   assert.equal(normalizeThemeSettings({ design: "fancy" }).design, "crest");
@@ -301,7 +301,7 @@ test("the font: the style's own by default, and an Inter saved before the Style 
   assert.equal(normalizeThemeSettings({ ...migrated, font: "inter" }).font, "inter");
 });
 
-test("fontStack: auto is Inter in the Crest style and Google Sans Flex before Inter in Material, a chosen font stays", () => {
+test("fontStack: auto is Inter in the Ridge style and Google Sans Flex before Inter in Material, a chosen font stays", () => {
   assert.equal(fontStack("auto", "crest"), FONTS.inter);
   const material = fontStack("auto", "material");
   assert.ok(material.startsWith('"Google Sans Flex"'), material);
@@ -309,7 +309,7 @@ test("fontStack: auto is Inter in the Crest style and Google Sans Flex before In
   assert.equal(fontStack("georgia", "material"), FONTS.georgia);
 });
 
-test("captionSpacing: the caption's tracking measure.ts adds, text-caption's 0.01em of 11 px in the Crest style and none in Material", () => {
+test("captionSpacing: the caption's tracking measure.ts adds, text-caption's 0.01em of 11 px in the Ridge style and none in Material", () => {
   assert.equal(captionSpacing("crest"), 0.11);
   assert.equal(captionSpacing("material"), 0);
   // What Material's rule in global.css sets, so the measured caption is the drawn one.
@@ -580,7 +580,7 @@ test("a file or a theme of one's own with the id \"system\" never takes the Syst
   assert.notEqual(uniqueId("System", takenIds([])), "system");
 });
 
-test("the editor's colours: all five in Crest, in Material the starting colour first, then the background's side", () => {
+test("the editor's colours: all five in Ridge, in Material the starting colour first, then the background's side", () => {
   assert.deepEqual(editorKeys("crest"), EDITOR_KEYS);
   assert.deepEqual(editorKeys("material"), ["accent", "background"]);
 });

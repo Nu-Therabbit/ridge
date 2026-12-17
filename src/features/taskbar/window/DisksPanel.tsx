@@ -62,7 +62,7 @@ function rescan(): void {
 
 /**
  * The disk widget's panel above the bar, sized by DISKS_SIZE: every drive, internal ones first, then the ones that plug in, each with
- * its name, letter, free and total space and a bar filled to its use, red under 10 % free. Read as it opens, since Crest hears no
+ * its name, letter, free and total space and a bar filled to its use, red under 10 % free. Read as it opens, since Ridge hears no
  * device change; a click opens the drive in File Explorer by its letter, which Rust checks against what it listed, and its Scan now
  * opens a scan's page in its place. A drive that plugs in has Eject too: the bar shows no label over its buttons while a panel is
  * open, so how it went shows in the row in place of its space, red for 3 s if it failed; once it can go the drives are read again
@@ -160,7 +160,7 @@ function ScanPage({ state }: { state: ScanState }) {
                 key={r.kind}
                 icon={null}
                 name={r.kind === "more" ? t("Weitere Ordner") : r.kind === "files" ? t("Dateien") : t("System und nicht lesbar")}
-                // Hard links and what Windows keeps from Crest blur it: an estimate.
+                // Hard links and what Windows keeps from Ridge blur it: an estimate.
                 detail={r.kind === "other" ? `≈ ${diskSize(r.size)}` : diskSize(r.size)}
                 share={r.share}
               />

@@ -1,4 +1,4 @@
-// The sources read as text: what floats outside the controls keeps Crest's hand-written shadow and takes Material's elevation level
+// The sources read as text: what floats outside the controls keeps Ridge's hand-written shadow and takes Material's elevation level
 // under Material, with the dragged rows' state layer.
 
 import { test } from "node:test";
@@ -21,7 +21,7 @@ const sites: [string, number, number, boolean][] = [
 ];
 
 for (const [file, level, count, dragged] of sites)
-  test(`${file}: Crest's shadow, and level ${level} under Material`, () => {
+  test(`${file}: Ridge's shadow, and level ${level} under Material`, () => {
     const code = readFileSync(join(src, file), "utf8");
     const strings = [...code.matchAll(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g)].map((m) => m[0]).filter((s) => s.includes(CREST));
     assert.equal(strings.length, count);

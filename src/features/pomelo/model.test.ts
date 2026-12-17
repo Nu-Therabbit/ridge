@@ -4,7 +4,7 @@ import { controlOf, defaultsOf, groupTitle, keyOf, listText, rowSymbol, selectWi
 
 const row = (patch: Partial<SchemaRow> & Pick<SchemaRow, "key" | "type">): SchemaRow => ({ label: patch.key, ...patch });
 
-test("the schema keeps the pages, groups and rows Crest can draw", () => {
+test("the schema keeps the pages, groups and rows Ridge can draw", () => {
   const pages = parseSchema({
     pages: [
       {
@@ -57,7 +57,7 @@ test("the schema keeps the pages, groups and rows Crest can draw", () => {
   assert.deepEqual(parseSchema({ pages: "x" }), []);
 });
 
-test("each row type gets its Crest control", () => {
+test("each row type gets its Ridge control", () => {
   assert.equal(controlOf(row({ key: "a", type: "bool" })), "switch");
   assert.equal(controlOf(row({ key: "a", type: "int", min: 0, max: 100 })), "slider");
   assert.equal(controlOf(row({ key: "a", type: "int", min: 0, max: 5000, step: 50 })), "slider");

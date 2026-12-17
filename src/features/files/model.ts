@@ -158,7 +158,7 @@ export function step(state: RunState, line: RunLine): RunState {
 /** The outputs of the files that worked. */
 export const outputsOf = (state: RunState): string[] => state.files.flatMap((f) => f.outputs);
 
-/** Maps Crest's language codes to the codes supported by the engine; Chinese uses "zh-Hans" and "zh-Hant" for Simplified and Traditional Chinese, respectively. */
+/** Maps Ridge's language codes to the codes supported by the engine; Chinese uses "zh-Hans" and "zh-Hant" for Simplified and Traditional Chinese, respectively. */
 export const engineLang = (lang: string): string => {
   if (lang === "zh-CN") return "zh-Hans";
   if (lang === "zh-TW") return "zh-Hant";

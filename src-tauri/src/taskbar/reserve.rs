@@ -2,7 +2,7 @@
 //!
 //! A bar reserves only when its shape is docked (or another shape with Keep room for the bar on, its gaps included: bar.rs `strip`),
 //! "hide automatically" is off, and its appbar calls reach Explorer: Explorer or
-//! Crest's own tray spy is first. With another program's `Shell_TrayWnd` first (lumabar, say) the calls would reach that
+//! Ridge's own tray spy is first. With another program's `Shell_TrayWnd` first (lumabar, say) the calls would reach that
 //! program, so nothing is registered and nothing is removed. Each reserving bar asks Windows for its strip in physical px
 //! (`strip_for`) and stands where Windows answers (`settle`); the notch then reads Windows' work area as it is.
 //!
@@ -396,14 +396,14 @@ fn helper(strip: RECT, moved: fn()) -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
         CLASS.call_once(|| {
-            let class = WNDCLASSW { lpfnWndProc: Some(helper_proc), hInstance: instance.into(), lpszClassName: w!("CrestAppbar"), ..Default::default() };
+            let class = WNDCLASSW { lpfnWndProc: Some(helper_proc), hInstance: instance.into(), lpszClassName: w!("RidgeAppbar"), ..Default::default() };
             if RegisterClassW(&class) == 0 {
                 eprintln!("taskbar: appbar class failed: {}", windows::core::Error::from_thread());
             }
         });
         let (width, height) = (strip.right - strip.left, strip.bottom - strip.top);
         let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let hwnd = CreateWindowExW(style, w!("CrestAppbar"), w!(""), WS_POPUP, strip.left, strip.top, width, height, None, None, Some(instance.into()), None)
+        let hwnd = CreateWindowExW(style, w!("RidgeAppbar"), w!(""), WS_POPUP, strip.left, strip.top, width, height, None, None, Some(instance.into()), None)
             .inspect_err(|e| eprintln!("taskbar: appbar window failed: {e}"))
             .ok()?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, moved as usize as isize);

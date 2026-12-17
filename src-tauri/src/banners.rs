@@ -1,17 +1,17 @@
-//! Windows' own notification banners off for the apps Crest shows, so a notification pops up once, in the notch.
+//! Windows' own notification banners off for the apps Ridge shows, so a notification pops up once, in the notch.
 //!
 //! Per app, Windows keeps `ShowBanner` under `Notifications\Settings\<app id>` (the "Show notification banners"
-//! switch in Settings). With it at 0 the notification still goes to the notification centre, which is where Crest
-//! reads it. Crest marks every banner it turns off with `CrestHidBanner`, so turning them back on restores only
+//! switch in Settings). With it at 0 the notification still goes to the notification centre, which is where Ridge
+//! reads it. Ridge marks every banner it turns off with `RidgeHidBanner`, so turning them back on restores only
 //! those and leaves the banners the user switched off alone. Only apps Windows already has a key for are touched.
 //! A banner the user turns on in Windows and off again stays marked and comes back with the others: the value alone
-//! cannot tell it from the one Crest wrote.
+//! cannot tell it from the one Ridge wrote.
 //!
-//! Windows' notification sound goes the same way while Crest plays its own (issue #31): `SoundFile` in the same key is
-//! the "Play a sound" switch, with no value Windows' sound and an empty one silence. Crest marks what it empties with
-//! `CrestMutedSound`; a sound the user already turned off or replaced with a file of their own is left alone.
+//! Windows' notification sound goes the same way while Ridge plays its own (issue #31): `SoundFile` in the same key is
+//! the "Play a sound" switch, with no value Windows' sound and an empty one silence. Ridge marks what it empties with
+//! `RidgeMutedSound`; a sound the user already turned off or replaced with a file of their own is left alone.
 //!
-//! Both come back when Crest exits (lib.rs) and when it is uninstalled (`windows/hooks.nsh`); after a crash, at the
+//! Both come back when Ridge exits (lib.rs) and when it is uninstalled (`windows/hooks.nsh`); after a crash, at the
 //! next start.
 //!
 //! The Store build's registry writes are virtualized and would not reach Windows: for banners it opens Settings ›
@@ -26,12 +26,12 @@ use windows::Win32::System::Registry::{
 
 const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
 const BANNER: PCWSTR = w!("ShowBanner");
-const MARK: PCWSTR = w!("CrestHidBanner");
+const MARK: PCWSTR = w!("RidgeHidBanner");
 const SOUND: PCWSTR = w!("SoundFile");
-const SOUND_MARK: PCWSTR = w!("CrestMutedSound");
+const SOUND_MARK: PCWSTR = w!("RidgeMutedSound");
 
-/// A per-app setting Crest turns off for the apps whose notices it shows: the value Windows reads, Crest's mark on what
-/// it changed, whether the app still has Windows' default (one the user set is not Crest's to mark), and turning it off.
+/// A per-app setting Ridge turns off for the apps whose notices it shows: the value Windows reads, Ridge's mark on what
+/// it changed, whether the app still has Windows' default (one the user set is not Ridge's to mark), and turning it off.
 struct Switch {
     value: PCWSTR,
     mark: PCWSTR,
@@ -63,8 +63,8 @@ fn sound_off(key: &HSTRING) -> Result<(), String> {
 /// Off the main thread two changes could overlap; one at a time keeps the marks right.
 static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// `hide`: banners off for exactly `apps`; an app Crest hid before that is no longer in the list gets its banner back.
-/// Not `hide`: every banner Crest hid comes back.
+/// `hide`: banners off for exactly `apps`; an app Ridge hid before that is no longer in the list gets its banner back.
+/// Not `hide`: every banner Ridge hid comes back.
 #[tauri::command(async)]
 pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
@@ -79,8 +79,8 @@ pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
     set(SETTINGS, &BANNERS, hide, apps)
 }
 
-/// `mute`: Windows' sound off for exactly `apps`, which Crest plays its own sound for; the others get it back.
-/// Not `mute`: every sound Crest muted comes back.
+/// `mute`: Windows' sound off for exactly `apps`, which Ridge plays its own sound for; the others get it back.
+/// Not `mute`: every sound Ridge muted comes back.
 #[tauri::command(async)]
 pub fn notices_sounds(mute: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
@@ -113,7 +113,7 @@ fn set(root: &str, s: &Switch, off: bool, apps: Vec<String>) -> Result<(), Strin
     first
 }
 
-/// Every banner and sound Crest turned off comes back: on exit, and from the uninstaller (`crest.exe --restore-banners`).
+/// Every banner and sound Ridge turned off comes back: on exit, and from the uninstaller (`ridge.exe --restore-banners`).
 pub fn restore() {
     empty_banner::release();
     if !cfg!(feature = "store") {
@@ -173,7 +173,7 @@ fn write_text(key: &HSTRING, name: PCWSTR, value: &str) -> Result<(), String> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(wide.as_ptr().cast()), (wide.len() * 2) as u32) }.ok().map_err(|e| e.to_string())
 }
 
-/// Apps below Settings that carry Crest's `mark`, nested ids (`{GUID}\App\app.exe`) included.
+/// Apps below Settings that carry Ridge's `mark`, nested ids (`{GUID}\App\app.exe`) included.
 fn marked(root: &str, mark: PCWSTR) -> Vec<String> {
     let mut out = Vec::new();
     scan(root, "", 0, mark, &mut out);
@@ -255,14 +255,14 @@ mod empty_banner {
         }
     }
 
-    /// Windows' own style back: on exit, a real banner must stay clickable without Crest.
+    /// Windows' own style back: on exit, a real banner must stay clickable without Ridge.
     pub fn release() {
         HIDING.store(false, Ordering::Relaxed);
         pass(false);
     }
 
     fn pass(on: bool) {
-        // Nothing to give back to a window Crest never touched.
+        // Nothing to give back to a window Ridge never touched.
         if !on && WINDOW.load(Ordering::Relaxed) == 0 {
             return;
         }
@@ -326,7 +326,7 @@ mod tests {
 
     impl TestRoot {
         fn new(name: &str) -> Self {
-            TestRoot(format!(r"Software\Crest-test-{}-{name}", std::process::id()))
+            TestRoot(format!(r"Software\Ridge-test-{}-{name}", std::process::id()))
         }
 
         fn settings(&self) -> String {
@@ -350,12 +350,12 @@ mod tests {
     #[test]
     fn hides_and_restores_banners() {
         let root = TestRoot::new("banners");
-        let (app, nested, off) = ("Crest.BannerTest", r"Crest.BannerTest\App\app.exe", "Crest.UserOff");
+        let (app, nested, off) = ("Ridge.BannerTest", r"Ridge.BannerTest\App\app.exe", "Ridge.UserOff");
         let [k_app, k_nested, k_off] = [app, nested, off].map(|a| root.key(a));
         for k in [&k_app, &k_nested, &k_off] {
             write(k, w!("Enabled"), 1).unwrap();
         }
-        // The user switched this one off in Windows: it is not Crest's to mark or to give back.
+        // The user switched this one off in Windows: it is not Ridge's to mark or to give back.
         write(&k_off, BANNER, 0).unwrap();
         set(&root.settings(), &BANNERS, true, vec![app.into(), nested.into(), off.into()]).unwrap();
         for k in [&k_app, &k_nested] {
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn mutes_and_restores_sounds() {
         let root = TestRoot::new("sounds");
-        let (app, silent, own) = ("Crest.SoundTest", "Crest.UserSilent", "Crest.UserSound");
+        let (app, silent, own) = ("Ridge.SoundTest", "Ridge.UserSilent", "Ridge.UserSound");
         let [k_app, k_silent, k_own] = [app, silent, own].map(|a| root.key(a));
         for k in [&k_app, &k_silent, &k_own] {
             write(k, w!("Enabled"), 1).unwrap();

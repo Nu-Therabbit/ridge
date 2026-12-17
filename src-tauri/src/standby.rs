@@ -1,7 +1,7 @@
 //! Whether the screen is off or the system is suspending, so the pollers stop calling into drivers meanwhile.
 //!
 //! With Modern Standby the screen turning off is the moment the graphics, panel and storage drivers power down, and a
-//! driver that misses that transition stops the machine (DRIVER_POWER_STATE_FAILURE, 0x9F). Crest's periodic reads
+//! driver that misses that transition stops the machine (DRIVER_POWER_STATE_FAILURE, 0x9F). Ridge's periodic reads
 //! (DDC/CI to monitors, GPU and sensor queries, the foreground window, media, the cursor) are skipped while it lasts,
 //! and the ones that talk to monitors also wait `SETTLE` after the screen comes back, while drivers are still waking.
 //!

@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+const ENABLED: bool = false;
+
 const URL: &str = "https://crestisland.app/api/ping";
 
 /// "1.3.3" from "1.3.3-beta.1": the Worker takes plain versions only.
@@ -32,10 +34,11 @@ fn body() -> serde_json::Value {
 /// hourly check. A debug build never sends.
 #[tauri::command]
 pub async fn daily_count() -> bool {
-    if cfg!(debug_assertions) {
+    // Off in Ridge: nothing is ever sent.
+    if !ENABLED || cfg!(debug_assertions) {
         return false;
     }
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("Crest").build() else { return false };
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("Ridge").build() else { return false };
     client.post(URL).json(&body()).send().await.is_ok_and(|r| r.status() == reqwest::StatusCode::NO_CONTENT)
 }
 

@@ -35,7 +35,7 @@ struct Pty {
     hpc: HPCON,
     input: File,
     process: OwnedHandle,
-    /// None when Crest itself sits in a job that forbids nesting.
+    /// None when Ridge itself sits in a job that forbids nesting.
     job: Option<OwnedHandle>,
 }
 
@@ -72,7 +72,7 @@ fn system32() -> PathBuf {
 /// PowerShell 7 from PATH or its default install folder. symlink_metadata, because the
 /// Store version is an app execution alias that metadata() cannot open.
 fn find_pwsh() -> Option<PathBuf> {
-    // Relative PATH entries would resolve against Crest's working folder.
+    // Relative PATH entries would resolve against Ridge's working folder.
     let on_path: Vec<PathBuf> =
         std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).map(|d| d.join("pwsh.exe")).collect()).unwrap_or_default();
     let installed = ["ProgramFiles", "ProgramW6432"].into_iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join("PowerShell\\7\\pwsh.exe"));
@@ -231,7 +231,7 @@ fn available(pipe: &File) -> u32 {
     bytes
 }
 
-/// The user's environment as a new logon would build it, so PATH changes made after Crest
+/// The user's environment as a new logon would build it, so PATH changes made after Ridge
 /// started reach the shell. Freed on drop.
 struct Environment(*mut c_void);
 
@@ -241,7 +241,7 @@ impl Drop for Environment {
     }
 }
 
-/// None (inherit Crest's environment) when any step fails.
+/// None (inherit Ridge's environment) when any step fails.
 unsafe fn fresh_environment() -> Option<Environment> {
     let mut token = HANDLE::default();
     OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, &mut token).ok()?;
@@ -278,7 +278,7 @@ fn spawn(exe: &Path, command_line: &str, cwd: &Path, size: COORD) -> windows::co
     }
 }
 
-/// Job that kills the shell once its last handle closes: on kill, on quit, and when Crest
+/// Job that kills the shell once its last handle closes: on kill, on quit, and when Ridge
 /// crashes. Only the shell: what it starts breaks away, so a GUI app opened from the
 /// terminal stays open. Console programs end with the pseudo console instead.
 unsafe fn kill_on_close_job() -> windows::core::Result<OwnedHandle> {
@@ -308,7 +308,7 @@ unsafe fn launch(hpc: HPCON, exe: &Path, command_line: &str, cwd: &Path) -> wind
         UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize, Some(hpc.0 as *const c_void), std::mem::size_of::<HPCON>(), None, None)?;
         let mut si = STARTUPINFOEXW::default();
         si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-        // Null std handles: otherwise the shell inherits Crest's own (a console in dev) instead of the pseudo console.
+        // Null std handles: otherwise the shell inherits Ridge's own (a console in dev) instead of the pseudo console.
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.lpAttributeList = attrs;
         let mut cmd: Vec<u16> = command_line.encode_utf16().chain([0]).collect();
@@ -375,9 +375,9 @@ mod tests {
 
     #[test]
     fn start_folder_expands_variables() {
-        std::env::set_var("CREST_TEST_DIR", r"C:\Work");
-        assert_eq!(expand_env(r"%CREST_TEST_DIR%\src"), r"C:\Work\src");
-        assert_eq!(expand_env(r"%CREST_NOT_SET%\src"), r"%CREST_NOT_SET%\src");
+        std::env::set_var("RIDGE_TEST_DIR", r"C:\Work");
+        assert_eq!(expand_env(r"%RIDGE_TEST_DIR%\src"), r"C:\Work\src");
+        assert_eq!(expand_env(r"%RIDGE_NOT_SET%\src"), r"%RIDGE_NOT_SET%\src");
         assert_eq!(expand_env("50%"), "50%");
         assert_eq!(expand_env(r"D:\a b"), r"D:\a b");
     }

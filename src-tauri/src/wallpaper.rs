@@ -1,7 +1,7 @@
-//! The desktop's wallpaper: Crest's collection or a folder the user picks, set per screen with the system's own way
+//! The desktop's wallpaper: Ridge's collection or a folder the user picks, set per screen with the system's own way
 //! (IDesktopWallpaper on Windows, NSWorkspace on a Mac, macos/wallpaper.rs), with the system's own fade.
 //!
-//! The collection's full-size pictures are not in the installer: each one comes from the `wallpapers-1` prerelease of Crest's
+//! The collection's full-size pictures are not in the installer: each one comes from the `wallpapers-1` prerelease of Ridge's
 //! repository the first time it is used, or all of them with Download, checked against its SHA-256 here, and then stays on the
 //! PC. They are kept in the local app data (never the roaming profile), beside the exe in a portable copy, and in the Store
 //! package in its LocalCache, a real path Explorer can read where the package's AppData writes would be redirected.
@@ -60,7 +60,7 @@ fn collection() -> impl Iterator<Item = (&'static str, &'static str)> {
 static DOWNLOADS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A screen, left to right: Windows' device path (a Mac's index), whether it is the main one, its picture's path ("" for a
-/// plain colour) and the collection's id when the picture is one of Crest's.
+/// plain colour) and the collection's id when the picture is one of Ridge's.
 #[derive(Serialize, Clone, Debug)]
 pub struct Screen {
     pub id: String,
@@ -69,7 +69,7 @@ pub struct Screen {
     pub crest: Option<String>,
 }
 
-/// The screens, and the main screen's picture as a small PNG data URL when it is not one of Crest's (the app has those).
+/// The screens, and the main screen's picture as a small PNG data URL when it is not one of Ridge's (the app has those).
 #[derive(Serialize, Clone)]
 pub struct Now {
     screens: Vec<Screen>,
@@ -200,7 +200,7 @@ fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|_| "unavailable".to_string())
 }
@@ -229,7 +229,7 @@ fn now(app: &AppHandle) -> Result<Now, String> {
     Ok(Now { screens, thumb })
 }
 
-/// Tells every window the wallpaper now: after Crest changed it, and when Windows says it changed (taskbar/mod.rs).
+/// Tells every window the wallpaper now: after Ridge changed it, and when Windows says it changed (taskbar/mod.rs).
 pub fn announce(app: &AppHandle) {
     if let Ok(now) = now(app) {
         let _ = app.emit("wallpaper://changed", now);

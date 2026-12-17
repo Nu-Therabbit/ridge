@@ -1,4 +1,4 @@
-// The pictures of Crest's wallpaper collection, as data: each one's id, its author and its photo's id on Unsplash, null for the
+// The pictures of Ridge's wallpaper collection, as data: each one's id, its author and its photo's id on Unsplash, null for the
 // pictures of unknown source, and the full-size file's bytes (scripts/wallpapers.py writes them in manifest.json). In file name
 // order, the order Next and the automatic change follow. Credits: src/assets/wallpapers/CREDITS.md.
 

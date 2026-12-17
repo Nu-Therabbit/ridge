@@ -220,7 +220,7 @@ mod tests {
     }
 
     /// MATLAB's desktop maximizes itself by sizing its window over the work area, without Windows' maximized state: with the work
-    /// area the whole monitor (Crest's bar not keeping room), it covers it with its caption and resize frame, like a maximized app.
+    /// area the whole monitor (Ridge's bar not keeping room), it covers it with its caption and resize frame, like a maximized app.
     /// An old game's window with a caption and no resize frame across the monitor stays borderless.
     #[test]
     fn a_resizable_window_with_a_caption_across_the_monitor_counts_as_maximized() {

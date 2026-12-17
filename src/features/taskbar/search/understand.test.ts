@@ -22,7 +22,7 @@ test("the reply's JSON is read clean, in a code block or after a sentence", () =
   assert.deepEqual(parse('Sure! Here it is: {"do":"set","id":"height","to":"48"}'), want);
 });
 
-test("what Crest does not have, or no JSON at all, is not understood; numbers keep to their limits", () => {
+test("what Ridge does not have, or no JSON at all, is not understood; numbers keep to their limits", () => {
   assert.equal(parse('{"do":"set","id":"cornerRadius","to":100}'), null);
   assert.equal(parse('{"do":"widget","id":"stripe","add":true}'), null);
   assert.equal(parse('{"do":"none"}'), null);
@@ -57,7 +57,7 @@ test("blank values from Ask are not actions: no muted PC, no first app launched"
   for (const reply of ['{"do":"set","id":"volume","to":""}', '{"do":"set","id":"height","to":"  "}', '{"do":"app","name":""}', '{"do":"app","name":"  "}']) assert.equal(parse(reply), null, reply);
 });
 
-test("only Crest's own names go to Ask: the user's themes are matched here, plugins never named", () => {
+test("only Ridge's own names go to Ask: the user's themes are matched here, plugins never named", () => {
   assert.deepEqual(parse('{"do":"set","id":"theme","to":"il mio tramonto"}'), { do: "set", id: "theme", to: "custom-1" });
   assert.deepEqual(askableTools(["timer", "plugin:my-thing", "weather"]), ["timer", "weather"]);
 });

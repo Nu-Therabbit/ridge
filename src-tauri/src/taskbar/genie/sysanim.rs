@@ -1,7 +1,7 @@
 //! Windows' own minimize and maximize animation ("Animate windows when minimizing and maximizing", `SPI_SETANIMATION`). Versions up
-//! to 1.4.2 turned it off for the whole system while Crest animated windows, after writing what they found to `window-animation`
+//! to 1.4.2 turned it off for the whole system while Ridge animated windows, after writing what they found to `window-animation`
 //! beside the taskbar's record (explorer.rs), "1" for on and "0" for off. It now stays on (#146): `give_back` puts back what such
-//! a record says and removes it, at start (`give_back_left`), when the option or the bar changes, when Crest quits, from the guard
+//! a record says and removes it, at start (`give_back_left`), when the option or the bar changes, when Ridge quits, from the guard
 //! after a crash and from the uninstaller.
 
 use std::fs;
@@ -62,6 +62,6 @@ mod tests {
 
     #[test]
     fn the_record_lives_beside_the_taskbar_record() {
-        assert_eq!(beside(Path::new(r"C:\Crest\data\taskbar-hidden")), PathBuf::from(r"C:\Crest\data\window-animation"));
+        assert_eq!(beside(Path::new(r"C:\Ridge\data\taskbar-hidden")), PathBuf::from(r"C:\Ridge\data\window-animation"));
     }
 }

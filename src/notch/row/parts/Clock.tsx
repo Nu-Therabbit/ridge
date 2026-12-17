@@ -12,7 +12,7 @@ export const clockFormat = (seconds: boolean, h12: boolean, date: boolean) =>
     hour: h12 ? "numeric" : "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hourCycle: h12 ? "h12" : "h23",
   });
 
-/** The date alone, as Crest's bar writes it under the time. */
+/** The date alone, as Ridge's bar writes it under the time. */
 export const dateFormat = () => new Intl.DateTimeFormat(locale(), DATE);
 
 /** The room with the date, by language, format and font: worked out once, since it takes every weekday of every month. */

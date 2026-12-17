@@ -1,25 +1,25 @@
-//! Windows' taskbar while Crest's bar stands in for it, and the safety net that always gives it back.
+//! Windows' taskbar while Ridge's bar stands in for it, and the safety net that always gives it back.
 //!
 //! Only Explorer's own taskbars count: `Shell_TrayWnd` and `Shell_SecondaryTrayWnd` in the process of the shell window, never a
-//! window by its class alone. Before Crest hides them it writes a record, the file `taskbar-hidden` (in a portable copy's data
-//! folder, else in Crest's folder in %LOCALAPPDATA%): "1" when Crest turned auto-hide on, "0" when auto-hide was on already.
+//! window by its class alone. Before Ridge hides them it writes a record, the file `taskbar-hidden` (in a portable copy's data
+//! folder, else in Ridge's folder in %LOCALAPPDATA%): "1" when Ridge turned auto-hide on, "0" when auto-hide was on already.
 //! Beside it, `taskbar-appbars` lists the appbars of the docked bars that reserve their strip (reserve.rs, registered on the
 //! taskbar thread under `SCAN` taken with `try_locked`, and written before each registration). `restore` removes
 //! those appbars and their record first (only through Explorer's taskbar, else both stay for a later restore), then turns off
-//! only the auto-hide the record calls Crest's, removes the record and shows the taskbars again, in that order: when Crest
+//! only the auto-hide the record calls Ridge's, removes the record and shows the taskbars again, in that order: when Ridge
 //! exits (sign-out, a Store update and an installer's close included), at the next start (a run that ended without it), from
 //! the uninstaller (`--restore-taskbar`) and from a guard process, the same exe started with `--taskbar-guard <pid>`, which
-//! waits for Crest to end in any way (crash, Task Manager).
+//! waits for Ridge to end in any way (crash, Task Manager).
 //!
 //! The bar sets the mode (`set_mode`): `Hidden` once it has drawn, with the guard started and the record written first and
-//! auto-hide turned on when it was off, so maximized windows fill the screen; `Shown` while the hide hotkey hides Crest, with
+//! auto-hide turned on when it was off, so maximized windows fill the screen; `Shown` while the hide hotkey hides Ridge, with
 //! auto-hide, the record and the guard kept; `Off` when the bar goes, which is a restore. While `Hidden`, a taskbar Windows shows
 //! again (Start, Win+T, a notification) is hidden again at once, and so are a restarted Explorer's new ones (mod.rs). A hide
 //! whose appbar calls Explorer's taskbar did not answer (none yet, or another program's `Shell_TrayWnd` first) writes "0", and
 //! the taskbar thread tries auto-hide again once it answers (`retry_autohide`).
 //!
 //! `notch-appbars` lists the notch's strips (notch_strip.rs) in the same way; a restore leaves them, and `give_back_notch` removes
-//! them at Crest's exit and start, from the uninstaller and from the guard.
+//! them at Ridge's exit and start, from the uninstaller and from the guard.
 //!
 //! Beside them, `taskbar-keys` is the record of the bar's Windows keys (keys.rs). The guard stays while it exists and, after the
 //! taskbar, gives the keys back with an Explorer restart (`keys::after_crest`).
@@ -43,7 +43,7 @@ use crate::notices::OWN_APP;
 use crate::portable;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// A guard lives at least this long; one that ends sooner could not wait for Crest (`died_at_once`).
+/// A guard lives at least this long; one that ends sooner could not wait for Ridge (`died_at_once`).
 const GUARD_MIN_LIFE: Duration = Duration::from_secs(2);
 
 /// This process hid the taskbars and has not shown them since: a restore shows them even when the record is gone.
@@ -66,14 +66,14 @@ struct Scan {
     missed: bool,
 }
 
-/// What Crest does with Windows' taskbars.
+/// What Ridge does with Windows' taskbars.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Mode {
     /// Leaves them alone: the bar is off.
     Off,
     /// Hides them while the bar stands in for them.
     Hidden,
-    /// Shows them while the hide hotkey hides Crest.
+    /// Shows them while the hide hotkey hides Ridge.
     Shown,
 }
 
@@ -86,19 +86,19 @@ pub(crate) fn wanted(bar_on: bool, user_hidden: bool) -> Mode {
     }
 }
 
-/// Whether a window Windows has just shown is hidden again: only one of Explorer's taskbars, only while Crest hides them.
+/// Whether a window Windows has just shown is hidden again: only one of Explorer's taskbars, only while Ridge hides them.
 fn rehide(mode: Mode, is_taskbar: bool) -> bool {
     mode == Mode::Hidden && is_taskbar
 }
 
-/// Whether Windows' taskbar was given back from outside while Crest hides it, so Crest stops hiding it again (`on_show`,
-/// `on_taskbar_created`). While Crest hides, the record always exists: a missing or unreadable one means the uninstaller's
-/// `--restore-taskbar` ran while Crest still runs.
+/// Whether Windows' taskbar was given back from outside while Ridge hides it, so Ridge stops hiding it again (`on_show`,
+/// `on_taskbar_created`). While Ridge hides, the record always exists: a missing or unreadable one means the uninstaller's
+/// `--restore-taskbar` ran while Ridge still runs.
 fn given_back(record: Record) -> bool {
     !matches!(record, Record::Saved(_))
 }
 
-/// Whether an `Off` left nothing to give back, so the guard can go; otherwise it restores when Crest ends. `listed`: the
+/// Whether an `Off` left nothing to give back, so the guard can go; otherwise it restores when Ridge ends. `listed`: the
 /// appbars record still exists; `keys`: the keys record does (keys.rs).
 fn nothing_left(hid_here: bool, record: Record, listed: bool, keys: bool) -> bool {
     !hid_here && record == Record::Missing && !listed && !keys
@@ -110,14 +110,14 @@ fn unregisters(listed: bool, appbar_ok: bool) -> bool {
     listed && appbar_ok
 }
 
-/// Whether a guard found dead `lived` after it started counts as failed: it could not wait for Crest and gave the taskbar back
+/// Whether a guard found dead `lived` after it started counts as failed: it could not wait for Ridge and gave the taskbar back
 /// at once, and starting it again would loop (start, give back, hide again).
 fn died_at_once(lived: Duration) -> bool {
     lived < GUARD_MIN_LIFE
 }
 
-/// Whether auto-hide is Crest's to turn off later: an existing record always wins over a new reading, and a new one never
-/// claims an auto-hide Crest could not set.
+/// Whether auto-hide is Ridge's to turn off later: an existing record always wins over a new reading, and a new one never
+/// claims an auto-hide Ridge could not set.
 fn autohide_is_crests(saved: Option<bool>, autohide_now: bool, appbar_ok: bool) -> bool {
     saved.unwrap_or(appbar_ok && !autohide_now)
 }
@@ -128,12 +128,12 @@ fn retry_claim(missed: bool, appbar_ok: bool, autohide_now: bool) -> Option<bool
     (missed && appbar_ok).then_some(!autohide_now)
 }
 
-/// The mode Crest moves to: shown from `Off` stays `Off`, since nothing is hidden yet.
+/// The mode Ridge moves to: shown from `Off` stays `Off`, since nothing is hidden yet.
 fn step(current: Mode, wanted: Mode) -> Mode {
     if current == Mode::Off && wanted == Mode::Shown { Mode::Off } else { wanted }
 }
 
-/// Whether a hide first has the guard running and the record written, with Crest's auto-hide set again. Back from the hide
+/// Whether a hide first has the guard running and the record written, with Ridge's auto-hide set again. Back from the hide
 /// hotkey with both in place it only hides.
 fn full_hide(guard_alive: bool, record: bool) -> bool {
     !(guard_alive && record)
@@ -149,12 +149,12 @@ pub(crate) fn is_explorer_taskbar(class: &str, pid: u32, shell_pid: u32) -> bool
     shell_pid != 0 && pid == shell_pid && matches!(class, "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
-/// The record's content: "1" when Crest turned auto-hide on, "0" when it was on already.
+/// The record's content: "1" when Ridge turned auto-hide on, "0" when it was on already.
 fn parse(text: &str) -> bool {
     text.trim() == "1"
 }
 
-/// The record's file, the one place Crest, its guard and the uninstaller look: with a portable copy's data, else in %LOCALAPPDATA%.
+/// The record's file, the one place Ridge, its guard and the uninstaller look: with a portable copy's data, else in %LOCALAPPDATA%.
 fn state_path(portable_data: Option<PathBuf>, local_app_data: Option<PathBuf>) -> Option<PathBuf> {
     portable_data.or_else(|| local_app_data.map(|dir| dir.join(OWN_APP))).map(|dir| dir.join("taskbar-hidden"))
 }
@@ -197,15 +197,15 @@ fn record_now() -> Record {
 /// What the record says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Record {
-    /// No file: Crest has hidden nothing.
+    /// No file: Ridge has hidden nothing.
     Missing,
-    /// Crest hid the taskbars; true when it also turned auto-hide on.
+    /// Ridge hid the taskbars; true when it also turned auto-hide on.
     Saved(bool),
-    /// There, but it cannot be read now (a scanner holding it): Crest hid the taskbars, and whose auto-hide it is stays unknown.
+    /// There, but it cannot be read now (a scanner holding it): Ridge hid the taskbars, and whose auto-hide it is stays unknown.
     Unreadable,
 }
 
-/// Reads the record. Anything but "1", text or not, is a record whose auto-hide is not Crest's.
+/// Reads the record. Anything but "1", text or not, is a record whose auto-hide is not Ridge's.
 fn read_record(path: &Path) -> Record {
     match fs::read_to_string(path) {
         Ok(text) => Record::Saved(parse(&text)),
@@ -222,7 +222,7 @@ struct Steps {
     remove: bool,
 }
 
-/// What a restore does. An auto-hide Crest turned on that cannot be turned off now, and a record that cannot be read now, keep
+/// What a restore does. An auto-hide Ridge turned on that cannot be turned off now, and a record that cannot be read now, keep
 /// the record for the next try.
 fn restore_steps(record: Record, hid_here: bool, explorer_found: bool, appbar_ok: bool) -> Steps {
     let crests_autohide = record == Record::Saved(true);
@@ -237,7 +237,7 @@ fn lock() -> MutexGuard<'static, Scan> {
     SCAN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Runs `f` under `SCAN`, so none of Crest's appbar calls (all made under it) is on its way meanwhile (tray.rs `taskbar_tray_on`).
+/// Runs `f` under `SCAN`, so none of Ridge's appbar calls (all made under it) is on its way meanwhile (tray.rs `taskbar_tray_on`).
 pub(crate) fn locked<T>(f: impl FnOnce() -> T) -> T {
     let _scan = lock();
     f()
@@ -254,7 +254,7 @@ fn try_lock() -> Option<MutexGuard<'static, Scan>> {
 }
 
 /// Runs `f` under `SCAN` if it is free, for the docked bars' appbar calls on the taskbar thread (reserve.rs `reconcile`); None
-/// when it is taken. `f` hears whether a bar may reserve: Crest hides Windows' taskbar (`Hidden`, or `Shown` by the hide
+/// when it is taken. `f` hears whether a bar may reserve: Ridge hides Windows' taskbar (`Hidden`, or `Shown` by the hide
 /// hotkey) with the guard alive, so a crash is covered, and the record is there, so a taskbar given back from outside is not
 /// reserved against again.
 pub(crate) fn try_locked<T>(f: impl FnOnce(bool) -> T) -> Option<T> {
@@ -263,7 +263,7 @@ pub(crate) fn try_locked<T>(f: impl FnOnce(bool) -> T) -> Option<T> {
     Some(f(hiding))
 }
 
-/// Gives Windows' taskbar back as far as Crest took it; safe to call any time, also from another process.
+/// Gives Windows' taskbar back as far as Ridge took it; safe to call any time, also from another process.
 pub(crate) fn restore() {
     let _scan = lock();
     restore_locked(HID_HERE.load(Ordering::SeqCst));
@@ -289,7 +289,7 @@ fn clean_locked(scan: &mut Scan) {
 /// `restore` for code that already holds `SCAN`; `hid_here` shows the taskbars even without a record.
 ///
 /// The show comes last, after the record is gone: a restore from another process (the uninstaller, the guard) raises
-/// `on_show` in a Crest still running, which hides the taskbars again while it still finds the record. A restore that stops
+/// `on_show` in a Ridge still running, which hides the taskbars again while it still finds the record. A restore that stops
 /// before the removal leaves the record, and the next one finishes the job.
 pub(crate) fn restore_locked(hid_here: bool) {
     let path = record_path();
@@ -326,7 +326,7 @@ fn remove_listed(path: &Path, appbar_ok: bool) {
     }
 }
 
-/// Removes the notch's strips (notch_strip.rs) as their record lists them: at Crest's exit, from the uninstaller and the guard, and
+/// Removes the notch's strips (notch_strip.rs) as their record lists them: at Ridge's exit, from the uninstaller and the guard, and
 /// at the start for what a run that ended without it left. Never the bar's Off: the notch keeps its strips without the bar.
 pub(crate) fn give_back_notch() {
     let _scan = lock();
@@ -367,10 +367,10 @@ fn set_mode_locked(scan: &mut Scan, wanted: Mode) {
     match mode {
         Mode::Off => {
             restore_locked(HID_HERE.load(Ordering::SeqCst));
-            // No bar, no window animation of Crest's: Windows' own comes back.
+            // No bar, no window animation of Ridge's: Windows' own comes back.
             super::genie::sysanim::give_back();
             // Kept while anything is left to give back (no Explorer, the appbar calls answered by another program): it
-            // restores when Crest ends.
+            // restores when Ridge ends.
             let exists = |p: Option<PathBuf>| p.is_some_and(|p| p.exists());
             if nothing_left(HID_HERE.load(Ordering::SeqCst), record_now(), exists(appbars_path()), exists(keys_path())) {
                 if let Some((mut guard, _)) = scan.guard.take() {
@@ -397,7 +397,7 @@ fn set_mode_locked(scan: &mut Scan, wanted: Mode) {
 }
 
 /// Hides Explorer's taskbars. The full path (`full`, or `full_hide`) first has the guard running and the record written, then
-/// sets the auto-hide the record calls Crest's; else it only hides. Nothing is hidden while the record cannot be read or
+/// sets the auto-hide the record calls Ridge's; else it only hides. Nothing is hidden while the record cannot be read or
 /// written: the mode stays as it was.
 fn hide_locked(scan: &mut Scan, record: Record, full: bool) {
     let saved = match record {
@@ -435,7 +435,7 @@ fn hide_locked(scan: &mut Scan, record: Record, full: bool) {
     scan.mode = Mode::Hidden;
 }
 
-/// Windows has shown `hwnd` (the thread's WinEvent hook, mod.rs): one of Explorer's taskbars is hidden again while Crest hides
+/// Windows has shown `hwnd` (the thread's WinEvent hook, mod.rs): one of Explorer's taskbars is hidden again while Ridge hides
 /// them, unless it was given back from outside (`given_back`). Only a posted `SW_HIDE` here, never an appbar call. False when
 /// `SCAN` is taken: nothing was done, and the thread tries again shortly.
 pub(crate) fn on_show(hwnd: HWND) -> bool {
@@ -453,8 +453,8 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
     true
 }
 
-/// Explorer has made its taskbars anew (`TaskbarCreated`, mod.rs): while Crest hides them, the new ones are hidden too, with the
-/// auto-hide the record calls Crest's set again, unless the taskbar was given back from outside. False when `SCAN` is taken, as
+/// Explorer has made its taskbars anew (`TaskbarCreated`, mod.rs): while Ridge hides them, the new ones are hidden too, with the
+/// auto-hide the record calls Ridge's set again, unless the taskbar was given back from outside. False when `SCAN` is taken, as
 /// `on_show`.
 pub(crate) fn on_taskbar_created() -> bool {
     let Some(mut scan) = try_lock() else { return false };
@@ -533,18 +533,18 @@ fn guarded(scan: &mut Scan) -> bool {
     scan.guard.is_some()
 }
 
-/// The guard process (main.rs): waits for Crest to end, however it ends, then restores as the process that hid, so the taskbars
-/// come back even after the uninstaller removed the record while Crest went on hiding. A pid it cannot open restores at once.
+/// The guard process (main.rs): waits for Ridge to end, however it ends, then restores as the process that hid, so the taskbars
+/// come back even after the uninstaller removed the record while Ridge went on hiding. A pid it cannot open restores at once.
 pub(crate) fn guard(pid: &str) -> i32 {
     if let Ok(pid) = pid.parse() {
         portable::wait_for_exit(pid);
     }
-    // Windows Crest left transparent mid-animation first: a restore below may wait on a stalled Explorer.
+    // Windows Ridge left transparent mid-animation first: a restore below may wait on a stalled Explorer.
     super::genie::triggers::show_left();
     let scan = lock();
     restore_locked(true);
     super::genie::sysanim::give_back();
-    // The notch's strips too, at once rather than at Crest's next start.
+    // The notch's strips too, at once rather than at Ridge's next start.
     give_back_notch_locked();
     drop(scan);
     // After the taskbar is back, so Explorer's restart never lands between the record's removal and the auto-hide reset.
@@ -552,7 +552,7 @@ pub(crate) fn guard(pid: &str) -> i32 {
     0
 }
 
-/// Whether the guard runs, to give the keys back once Crest is gone (keys.rs `on_exit`).
+/// Whether the guard runs, to give the keys back once Ridge is gone (keys.rs `on_exit`).
 pub(crate) fn guard_alive() -> bool {
     alive(&mut lock().guard)
 }
@@ -595,25 +595,25 @@ fn post(taskbars: &[HWND], how: SHOW_WINDOW_CMD) {
 }
 
 /// Whether `SHAppBarMessage` reaches Explorer from the first `Shell_TrayWnd`: it is Explorer's own, or the tray's spy, which
-/// passes Crest's call on and waits for Explorer's answer, as without the spy (tray.rs).
+/// passes Ridge's call on and waits for Explorer's answer, as without the spy (tray.rs).
 fn appbar_ok(explorers: bool, spy: bool) -> bool {
     explorers || spy
 }
 
 /// Explorer's taskbar if `SHAppBarMessage` reaches it: that call finds its target by the class `Shell_TrayWnd`, whatever `hWnd`
 /// says, and another program's can come first (`appbar_ok`). Explorer's own window even with the spy first, so `hWnd` names it.
-/// None: Crest makes no appbar call.
+/// None: Ridge makes no appbar call.
 fn appbar_taskbar(shell: u32) -> Option<HWND> {
     let first = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.ok()?;
     if appbar_ok(is_explorers(first, shell), super::tray::is_spy(first)) { explorer_tray() } else { None }
 }
 
-/// Whether Crest's appbar calls reach Explorer now (`appbar_taskbar`): the docked bars register and remove only then.
+/// Whether Ridge's appbar calls reach Explorer now (`appbar_taskbar`): the docked bars register and remove only then.
 pub(crate) fn appbar_reachable() -> bool {
     appbar_taskbar(shell_pid()).is_some()
 }
 
-/// `SHAppBarMessage` for `hwnd` (Explorer's taskbar from `appbar_taskbar`, or one of Crest's appbars for `ABM_REMOVE`), with
+/// `SHAppBarMessage` for `hwnd` (Explorer's taskbar from `appbar_taskbar`, or one of Ridge's appbars for `ABM_REMOVE`), with
 /// `state` for `ABM_SETSTATE`.
 fn appbar_call(hwnd: HWND, message: u32, state: u32) -> usize {
     let mut data = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: hwnd, lParam: LPARAM(state as isize), ..Default::default() };
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn a_taskbar_given_back_from_outside_is_not_taken_again() {
         assert!(!given_back(Record::Saved(true)) && !given_back(Record::Saved(false)));
-        assert!(given_back(Record::Missing)); // the uninstaller's --restore-taskbar ran while Crest still runs
+        assert!(given_back(Record::Missing)); // the uninstaller's --restore-taskbar ran while Ridge still runs
         assert!(given_back(Record::Unreadable));
     }
 
@@ -694,10 +694,10 @@ mod tests {
     fn the_guard_stays_while_anything_is_left_to_give_back() {
         assert!(nothing_left(false, Record::Missing, false, false));
         assert!(!nothing_left(true, Record::Missing, false, false)); // no Explorer to show the taskbars to
-        assert!(!nothing_left(false, Record::Saved(true), false, false)); // Crest's auto-hide still on: another program answers the appbar calls
+        assert!(!nothing_left(false, Record::Saved(true), false, false)); // Ridge's auto-hide still on: another program answers the appbar calls
         assert!(!nothing_left(false, Record::Saved(false), false, false) && !nothing_left(false, Record::Unreadable, false, false));
-        assert!(!nothing_left(false, Record::Missing, true, false)); // an appbar another program kept Crest from removing
-        assert!(!nothing_left(false, Record::Missing, false, true)); // the Windows keys, given back after Crest is gone
+        assert!(!nothing_left(false, Record::Missing, true, false)); // an appbar another program kept Ridge from removing
+        assert!(!nothing_left(false, Record::Missing, false, true)); // the Windows keys, given back after Ridge is gone
     }
 
     #[test]
@@ -709,9 +709,9 @@ mod tests {
 
     #[test]
     fn the_appbars_record_lives_beside_the_taskbar_record() {
-        assert_eq!(appbars_beside(Path::new(r"C:\Crest\data\taskbar-hidden")), PathBuf::from(r"C:\Crest\data\taskbar-appbars"));
-        assert_eq!(notch_appbars_beside(Path::new(r"C:\Crest\data\taskbar-hidden")), PathBuf::from(r"C:\Crest\data\notch-appbars"));
-        assert_eq!(keys_beside(Path::new(r"C:\Crest\data\taskbar-hidden")), PathBuf::from(r"C:\Crest\data\taskbar-keys"));
+        assert_eq!(appbars_beside(Path::new(r"C:\Ridge\data\taskbar-hidden")), PathBuf::from(r"C:\Ridge\data\taskbar-appbars"));
+        assert_eq!(notch_appbars_beside(Path::new(r"C:\Ridge\data\taskbar-hidden")), PathBuf::from(r"C:\Ridge\data\notch-appbars"));
+        assert_eq!(keys_beside(Path::new(r"C:\Ridge\data\taskbar-hidden")), PathBuf::from(r"C:\Ridge\data\taskbar-keys"));
     }
 
     #[test]
@@ -758,7 +758,7 @@ mod tests {
     fn the_users_own_autohide_is_never_turned_off() {
         assert!(autohide_is_crests(None, false, true));
         assert!(!autohide_is_crests(None, true, true));
-        assert!(autohide_is_crests(Some(true), true, true)); // a re-hide after an Explorer restart keeps Crest's record
+        assert!(autohide_is_crests(Some(true), true, true)); // a re-hide after an Explorer restart keeps Ridge's record
         assert!(!autohide_is_crests(Some(false), false, true));
         assert!(!autohide_is_crests(None, false, false)); // another program answers the appbar calls: never claim auto-hide
         assert!(autohide_is_crests(Some(true), true, false)); // an earlier record still stands
@@ -786,9 +786,9 @@ mod tests {
 
     #[test]
     fn the_record_lives_with_portable_data_or_in_local_app_data() {
-        let (p, r) = (PathBuf::from(r"C:\Crest\data"), PathBuf::from(r"C:\Users\u\AppData\Local"));
+        let (p, r) = (PathBuf::from(r"C:\Ridge\data"), PathBuf::from(r"C:\Users\u\AppData\Local"));
         assert_eq!(state_path(Some(p.clone()), Some(r.clone())), Some(p.join("taskbar-hidden")));
-        assert_eq!(state_path(None, Some(r.clone())), Some(r.join("io.github.andrealo20.crest").join("taskbar-hidden")));
+        assert_eq!(state_path(None, Some(r.clone())), Some(r.join("io.github.nu-therabbit.ridge").join("taskbar-hidden")));
         assert_eq!(state_path(None, None), None);
     }
 

@@ -30,7 +30,7 @@ export function unreadLead(apps: readonly UnreadApp[]): UnreadApp | null {
 
 /**
  * The apps the settings offer: WhatsApp first, seen or not, then the apps seen by name, then picks no longer among them with their id
- * as the name; once each. crest-notify's sources (`cli:`) are left out, since they never leave a toast in the notification centre.
+ * as the name; once each. ridge-notify's sources (`cli:`) are left out, since they never leave a toast in the notification centre.
  */
 export function unreadChoices(seen: Record<string, string>, picks: readonly string[]): { id: string; name: string }[] {
   const apps = Object.entries(seen)

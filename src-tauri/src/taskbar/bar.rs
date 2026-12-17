@@ -1,4 +1,4 @@
-//! Crest's bar: the window `taskbar` (tauri.conf.json, page taskbar.html) along the bottom of the primary monitor's work
+//! Ridge's bar: the window `taskbar` (tauri.conf.json, page taskbar.html) along the bottom of the primary monitor's work
 //! area, or along its top when the settings say so (`top`), as wide as it and much taller than the bar, so menus and name labels
 //! have room on the screen's side of the bar. Every other monitor gets a bar of its own from the same template (screens.rs). The
 //! page lays the bar at the window's edge on the screen's edge and reports where
@@ -12,7 +12,7 @@
 //! (`taskbar_slid`): the bar then hears it hidden (`taskbar://shown`), as when its window hides, and the notch hears the slide
 //! apart from a hide (`bar://shown`).
 //!
-//! Windows' taskbar hides once the primary's bar has drawn and comes back while the hide hotkey hides Crest and when the bar
+//! Windows' taskbar hides once the primary's bar has drawn and comes back while the hide hotkey hides Ridge and when the bar
 //! goes (explorer.rs, `follow`).
 //!
 //! Async on purpose: creating a window from a sync command deadlocks on Windows.
@@ -46,7 +46,7 @@ const GONE_STEPS: usize = 300;
 /// Held through each `taskbar_apply`, so an On never finds the window an Off is taking down, nor starts the thread before that
 /// Off has stopped it.
 static APPLYING: Mutex<()> = Mutex::new(());
-/// The notch has the bar on. Set before the window is built, so a build sees Crest quitting meanwhile (`shutdown`).
+/// The notch has the bar on. Set before the window is built, so a build sees Ridge quitting meanwhile (`shutdown`).
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// The page has reported its bar: the bar has drawn.
 static DRAWN: AtomicBool = AtomicBool::new(false);
@@ -182,7 +182,7 @@ pub async fn taskbar_apply(enabled: bool, height: f64, docked: Option<bool>, edg
         let _ = window.destroy();
         return failed("no window handle".into());
     };
-    // Turned off while it was being built: Crest is quitting (`shutdown`).
+    // Turned off while it was being built: Ridge is quitting (`shutdown`).
     if !ENABLED.load(Ordering::SeqCst) {
         let _ = window.destroy();
         return Ok(());
@@ -220,9 +220,9 @@ pub(super) fn build(app: &AppHandle, label: &str, on_destroyed: impl Fn() + Send
         .map_err(|e| e.to_string())?;
     // Files dropped on its apps are pinned (ownpins.rs `dropped`).
     crate::drop::install_bar(&window);
-    // The Camera tool in its panel: Crest's own page gets the camera, as in the notch.
+    // The Camera tool in its panel: Ridge's own page gets the camera, as in the notch.
     crate::camera::install(&window);
-    // Built during a recording or a screenshot, while Crest is hidden from screen sharing or while the bars' glass is on: as the
+    // Built during a recording or a screenshot, while Ridge is hidden from screen sharing or while the bars' glass is on: as the
     // other windows are.
     crate::capture::exclude_if_capturing(app);
     let (handle, label) = (app.clone(), label.to_owned());
@@ -290,7 +290,7 @@ pub fn taskbar_slid(down: bool, window: WebviewWindow) {
 
 /// Shows the bar unless the hide hotkey or a full-screen app on its monitor hides it, and the other monitors' bars each the
 /// same way; only acts on a change. Only through `show` and `hide`: a raw ShowWindow would leave tao's visible flag stale. The
-/// hotkey also brings Windows' taskbar back while it hides Crest.
+/// hotkey also brings Windows' taskbar back while it hides Ridge.
 pub(crate) fn sync(app: &AppHandle) {
     let user_hidden = display::user_hidden(app);
     if USER_HIDDEN.swap(user_hidden, Ordering::SeqCst) != user_hidden && DRAWN.load(Ordering::SeqCst) {
@@ -330,7 +330,7 @@ pub(super) fn reveal(app: &AppHandle, window: WebviewWindow) {
     });
 }
 
-/// Hides Windows' taskbar once the bar has drawn, and shows it while the hide hotkey hides Crest (`explorer::wanted`). On a
+/// Hides Windows' taskbar once the bar has drawn, and shows it while the hide hotkey hides Ridge (`explorer::wanted`). On a
 /// thread of its own: the first hide starts a process, writes a file and waits on Explorer, and callers run on the main
 /// thread. The bar's state is read under explorer's lock, so an Off that came meanwhile always wins.
 fn follow(app: &AppHandle) {
@@ -430,7 +430,7 @@ pub(crate) fn from_bar(window: &WebviewWindow) -> Result<(), String> {
 }
 
 /// The calling bar takes the keyboard after one of its Windows keys (keys.rs): a plain `SetForegroundWindow`, which Windows allows
-/// just after a hotkey went to Crest and refuses otherwise. Never tao's `set_focus`, which taps Alt into the app in front.
+/// just after a hotkey went to Ridge and refuses otherwise. Never tao's `set_focus`, which taps Alt into the app in front.
 #[tauri::command]
 pub fn taskbar_focus(window: WebviewWindow) -> Result<(), String> {
     from_bar(&window)?;

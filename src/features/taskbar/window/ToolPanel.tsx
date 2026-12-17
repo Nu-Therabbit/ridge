@@ -106,7 +106,7 @@ export function ToolPanel({ tool, resizable }: { tool: string; resizable?: boole
 export const CLOCK_TITLE_IDS = "bar-panel-notices-title bar-panel-calendar-title";
 
 /**
- * The main bar's clock's panel: Crest's Notices over its Calendar, the order Windows 11 has, each with its own title and header
+ * The main bar's clock's panel: Ridge's Notices over its Calendar, the order Windows 11 has, each with its own title and header
  * buttons (SlotScope). The Calendar keeps its own panel's height, which its month needs; the Notices take what is left and scroll.
  */
 export function ClockPanel() {

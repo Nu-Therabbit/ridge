@@ -32,7 +32,7 @@ export function NoticeSwitches() {
   const status = sourceStatus.use();
   const failed = requestFailed.use();
   const store = update.use().store;
-  // Access may have changed in Windows Settings while Crest ran: read again when the page opens and when its window comes back.
+  // Access may have changed in Windows Settings while Ridge ran: read again when the page opens and when its window comes back.
   useEffect(() => {
     refreshStatus();
     window.addEventListener("focus", refreshStatus);
@@ -50,7 +50,7 @@ export function NoticeSwitches() {
     : status.access === "denied" ? t("In Windows abgelehnt: Einstellungen › Datenschutz und Sicherheit › Benachrichtigungen")
     : status.access === "unavailable" ? t("Auf diesem Windows nicht verfügbar")
     : n.enabled && n.windows ? t(modeLines[status.mode] ?? status.mode)
-    : t("Liest Titel und Text der Mitteilungen anderer Apps, entfernt sie nur, wenn du sie in Crest löschst");
+    : t("Liest Titel und Text der Mitteilungen anderer Apps, entfernt sie nur, wenn du sie in Ridge löschst");
 
   return (
     <>
@@ -67,7 +67,7 @@ export function NoticeSwitches() {
       )}
       {/* The Store build cannot change Windows' settings (banners.rs). */}
       {n.enabled && n.windows && !store && !isLinux && (
-        <Row icon="notifications_off" label={t("Windows-Banner ausblenden")} hint={t("Mitteilungen erscheinen nur in Crest und bleiben in der Mitteilungszentrale von Windows")}>
+        <Row icon="notifications_off" label={t("Windows-Banner ausblenden")} hint={t("Mitteilungen erscheinen nur in Ridge und bleiben in der Mitteilungszentrale von Windows")}>
           <Switch label={t("Windows-Banner ausblenden")} checked={n.hideBanners} onChange={(hideBanners) => patch(() => ({ hideBanners }))} />
         </Row>
       )}
@@ -89,7 +89,7 @@ export function NoticesSettings() {
         <NoticeSwitches />
         {n.enabled && (
           <>
-            {/* Crest's own sound with the card (issue #31); the Store build cannot mute Windows' (banners.rs). */}
+            {/* Ridge's own sound with the card (issue #31); the Store build cannot mute Windows' (banners.rs). */}
             <Row icon="music_note"
               label={t("Ton")}
               hint={
@@ -97,7 +97,7 @@ export function NoticesSettings() {
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint.")
                   : store
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint. Den Windows-Ton schaltest du in den Windows-Einstellungen unter Benachrichtigungen aus.")
-                  : t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Crest läuft.")
+                  : t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Ridge läuft.")
               }
             >
               <div className="flex items-center gap-2">
@@ -125,7 +125,7 @@ export function NoticesSettings() {
               <Row icon="audio_file"
                 label={t("Tondatei")}
                 hint={
-                  fileError === "format" ? t("Diese Datei kann Crest nicht abspielen: MP3, WAV, OGG, M4A oder FLAC")
+                  fileError === "format" ? t("Diese Datei kann Ridge nicht abspielen: MP3, WAV, OGG, M4A oder FLAC")
                   : fileError === "size" ? t("Die Datei ist größer als 5 MB")
                   : fileError ? t("Die Datei konnte nicht kopiert werden")
                   : n.soundFile || t("Keine Datei gewählt")
@@ -134,14 +134,14 @@ export function NoticesSettings() {
                 <Button onClick={() => void pickSoundFile()}>{t("Datei wählen …")}</Button>
               </Row>
             )}
-            {/* crest-notify is Windows' only. */}
-            {!isLinux && <Row icon="code" label="crest-notify" hint={
+            {/* ridge-notify is Windows' only. */}
+            {!isLinux && <Row icon="code" label="ridge-notify" hint={
                 !n.cli ? t("Für Skripte und Agent-Hooks")
                 : status.pipe ? t("Bereit · für Skripte und Agent-Hooks")
                 : status.pipeFailed ? t("Kanal konnte nicht geöffnet werden · belegt ein anderes Programm den Namen?")
                 : t("Startet …")
               }>
-              <Switch label="crest-notify" checked={n.cli} onChange={(cli) => patch(() => ({ cli }))} />
+              <Switch label="ridge-notify" checked={n.cli} onChange={(cli) => patch(() => ({ cli }))} />
             </Row>}
             <Row icon="content_copy" label={t("Kopier-Knopf für Einmalcodes")} hint={t("Erscheint, wenn eine Mitteilung einen Code enthält. Die Kopie bleibt aus dem Verlauf der Zwischenablage und wird nach 30 s geleert.")}>
               <Switch label={t("Kopier-Knopf für Einmalcodes")} checked={n.copyCodes} onChange={(copyCodes) => patch(() => ({ copyCodes }))} />

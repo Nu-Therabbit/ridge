@@ -1,7 +1,7 @@
 // Which notices pop up in the closed notch, which only go to the history, which are dropped. Pure.
 import { noticeSounds, type NoticeSound } from "../../lib/sound.ts";
 
-/** Crest's own sound for a notice that pops up: off, one of its sounds, or the user's file. */
+/** Ridge's own sound for a notice that pops up: off, one of its sounds, or the user's file. */
 export type NoticeSoundSetting = "off" | NoticeSound | "file";
 
 /** show: pops up; mute: history only; hide: dropped. */
@@ -11,16 +11,16 @@ export type Route = "pop" | "history" | "drop";
 export interface NoticeSettings {
   /** Master switch; off by default, since it reads every app's notifications. */
   enabled: boolean;
-  /** Sources: Windows toast notifications and crest-notify. */
+  /** Sources: Windows toast notifications and ridge-notify. */
   windows: boolean;
   cli: boolean;
   /** Windows' own banners off for the apps seen, so a notice pops up only in the notch. */
   hideBanners: boolean;
   /** A notice with a one-time code shows a Copy code button (otp.ts). It only shows when there is a code, so it is on by default. */
   copyCodes: boolean;
-  /** Crest's own sound when a notice pops up; Windows' sound is muted for those apps meanwhile (banners.rs). */
+  /** Ridge's own sound when a notice pops up; Windows' sound is muted for those apps meanwhile (banners.rs). */
   sound: NoticeSoundSetting;
-  /** The picked file's own name, for the settings; the copy is in Crest's data folder (notice_sound.rs). */
+  /** The picked file's own name, for the settings; the copy is in Ridge's data folder (notice_sound.rs). */
   soundFile: string;
   /** A daily window ("HH:MM", may cross midnight) in which notices only go to the history, as in presentation mode. */
   quiet: { on: boolean; from: string; to: string };
@@ -94,7 +94,7 @@ export function inQuiet(now: number, from: string, to: string): boolean {
 }
 
 /** `fullscreen`: an app fills the notch's screen; `focus`: Windows focus or Do Not Disturb is on. Both keep notices quiet. */
-/** `focus` is Windows' Do not disturb or focus session, `focusMode` Crest's own (the notch put aside shows no app notice). */
+/** `focus` is Windows' Do not disturb or focus session, `focusMode` Ridge's own (the notch put aside shows no app notice). */
 export function route(appId: string, s: NoticeSettings, ctx: { presenting: boolean; now: number; fullscreen?: boolean; focus?: boolean; focusMode?: boolean }): Route {
   if (!s.enabled) return "drop";
   const rule = ruleFor(s.rules, appId);

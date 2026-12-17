@@ -347,7 +347,7 @@ pub async fn system_icon(path: String) -> Result<Option<String>, String> {
     Ok(crate::mixer::icon_png(&path))
 }
 
-/// A program in System32 by its full path: a bare name is looked up next to crest.exe first, whose folder may be one
+/// A program in System32 by its full path: a bare name is looked up next to ridge.exe first, whose folder may be one
 /// other users can write to (see `crate::opener`).
 fn system32(exe: &str) -> std::path::PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
@@ -367,11 +367,11 @@ pub fn system_ipconfig() -> Result<(), String> {
     cmd.spawn().map(drop).map_err(|e| e.to_string())
 }
 
-/// The battery health's click: Windows' battery report, written by powercfg into Crest's temp folder (no console window),
+/// The battery health's click: Windows' battery report, written by powercfg into Ridge's temp folder (no console window),
 /// then opened in the default program for HTML. Takes a few seconds; the page says it is working meanwhile.
 #[tauri::command(async)]
 pub fn system_battery_report() -> Result<(), String> {
-    let dir = std::env::temp_dir().join("crest");
+    let dir = std::env::temp_dir().join("ridge");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("battery-report.html");
     // An old report must not pass for a new one when powercfg fails.

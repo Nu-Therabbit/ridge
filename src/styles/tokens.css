@@ -30,7 +30,7 @@
   --color-caution: #ffd60a;
   /* Links (Apple's dark mode link color). */
   --color-link: #419cff;
-  /* Roles a Material component needs besides text and fills; in the Crest style they repeat label, black and fill-3. */
+  /* Roles a Material component needs besides text and fills; in the Ridge style they repeat label, black and fill-3. */
   --color-primary: rgb(255 255 255 / 0.96);
   --color-on-primary: #000;
   --color-secondary-container: rgb(255 255 255 / 0.16);
@@ -79,7 +79,7 @@
      display.rs), or a wide panel shows the shadow cut off in a straight line on a light wallpaper. */
   --shadow-panel: 0 10px 20px -10px rgb(0 0 0 / 0.7), 0 3px 8px rgb(0 0 0 / 0.35);
 }
-/* Level 4 leaves about as much black at the window's edge as Crest's shadow does. */
+/* Level 4 leaves about as much black at the window's edge as Ridge's shadow does. */
 [data-design="material"] {
   --shadow-panel: var(--shadow-level4);
 }

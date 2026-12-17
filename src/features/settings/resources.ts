@@ -10,7 +10,7 @@ export type ResourceId = "bar" | "barGlass" | "notchLive" | "genie" | "pomelo" |
 export interface ResourceRow { id: ResourceId; label: string; cost: string; bar: boolean }
 
 const ROWS: ResourceRow[] = [
-  { id: "bar", label: "Crest-Taskleiste", cost: "Etwa 220 MB Arbeitsspeicher, dazu Grafikspeicher, solange die Leiste zeichnet", bar: true },
+  { id: "bar", label: "Ridge-Taskleiste", cost: "Etwa 220 MB Arbeitsspeicher, dazu Grafikspeicher, solange die Leiste zeichnet", bar: true },
   { id: "barGlass", label: "Glas der Taskleiste", cost: "Etwa 20 bis 35 MB Arbeitsspeicher, dazu CPU und GPU, solange sich hinter der Leiste etwas bewegt", bar: true },
   { id: "notchLive", label: "Glas der geschlossenen Notch und Kapsel", cost: "Etwa 1,5 % eines Prozessorkerns, solange sich hinter der Notch etwas ändert; Arbeitsspeicher nicht gemessen", bar: false },
   { id: "genie", label: "Fensteranimation", cost: "Etwa 20 bis 40 MB Arbeitsspeicher, nur in der Minute nach dem Zeigen auf die Leiste", bar: true },
@@ -18,7 +18,7 @@ const ROWS: ResourceRow[] = [
   { id: "fps", label: "Bilder pro Sekunde", cost: "Mehr CPU mit jeder Stufe über 10; wie viel, ist nicht gemessen", bar: false },
 ];
 
-/** The rows this Crest has: none of the bar's where the bar is not offered (the Store build), Pomelo's wheel only where it is. */
+/** The rows this Ridge has: none of the bar's where the bar is not offered (the Store build), Pomelo's wheel only where it is. */
 export function resourceRows(o: { barOffered: boolean; pomeloOffered: boolean }): ResourceRow[] {
   return ROWS.filter((r) => (o.barOffered || !r.bar) && (o.pomeloOffered || r.id !== "pomelo"));
 }

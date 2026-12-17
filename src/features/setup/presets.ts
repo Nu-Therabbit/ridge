@@ -31,7 +31,7 @@ export type StepId = "preset" | "look" | "bar" | "notices" | "open";
 
 /**
  * The setup's steps: the bar's only where it is offered (Windows, not the Store build), the notifications' only on Windows; how to open
- * comes last, after what Crest shows. Pure.
+ * comes last, after what Ridge shows. Pure.
  */
 export function setupSteps(offered: { bar: boolean; notices: boolean }): StepId[] {
   return ["preset", "look", ...(offered.bar ? (["bar"] as const) : []), ...(offered.notices ? (["notices"] as const) : []), "open"];

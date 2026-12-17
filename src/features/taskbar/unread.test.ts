@@ -28,7 +28,7 @@ test("the apps offered: WhatsApp first even if never seen, then the seen ones by
     { id: "z", name: "Zoom" },
     { id: "gone", name: "gone" },
   ]);
-  // WhatsApp seen keeps its place and its seen name, once; crest-notify's sources never have a toast to count.
+  // WhatsApp seen keeps its place and its seen name, once; ridge-notify's sources never have a toast to count.
   assert.deepEqual(unreadChoices({ [WHATSAPP]: "WhatsApp", a: "Alpha", "cli:ci": "CI" }, [WHATSAPP, "a"]), [
     { id: WHATSAPP, name: "WhatsApp" },
     { id: "a", name: "Alpha" },

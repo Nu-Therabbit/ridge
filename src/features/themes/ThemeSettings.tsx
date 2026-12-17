@@ -92,8 +92,8 @@ const KEY_LABELS: Record<Adjustment["key"], string> = {
 };
 
 /**
- * Crest's own look or Material, for the whole app. The cards are drawn, never made of real controls: under a Material window a
- * real Crest control would come out Material.
+ * Ridge's own look or Material, for the whole app. The cards are drawn, never made of real controls: under a Material window a
+ * real Ridge control would come out Material.
  */
 function StyleChoice() {
   const { themes } = settings.use();
@@ -107,7 +107,7 @@ function StyleChoice() {
         <div data-row-label>{t("Stil")}</div>
         <div data-row-hint>
           <span>{t("Formen, Farben, Symbole und Bewegung der ganzen App")}</span>
-          <span>Crest · Material</span>
+          <span>Ridge · Material</span>
         </div>
       </div>
       <div className="p-2">
@@ -117,7 +117,7 @@ function StyleChoice() {
           value={chosen}
           onChange={(design) => updateSettings((cur) => ({ themes: { ...cur.themes, design } }))}
           options={[
-            { value: "crest", label: "Crest", hint: t("Das gewohnte Aussehen"), preview: <CrestThumb file={file} /> },
+            { value: "crest", label: "Ridge", hint: t("Das gewohnte Aussehen"), preview: <RidgeThumb file={file} /> },
             { value: "material", label: "Material", hint: t("Farben aus dem Theme, weiche Formen"), preview: <MaterialThumb file={file} /> },
           ]}
         />
@@ -156,8 +156,8 @@ function StyleChoice() {
   );
 }
 
-/** A pill button and the green switch on the theme's panel, as the Crest style draws them. */
-function CrestThumb({ file }: { file: ThemeFile }) {
+/** A pill button and the green switch on the theme's panel, as the Ridge style draws them. */
+function RidgeThumb({ file }: { file: ThemeFile }) {
   const v = useMemo(() => resolveTheme(file).vars, [file]);
   return (
     <span className="flex h-full w-full items-center justify-center gap-2 forced-color-adjust-none" style={{ background: v["--color-notch"] }}>
@@ -263,7 +263,7 @@ function ThemeChoice() {
 
   return (
     <Group title={t("Theme")} id="settings-themes">
-      {forced && <Row icon="contrast" label={t("Windows-Kontrastdesign ist an")} hint={t("Crest zeigt die Systemfarben, bis es ausgeschaltet wird")} />}
+      {forced && <Row icon="contrast" label={t("Windows-Kontrastdesign ist an")} hint={t("Ridge zeigt die Systemfarben, bis es ausgeschaltet wird")} />}
       <div className="p-2">
         <StyleCards
           label={t("Theme")}
@@ -343,8 +343,8 @@ function ThemeChoice() {
             <>
               {fits ? t("Das offene Panel lässt den Bildschirm dahinter durchscheinen, wie Glas") : t("Nur mit der Kapsel oder wenn das offene Panel oben am Bildschirmrand hängt")}
               <WindowsBlockNote />
-              {/* The copy of the screen behind keeps Crest out of captures while it is made, which NVIDIA reads as protected content (#88). */}
-              <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Crest sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
+              {/* The copy of the screen behind keeps Ridge out of captures while it is made, which NVIDIA reads as protected content (#88). */}
+              <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Ridge sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
             </>
           }
         >

@@ -2,12 +2,12 @@
 //! as a WebView2 shared buffer when it asks for one, as the pointer rests on the notch.
 //!
 //! - The notch's capture flag goes through the same lock as `exclude`, and never back to WDA_NONE while a recording, a
-//!   screenshot, "Hide Crest from screen sharing" or the live glass (glass_live.rs) keeps the window out.
+//!   screenshot, "Hide Ridge from screen sharing" or the live glass (glass_live.rs) keeps the window out.
 //! - No CAPTUREBLT, which makes the cursor flicker on every call. A DwmFlush between the flag and the copy makes a copy taken
 //!   before DWM applies the flag even less likely (none was seen without it); the live test below checks the exclusion.
 //! - One buffer per copy, closed right after the post: the page keeps its view until it releases it, and nothing here writes
 //!   into memory the page may still read. The page must never write into it either: a write into a read-only buffer crashes
-//!   the renderer, and with it all of Crest's interface.
+//!   the renderer, and with it all of Ridge's interface.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
@@ -179,7 +179,7 @@ fn copy_without(notch: HWND, area: Rect, seq: u32, restore: impl FnOnce() -> Opt
     }
     let mut flag = 0u32;
     unsafe { GetWindowDisplayAffinity(notch, &mut flag) }.map_err(|_| "exclude-failed")?;
-    // Already out (a recording, a screenshot, Hide Crest from screen sharing): left as it is, to whoever put it there.
+    // Already out (a recording, a screenshot, Hide Ridge from screen sharing): left as it is, to whoever put it there.
     let change = flag != WDA_EXCLUDEFROMCAPTURE.0;
     if change {
         let set = unsafe { SetWindowDisplayAffinity(notch, WDA_EXCLUDEFROMCAPTURE) }.is_ok();
@@ -202,14 +202,14 @@ fn copy_without(notch: HWND, area: Rect, seq: u32, restore: impl FnOnce() -> Opt
     copy
 }
 
-/// On the main thread: a new shared buffer with the pixels, posted read only with `meta` to Crest's own page, then closed.
+/// On the main thread: a new shared buffer with the pixels, posted read only with `meta` to Ridge's own page, then closed.
 pub(super) fn share(webview: &PlatformWebview, pixels: &[u8], meta: &str) -> Result<(), &'static str> {
     unsafe {
         let core = webview.controller().CoreWebView2().map_err(|_| "failed")?;
         let (Ok(env), Ok(view)) = (webview.environment().cast::<ICoreWebView2Environment12>(), core.cast::<ICoreWebView2_17>()) else {
             return Err("unsupported");
         };
-        // Other apps' pixels: only for Crest's own page (lib.rs own_page), never for one the window was taken to.
+        // Other apps' pixels: only for Ridge's own page (lib.rs own_page), never for one the window was taken to.
         let mut uri = PWSTR::null();
         let page = if core.Source(&mut uri).is_ok() && !uri.is_null() { uri.to_string().unwrap_or_default() } else { String::new() };
         CoTaskMemFree(Some(uri.0 as _));
@@ -320,7 +320,7 @@ mod live {
         let class = WNDCLASSW {
             lpfnWndProc: Some(proc),
             hInstance: instance.into(),
-            lpszClassName: w!("CrestBackdropTest"),
+            lpszClassName: w!("RidgeBackdropTest"),
             hbrBackground: unsafe { CreateSolidBrush(COLORREF(0x00ff_00ff)) },
             ..Default::default()
         };
@@ -328,8 +328,8 @@ mod live {
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("CrestBackdropTest"),
-                w!("Crest backdrop test"),
+                w!("RidgeBackdropTest"),
+                w!("Ridge backdrop test"),
                 WS_POPUP,
                 100,
                 100,

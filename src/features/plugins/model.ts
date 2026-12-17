@@ -23,7 +23,7 @@ export const pageUrl = (m: PluginManifest) => `${PLUGIN_ORIGIN}/${m.id}/${m.entr
 export const toolId = (id: string) => `plugin:${id}`;
 export const pluginOf = (tool: string): string | null => (tool.startsWith("plugin:") ? tool.slice(7) : null);
 
-/** Icons a plugin or a crest-notify part may name (the same list as ICONS in src-tauri/src/notify_wire.rs). */
+/** Icons a plugin or a ridge-notify part may name (the same list as ICONS in src-tauri/src/notify_wire.rs). */
 export const ICON_NAMES = [
   "puzzle", "star", "heart", "bell", "clock", "timer", "calendar", "cloud", "sun", "moon", "chart", "code", "terminal", "music", "book",
   "quote", "globe", "rocket", "lightning", "check", "warning", "flag", "fire", "coffee", "game", "build", "bug", "branch", "download",
@@ -52,7 +52,7 @@ export type PluginRequest =
   | { type: "notify"; title: string; body?: string }
   | { type: "resize"; w: number; h: number };
 
-/** `ignore`: not a Crest message, or one without an id to answer; `error`: answered with the code. */
+/** `ignore`: not a Ridge message, or one without an id to answer; `error`: answered with the code. */
 export type Parsed = { kind: "ignore" } | { kind: "error"; id: ReqId; error: string } | { kind: "ok"; id: ReqId; req: PluginRequest };
 
 const MAX_VALUE = 32 * 1024;
@@ -125,5 +125,5 @@ export function allowNotice(times: number[], now: number): boolean {
   return true;
 }
 
-/** Text from a plugin shown in Crest: no control characters or direction overrides. */
+/** Text from a plugin shown in Ridge: no control characters or direction overrides. */
 export const plainText = (s: string) => s.replace(/[\p{Cc}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu, " ").replace(/\s+/g, " ").trim();

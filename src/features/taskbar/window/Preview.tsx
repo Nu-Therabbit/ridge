@@ -188,7 +188,7 @@ export function PreviewCard(props: {
               data-window
               aria-label={win.title || b.name}
               className="flex w-full touch-none flex-col gap-1.5 rounded-[6px] p-1.5 outline-none focus-visible:bg-fill-2 material:rounded-[12px] pressable-wide"
-              // Dragged sideways, the tile moves its window in the row; the bar keeps that order until Crest restarts.
+              // Dragged sideways, the tile moves its window in the row; the bar keeps that order until Ridge restarts.
               onPointerDown={(e) => {
                 if (b.windows.length < 2) return;
                 let last = { at: null as number | null, line: 0 };

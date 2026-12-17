@@ -1,7 +1,7 @@
-//! Crest's own taskbar (Windows only).
+//! Ridge's own taskbar (Windows only).
 //!
 //! While the bar's window exists, one thread keeps a hidden top-level window, WinEvent hooks and a shell hook: a taskbar Windows
-//! shows again is hidden again while Crest hides them (explorer.rs `on_show`), and so are a restarted Explorer's new ones, which
+//! shows again is hidden again while Ridge hides them (explorer.rs `on_show`), and so are a restarted Explorer's new ones, which
 //! it announces with the `TaskbarCreated` broadcast. The same events keep the bar's list of open windows (tasks.rs). A new work
 //! area (auto-hide turned on or off, an appbar) places the bar again at once. Only top-level windows get broadcasts, so the
 //! window is not message-only. The thread never waits for explorer's lock: what finds it taken is done again by a short timer
@@ -207,7 +207,7 @@ pub(crate) fn stop() {
     tasks::clear();
 }
 
-/// Crest quits (`RunEvent::Exit`, sign-out and an installer's close included): Windows' taskbar comes back, then the thread ends.
+/// Ridge quits (`RunEvent::Exit`, sign-out and an installer's close included): Windows' taskbar comes back, then the thread ends.
 /// The main thread waits for explorer's lock here: no holder of it waits on the main thread, only on Explorer or the guard.
 pub(crate) fn shutdown() {
     // First, so no draw or hotkey still on its way hides Windows' taskbar again after it came back.
@@ -238,7 +238,7 @@ unsafe fn run(ready: Sender<isize>, app: AppHandle) {
                 SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(on_event), 0, 0, others),
                 SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, None, Some(on_event), 0, 0, others),
                 SetWinEventHook(EVENT_SYSTEM_MENUPOPUPSTART, EVENT_SYSTEM_MENUPOPUPEND, None, Some(on_menu), 0, 0, others),
-                // Crest's own windows too: one of them in front means no app is.
+                // Ridge's own windows too: one of them in front means no app is.
                 SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT),
             ];
             if hooks.iter().any(|hook| hook.is_invalid()) {
@@ -278,13 +278,13 @@ unsafe fn window() -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
         CLASS.call_once(|| {
-            let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("CrestTaskbar"), ..Default::default() };
+            let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("RidgeTaskbar"), ..Default::default() };
             if RegisterClassW(&class) == 0 {
                 eprintln!("taskbar: window class failed: {}", windows::core::Error::from_thread());
             }
         });
         let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        CreateWindowExW(style, w!("CrestTaskbar"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
+        CreateWindowExW(style, w!("RidgeTaskbar"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
             .inspect_err(|e| eprintln!("taskbar: window failed: {e}"))
             .ok()
     }
@@ -337,7 +337,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         try_autohide(hwnd);
         return LRESULT(0);
     }
-    // The wallpaper changed, by Crest, Windows' Settings or its slideshow: every window hears of it (wallpaper.rs), off this thread.
+    // The wallpaper changed, by Ridge, Windows' Settings or its slideshow: every window hears of it (wallpaper.rs), off this thread.
     if msg == WM_SETTINGCHANGE && wparam.0 == SPI_SETDESKWALLPAPER.0 as usize {
         let _ = unsafe { SetTimer(Some(hwnd), WALLPAPER_TIMER, WALLPAPER_MS, None) };
         return LRESULT(0);

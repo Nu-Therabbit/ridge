@@ -57,7 +57,7 @@ const emptyHistory = (): Record<SystemKey, number[]> => ({ cpu: [], mem: [], gpu
 /**
  * Runs in the background from app start (not only while the tool is open), so the
  * history is a minute long when opened and gaming mode shares the same values.
- * Only pauses when neither the Hardware tool, a bar's panel showing it, gaming mode nor readings in the closed row or on Crest's
+ * Only pauses when neither the Hardware tool, a bar's panel showing it, gaming mode nor readings in the closed row or on Ridge's
  * bar are on. The process list is also kept for the bar's Top apps widget, on the background rhythm and fresh at most every 5 s.
  *
  * Three rhythms, slow ones filled in linearly so the history keeps one value per second:
@@ -107,7 +107,7 @@ let owed = 0;
 let lastNet: NetSample | null = null;
 let lastProcesses: number | null = null;
 const zones = new SteadyZones();
-/** The adapters whose driver has reported a fan above 0 since Crest started (thermals.ts fansOf). */
+/** The adapters whose driver has reported a fan above 0 since Ridge started (thermals.ts fansOf). */
 const spun = new Set<string>();
 const byCpu = SteadyRanking.cpu(), byMem = SteadyRanking.memory();
 

@@ -26,7 +26,7 @@ export function setTaskbar(patch: Partial<TaskbarSettings> | ((cur: TaskbarSetti
 }
 
 /**
- * The notch applies the bar's on/off, height, docking and hiding to Rust, the only window that does: as saved when Crest starts, then
+ * The notch applies the bar's on/off, height, docking and hiding to Rust, the only window that does: as saved when Ridge starts, then
  * on every change of any. The first time the bar is on and its pinned list was never filled, the notch fills it with Windows' pinned apps;
  * while the bar is on, what is pinned or unpinned on Windows' taskbar follows on it (followPins).
  */
@@ -124,7 +124,7 @@ export function startTaskbar() {
       kept = true;
       void taskbar.keepPins(keptPinIds(pinned, settings.get().launcher.favorites)).catch(() => {});
     }
-    // Once as the bar comes on, for what changed while Crest was closed, then on each change Rust hears.
+    // Once as the bar comes on, for what changed while Ridge was closed, then on each change Rust hears.
     if (enabled && !offPins) {
       offPins = taskbar.onWindowsPins(followPins);
       followPins();

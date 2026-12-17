@@ -52,6 +52,6 @@ test("every tool has a name to be found by, the widgets' own tools too", () => {
   assert.equal(toolLabel("plugin:x", info), undefined);
 });
 
-test("a tool or a widget is found by its name in any of Crest's languages", () => {
+test("a tool or a widget is found by its name in any of Ridge's languages", () => {
   assert.deepEqual(toolHits("meteo", [{ id: "weather", label: "Wetter" }], ctx).map((h) => h.key), ["tool:weather"]);
 });

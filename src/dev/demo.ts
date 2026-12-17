@@ -32,7 +32,7 @@ import { demoBarOffered } from "../features/taskbar/store";
 import { TIMER_LOOKS } from "../features/timer/looks";
 
 /*
- * The try-it demo of the project page (Crest's real frontend, built for the web: `vite build --mode demo`, or `?demo`).
+ * The try-it demo of the project page (Ridge's real frontend, built for the web: `vite build --mode demo`, or `?demo`).
  * Browser only; nothing here runs in the app, and nothing leaves the page: every request the tools would make is
  * answered from sample data (src/dev/demo-data.ts and the mocks in src/platform).
  *
@@ -78,7 +78,7 @@ const DEMO_TOOLS = [
 const coarse = matchMedia("(pointer: coarse)").matches;
 /** Same for the host page's stage: the mouse leaves the frame all the time, and the stage must not go empty. ?hover asks for the app's own hover. */
 const pinOpen = coarse || (bare && !params.has("hover"));
-/** The demo on its own page with a mouse and the room of a desktop, where Crest's bar comes too (src/dev/demoBar.tsx). */
+/** The demo on its own page with a mouse and the room of a desktop, where Ridge's bar comes too (src/dev/demoBar.tsx). */
 const desktop = (import.meta.env.MODE === "demo" || import.meta.env.DEV) && !bare && !coarse && innerWidth >= 1000;
 
 /** The host page is served from the same origin once built; in development it is the site's own dev server. */
@@ -147,7 +147,7 @@ export function startDemo() {
   timerActions.start();
   seedNotices();
   navigate(params.get("tool") ?? "overview");
-  // The demo on its own page, with a mouse and the room of a desktop: Crest's bar too (src/dev/demoBar.tsx). Not on the site's stage.
+  // The demo on its own page, with a mouse and the room of a desktop: Ridge's bar too (src/dev/demoBar.tsx). Not on the site's stage.
   // Behind build constants the bundler folds, so the app's build carries no import of the demo's bar, nor the chunks it would split.
   if (import.meta.env.MODE === "demo" || import.meta.env.DEV) {
     if (desktop) {
@@ -327,7 +327,7 @@ function notice(kind: string) {
     case "ask":
       return void mockAsk({ title: "Run command?", body: "npm test", appName: "Agent" });
     case "download":
-      return void (stopDownload = mockDownload(pick(["Crest-report.pdf", "holiday-photos.zip", "installer.exe"], step)));
+      return void (stopDownload = mockDownload(pick(["Ridge-report.pdf", "holiday-photos.zip", "installer.exe"], step)));
     case "capture":
       return void takeShot("all", null);
     case "status-unplug":
@@ -447,7 +447,7 @@ function seedNotices() {
     n(2, "Messages", "Mira", "The build is green. Ship it!", 17),
     n(3, "Calendar", "Design review in 10 minutes", "Room 4", 52),
     n(4, "Photos", "Memories", "Your trip to Lisbon, two years ago", 140),
-    { ...n(5, "crest-notify", "cargo test finished", "Exit code 0", 190), appId: "cli:crest-notify", source: "cli" as const, exitCode: 0, durationMs: 41_000, command: "cargo test" },
+    { ...n(5, "ridge-notify", "cargo test finished", "Exit code 0", 190), appId: "cli:ridge-notify", source: "cli" as const, exitCode: 0, durationMs: 41_000, command: "cargo test" },
   ]);
   // The apps page lists the apps seen, as the first notice of each would have added them.
   updateSettings((s) => ({ notices: { ...s.notices, apps: Object.fromEntries(history.get().map((x) => [x.appId, x.appName])) } }));

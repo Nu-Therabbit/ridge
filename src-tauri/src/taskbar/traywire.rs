@@ -1,7 +1,7 @@
 // Adapted from ManagedShell (Apache-2.0, github.com/cairoshell/ManagedShell), src/ManagedShell.WindowsTray/NotifyIcon.cs and NotificationArea.cs (the tray's message formats and the click messages).
 
 //! The wire format of the tray: what apps send to `Shell_TrayWnd` in `WM_COPYDATA` (`Shell_NotifyIcon`, the icon position
-//! request) and what Crest sends back to them. Pure: explicit little-endian reads with bounds checks, no window, no Win32 calls.
+//! request) and what Ridge sends back to them. Pure: explicit little-endian reads with bounds checks, no window, no Win32 calls.
 //! The handle fields are 32 bits on x64 and ARM64 alike, so one layout covers both.
 
 use windows::core::GUID;
@@ -50,7 +50,7 @@ pub(crate) enum IconKey {
     Id { hwnd: u32, uid: u32 },
 }
 
-/// The fields of a `NOTIFYICONDATA` that Crest uses. An optional field is `Some` only when its flag says the app set it.
+/// The fields of a `NOTIFYICONDATA` that Ridge uses. An optional field is `Some` only when its flag says the app set it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct IconData {
     pub(crate) key: IconKey,
@@ -244,7 +244,7 @@ pub(crate) fn appbar_shared(b: &[u8]) -> Option<(u64, u32)> {
     Some((u64::from_le_bytes(b[SHARED_AT..SHARED_AT + 8].try_into().ok()?), u32_at(b, PID_AT)?))
 }
 
-/// Whether an appbar call is Crest's own (explorer.rs): its sender's process, kept beside the shared memory's handle, is
+/// Whether an appbar call is Ridge's own (explorer.rs): its sender's process, kept beside the shared memory's handle, is
 /// `own_pid`. The spy waits on Explorer for those without a cap, as without the spy.
 pub(crate) fn waits_for_explorer(b: &[u8], own_pid: u32) -> bool {
     b.len() == APPBAR_LEN && u32_at(b, 0) == Some(ABD_LEN as u32) && u32_at(b, PID_AT) == Some(own_pid)
@@ -475,7 +475,7 @@ mod tests {
         put(&mut b, 0, ABD_LEN as u32);
         put(&mut b, 40, ABM_GETSTATE);
         put(&mut b, PID_AT, 20);
-        assert!(waits_for_explorer(&b, 20)); // Crest (pid 20) reading or setting its auto-hide
+        assert!(waits_for_explorer(&b, 20)); // Ridge (pid 20) reading or setting its auto-hide
         assert!(!waits_for_explorer(&b, 30)); // another app's call keeps the cap
         assert!(!waits_for_explorer(&b[..APPBAR_LEN - 1], 20));
         put(&mut b, 0, 48);

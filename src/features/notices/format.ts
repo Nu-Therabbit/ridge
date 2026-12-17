@@ -1,4 +1,4 @@
-// Words for notices: short times and crest-notify run results. Pure; `tr` is passed in so this stays free of i18n.
+// Words for notices: short times and ridge-notify run results. Pure; `tr` is passed in so this stays free of i18n.
 import type { Notice } from "./history";
 
 type Tr = (de: string, vars?: Record<string, string | number>) => string;
@@ -32,7 +32,7 @@ export function shortTime(at: number, now: number, format: "24" | "12", tr: Tr, 
   return `${new Intl.DateTimeFormat(loc, { day: "numeric", month: "numeric" }).format(d)} ${clock(d, format, loc)}`;
 }
 
-/** The text under a notice's title: its body, or for `crest-notify run` the result. */
+/** The text under a notice's title: its body, or for `ridge-notify run` the result. */
 export function noticeText(n: Notice, tr: Tr): string {
   if (n.exitCode === undefined || n.exitCode === null) return n.body;
   const took = duration(n.durationMs ?? 0, tr);

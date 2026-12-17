@@ -1,4 +1,4 @@
-// The app's sources read as text: emphasis is painted with the role classes, which repeat today's colours in the Crest style and
+// The app's sources read as text: emphasis is painted with the role classes, which repeat today's colours in the Ridge style and
 // take the theme's Material roles under Material. The tool bar (src/features/taskbar) gets its own pass.
 
 import { test } from "node:test";

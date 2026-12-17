@@ -1,7 +1,7 @@
 //! The apps pinned on Windows' own taskbar, for the bar's pinned list (`taskbar_import_pins`). Two sources:
 //!
 //! - The `Favorites` value of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband`, where Windows keeps every app
-//!   pinned on its taskbar, Store apps included, in their order. Its format is undocumented: Crest never parses it, it only
+//!   pinned on its taskbar, Store apps included, in their order. Its format is undocumented: Ridge never parses it, it only
 //!   searches it, read-only, for the ids of Start entries as whole strings (`find_whole`).
 //! - The `User Pinned\TaskBar` folder (the documented known folder `FOLDERID_UserPinned`): each shortcut names its Start entry by
 //!   its AppUserModelID or by the exe it starts, as an open window does (`launcher::entries_for`). A shortcut without an entry
@@ -12,7 +12,7 @@
 //!
 //! While the bar runs, the bar follows Windows' own pins too (`taskbar_windows_pins`): a thread watches the `Taskband` key
 //! (`watch`) and tells the notch, which asks what changed since the list it remembers, and once at the bar's start for what
-//! changed while Crest was closed. Only a read of both sources counts, a pin leaves the bar only when its app is surely
+//! changed while Ridge was closed. Only a read of both sources counts, a pin leaves the bar only when its app is surely
 //! unpinned, and more than half of the list gone at once counts only when a second read drops the same pins (`follow`).
 
 use std::path::{Path, PathBuf};
@@ -181,7 +181,7 @@ fn follow(last: Option<&[String]>, now: &[String], refused: &[String], known: im
 }
 
 /// The ids to remember for the next ask: `now`, then those of `last` gone from it but kept (not in `removed`), in `last`'s order.
-/// So a pin a read missed is not taken for a new one when it is read again, which would bring back one taken off Crest's bar.
+/// So a pin a read missed is not taken for a new one when it is read again, which would bring back one taken off Ridge's bar.
 fn remembered(last: Option<&[String]>, now: &[String], removed: &[String]) -> Vec<String> {
     let kept = last.unwrap_or_default().iter().filter(|id| !now.contains(id) && !removed.contains(id));
     now.iter().chain(kept).cloned().collect()
@@ -237,7 +237,7 @@ pub struct WindowsPins {
 /// What the last read was refused for (`follow`): the pins it would have taken off. Cleared by a read that goes through.
 static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The bar's pins follow Windows' (store.ts `startTaskbar`): the notch asks at the bar's start, for what changed while Crest was
+/// The bar's pins follow Windows' (store.ts `startTaskbar`): the notch asks at the bar's start, for what changed while Ridge was
 /// closed, and on each `taskbar://windows-pins`, with the ids of its last answer (None the first time). The Start list is read
 /// again when its last read is older than the launcher's gap (`launcher::read_lately`), so an app installed since and pinned
 /// from Windows' Start is found, and one not read yet at the bar's start is read now. The notch only.

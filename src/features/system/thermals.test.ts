@@ -41,7 +41,7 @@ test("the fans from HWiNFO or LibreHardwareMonitor beat the driver's, to 10 rpm,
   assert.deepEqual(fansOf(null, null, null, spun), NO_FANS);
 });
 
-test("the driver's GPU fan counts once it has spun since Crest started: before, 0 is a driver that does not report it", () => {
+test("the driver's GPU fan counts once it has spun since Ridge started: before, 0 is a driver that does not report it", () => {
   const spun = new Set<string>();
   assert.equal(fansOf(null, { key: "a", fan: 0 }, null, spun).gpu, null);
   assert.equal(fansOf(null, { key: "a", fan: 1340 }, null, spun).gpu, 1340);

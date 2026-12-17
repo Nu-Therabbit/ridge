@@ -9,7 +9,7 @@ import type { BarFeed } from "../barStores";
 import { linePoints, netMax } from "../systemWidgets";
 
 /*
- * The hardware's versions on Crest's bar beside today's dials: CPU, RAM and GPU as bars, CPU's last 30 s as a line, and the network's
+ * The hardware's versions on Ridge's bar beside today's dials: CPU, RAM and GPU as bars, CPU's last 30 s as a line, and the network's
  * download and upload over the last 30 s as a line. The readings are the ones switched on for the notch (the network's line adds
  * download and upload); those a version has no shape for follow as today's dials. Fixed widths for their input. Then the
  * Temperatures widget: the last 10 minutes of the CPU's and the GPU's temperature as a line beside both now, or the fans.

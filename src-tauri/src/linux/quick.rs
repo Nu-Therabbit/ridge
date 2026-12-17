@@ -34,7 +34,7 @@ fn wifi() -> Option<bool> {
 struct Radio {
     /// Not blocked in software.
     on: bool,
-    /// Blocked by a hardware switch, which Crest cannot lift.
+    /// Blocked by a hardware switch, which Ridge cannot lift.
     hard: bool,
 }
 

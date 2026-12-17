@@ -151,7 +151,7 @@ pub async fn stream_chat(
             req = req.bearer_auth(key);
         }
         if config.provider == "openrouter" {
-            req = req.header("X-Title", "Crest");
+            req = req.header("X-Title", "Ridge");
         }
         req.json(&body)
     };

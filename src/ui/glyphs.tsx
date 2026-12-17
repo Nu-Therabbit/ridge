@@ -1,4 +1,4 @@
-// Crest's own glyphs, shared by the bar's Stato, the quick panel and Overview. Solid shapes on a 16 grid, every straight edge on a
+// Ridge's own glyphs, shared by the bar's Stato, the quick panel and Overview. Solid shapes on a 16 grid, every straight edge on a
 // whole unit so it stays sharp at 100 % and 200 %; the shapes and their rules live in glyphModel.ts.
 
 import { useId, type ReactNode } from "react";

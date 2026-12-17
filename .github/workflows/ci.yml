@@ -44,3 +44,37 @@ jobs:
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test --lib --bins
+
+  # Builds the real NSIS installer and installs it on the runner: ridge-notify is found next to the app's exe at runtime, so a
+  # bundle without it would ship a broken command-line tool and no unit test would notice.
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build the installer
+        run: npm run tauri -- build --bundles nsis
+      - name: Check that ridge-notify.exe is installed next to ridge.exe
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { Write-Error "expected one installer, found $($setup.Count)"; exit 1 }
+          $dir = Join-Path $env:RUNNER_TEMP 'ridge-install'
+          $run = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Write-Error "the installer exited with $($run.ExitCode)"; exit 1 }
+          Get-ChildItem $dir | Select-Object Name, Length
+          foreach ($exe in 'ridge.exe', 'ridge-notify.exe') {
+            if (-not (Test-Path (Join-Path $dir $exe))) { Write-Error "$exe is missing from the installed folder"; exit 1 }
+          }

@@ -6,7 +6,7 @@ import { formatClock, remainingOf, timer, useSecondTick, type TimerMode } from "
 export const RING_FACE = 16;
 
 /**
- * The timer's ring version on Crest's bar: the share of the duration still left, emptying counter-clockwise from the top, in the
+ * The timer's ring version on Ridge's bar: the share of the duration still left, emptying counter-clockwise from the top, in the
  * timer's colour (the notch's timer keeps it under Material too), its track on fill-3 under Material as the Slider's; the countdown
  * is what a screen reader says. Its own drawing, not Rings.tsx's `Ring`, the AI usage ring (design 6D).
  * With `sample` it draws that state and never reads or ticks the real timer.

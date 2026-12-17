@@ -47,7 +47,7 @@ test("every uniform Liquid Glass + declares is set by the notch's tool bar pass,
   for (const off of ["gl.disable(gl.BLEND)", "gl.disable(gl.SCISSOR_TEST)"]) assert.ok(pass.indexOf(off) > drawn, off);
 });
 
-test("only Liquid Glass + picks another program, so switching between Crest's and Material's Glass keeps the renderer and its frame", () => {
+test("only Liquid Glass + picks another program, so switching between Ridge's and Material's Glass keeps the renderer and its frame", () => {
   const setup = /const g = startBarGlass\([\s\S]*?\}, \[(.*?)\]\);/.exec(paint);
   assert.ok(setup, "no renderer setup effect");
   assert.equal(setup[1], 'props.look === "plus"');

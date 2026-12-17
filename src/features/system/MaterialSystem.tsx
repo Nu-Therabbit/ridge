@@ -38,7 +38,7 @@ const press = (click: (() => void) | undefined) =>
 // Under the calm scheme the readings at rest take the theme's roles, as in Stellaria's dashboard; orange and red still mark the high levels.
 const PRIMARY = "var(--color-primary)", TERTIARY = "var(--color-tertiary)";
 
-// Crest writes a space before the percent sign (SystemView.tsx).
+// Ridge writes a space before the percent sign (SystemView.tsx).
 const percent = (n: number) => `${n} %`;
 
 /*
@@ -263,7 +263,7 @@ function NetCard({ st, tone, up }: { st: SystemState; tone: (l: Level) => string
       </div>
       <div className="relative mt-1 min-h-0 flex-1">
         <Trend area w={424} h={40} values={st.history.down} second={st.history.up} max={niceMax([...st.history.down, ...st.history.up])} color={color} secondColor={up(level)} tick={st.tick} className="block size-full" />
-        {/* Right after Crest starts the graph is only a baseline. */}
+        {/* Right after Ridge starts the graph is only a baseline. */}
         {st.history.down.filter(Number.isFinite).length < 2 && <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-caption text-label-3">{t("Wird gelesen …")}</span>}
       </div>
     </motion.div>
@@ -410,7 +410,7 @@ function DriveCard({ drive: d, tone, ringTone, ring }: { drive: SystemState["dri
 }
 
 /**
- * Two drives or more, all at once as the Crest style lists them, the first three: each its letters and its share over a bar of it,
+ * Two drives or more, all at once as the Ridge style lists them, the first three: each its letters and its share over a bar of it,
  * its model, sizes and temperature under the pointer.
  */
 function DriveList({ drives, tone }: { drives: SystemState["drives"]; tone: (l: Level) => string }) {

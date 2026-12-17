@@ -16,7 +16,7 @@
   What is being measured, e.g. "crest-6add5e0f" or "poc-small-bar". Names the report.
 
 .PARAMETER ProcessName
-  The app's process name without .exe. Default: crest.
+  The app's process name without .exe. Default: ridge.
 
 .PARAMETER SettleSeconds
   How long to wait before sampling. Default 300 (5 minutes), as the benchmark conditions say.
@@ -35,7 +35,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[\w.-]+$')][string]$Label,
-    [string]$ProcessName = 'crest',
+    [string]$ProcessName = 'ridge',
     [ValidateRange(0, 86400)][int]$SettleSeconds = 300,
     [ValidateRange(2, 86400)][int]$SampleSeconds = 64,
     [string]$OutDir = '.'

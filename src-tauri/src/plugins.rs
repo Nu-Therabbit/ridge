@@ -5,9 +5,9 @@
 //! `<app data>/plugins/<id>/`. Its storage lives apart, in `<app data>/plugin-data/<id>/`, so its pages can never
 //! load it as a file.
 //!
-//! The page runs in an `<iframe sandbox="allow-scripts">` (an opaque origin, no same-origin access to Crest) served
+//! The page runs in an `<iframe sandbox="allow-scripts">` (an opaque origin, no same-origin access to Ridge) served
 //! by the `crestplugin` protocol below, only from the plugin's own folder and only to the notch webview, with a CSP
-//! that allows no network at all. Everything else goes through postMessage to Crest's frontend
+//! that allows no network at all. Everything else goes through postMessage to Ridge's frontend
 //! (src/features/plugins), which checks each message and calls the commands here: storage scoped to the plugin and
 //! capped, and fetch over https to the domains the manifest declares, checked again here, resolved to public
 //! addresses only and limited in size and time. Tauri's own bridge is meant for the main frame only (on Windows its script can also reach a
@@ -112,7 +112,7 @@ pub fn plugins_list(app: AppHandle) -> Vec<Manifest> {
 /// Shows the system's folder or .zip picker over the notch; the chosen path, None when cancelled.
 #[tauri::command]
 pub async fn plugins_pick(zip: bool, window: WebviewWindow) -> Option<String> {
-    let what = if zip { Pick::File { name: "Crest plugin", exts: &["zip"], dir: None } } else { Pick::Folder };
+    let what = if zip { Pick::File { name: "Ridge plugin", exts: &["zip"], dir: None } } else { Pick::Folder };
     crate::picker::pick(what, &window).await
 }
 
@@ -295,7 +295,7 @@ pub async fn plugins_fetch(id: String, request: FetchRequest, app: AppHandle) ->
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
-        .user_agent("Crest-Plugin")
+        .user_agent("Ridge-Plugin")
         .build()
         .map_err(|_| "failed")?;
     let mut builder = client.request(method, url);
@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(ct, "text/html; charset=utf-8");
         assert!(String::from_utf8(body).unwrap().contains(".crest/sdk.js"));
         assert_eq!(resolve(&root, "/hello-crest/js/app.js").unwrap().2, b"1");
-        assert!(resolve(&root, "/hello-crest/.crest/sdk.js").unwrap().2.starts_with(b"// Crest plugin API"));
+        assert!(resolve(&root, "/hello-crest/.crest/sdk.js").unwrap().2.starts_with(b"// Ridge plugin API"));
         for bad in ["/hello-crest/../secret.txt", "/hello-crest/..%2fsecret.txt", "/hello-crest/%2e%2e/secret.txt", "/../secret.txt", "/hello-crest/js",
             "/hello-crest/", "/hello-crest", "/other/index.html", "/HELLO-CREST/index.html", "/hello-crest/js\\app.js", "/hello-crest/js//app.js", "/hello-crest/.crest/other.js"]
         {

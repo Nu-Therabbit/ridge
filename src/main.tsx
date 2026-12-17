@@ -124,7 +124,7 @@ settings.subscribe(syncClipboardMode);
 
 // The tray menu is Rust's; its texts follow the language from here.
 language.subscribe(() =>
-  setTrayTexts({ open: t("Crest öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Crest beenden") }),
+  setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Ridge beenden") }),
 );
 const languageReady = startLanguage(settings);
 // The Pomelo wheel, only once its switch is on; it starts in the interface language.

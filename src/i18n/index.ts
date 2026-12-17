@@ -38,7 +38,7 @@ export function english(shown: string): string {
 }
 
 /**
- * Each of `keys` in every one of Crest's languages, German (the key) and English included, for the bar's search, so a name typed in
+ * Each of `keys` in every one of Ridge's languages, German (the key) and English included, for the bar's search, so a name typed in
  * any of them is found whatever the interface's language. Loads the dictionaries not loaded yet and keeps only these keys, so the rest
  * can go; a dictionary that fails to load is left out.
  */

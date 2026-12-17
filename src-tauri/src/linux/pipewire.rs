@@ -151,7 +151,7 @@ impl Model {
     }
 
     /// What is capturing: a running capture stream or source is a microphone; a running video source, or a video stream with the
-    /// camera role, is the camera; any other running video stream is a screen share. Crest's own capture is skipped by process id
+    /// camera role, is the camera; any other running video stream is a screen share. Ridge's own capture is skipped by process id
     /// and by its `stream.capture.sink` property (the equalizer reads the output's monitor), as are monitor streams.
     pub fn privacy(&self, own_pid: u64) -> Privacy {
         let mut p = Privacy::default();

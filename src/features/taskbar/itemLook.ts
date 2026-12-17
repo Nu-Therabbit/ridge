@@ -2,7 +2,7 @@ import type { Design } from "../../design/design.ts";
 import type { Indicator, MarkStyle } from "./model.ts";
 
 /**
- * Which marks an app shows: the dot while open, the long mark while it asks for attention and, in Crest, while in front. Material
+ * Which marks an app shows: the dot while open, the long mark while it asks for attention and, in Ridge, while in front. Material
  * puts a tonal pill behind the app in front instead, as an M3 navigation bar's active indicator; attention keeps the pulsing mark,
  * since a still pill would not ask for anything.
  */

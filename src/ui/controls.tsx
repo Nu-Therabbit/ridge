@@ -261,7 +261,7 @@ export function Row({
           </div>
         )}
       </div>
-      {/* No box in Crest; in roomy it wraps under the label when the two do not fit side by side. */}
+      {/* No box in Ridge; in roomy it wraps under the label when the two do not fit side by side. */}
       <div className="contents roomy:ms-auto roomy:flex roomy:shrink-0 roomy:items-center roomy:ps-1 roomy:empty:hidden">{children}</div>
     </div>
   );
@@ -278,7 +278,7 @@ export function Group({
   id?: string;
 }) {
   return (
-    // Only animates when a parent gives the variant labels: never in Crest or in the search's hidden index.
+    // Only animates when a parent gives the variant labels: never in Ridge or in the search's hidden index.
     <motion.section id={id} variants={GROUP_IN} className="scroll-mt-2 roomy:rounded-[24px] roomy:bg-fill-1 roomy:p-2 contours:bg-elevated">
       {title && (
         <h3 className="mb-1 px-3 text-caption font-medium tracking-wide text-label-3 uppercase roomy:mb-0 roomy:px-[14px] roomy:pt-[10px] roomy:pb-[6px] roomy:text-body roomy:font-semibold roomy:tracking-normal roomy:text-primary roomy:normal-case">
@@ -356,7 +356,7 @@ export function TextField(props: {
   );
 }
 
-/** Material's hover shadow and tone layer of a filled or tonal button (global.css .m3-lift). None in Crest, where they would not be absolute and the gap would count them. */
+/** Material's hover shadow and tone layer of a filled or tonal button (global.css .m3-lift). None in Ridge, where they would not be absolute and the gap would count them. */
 export function M3Layers() {
   if (design.use() !== "material") return null;
   return (
@@ -682,7 +682,7 @@ export function Select<T extends string>(props: {
 
   const current = props.options.find((o) => o.value === props.value);
   const style = design.use();
-  // MotionConfig's reducedMotion keeps a transform string, so the reduced start is chosen here: Crest's slight one.
+  // MotionConfig's reducedMotion keeps a transform string, so the reduced start is chosen here: Ridge's slight one.
   const reduced = useReducedMotion() === true;
   return (
     <div ref={ref} className={`relative ${props.width ?? "w-28"}`}>

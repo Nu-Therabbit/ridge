@@ -72,7 +72,7 @@ pub async fn github_contributions(user: String, force: bool, state: State<'_, Gi
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|_| "failed".to_string())?;
     let mut data = None;
@@ -340,7 +340,7 @@ pub async fn github_overview(user: String, repo: String, force: bool, state: Sta
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
+        .user_agent("Ridge")
         .build()
         .map_err(|_| "failed".to_string())?;
     let token = crate::secrets::read("github.token");

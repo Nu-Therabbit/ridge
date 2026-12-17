@@ -161,7 +161,7 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Res
     std::fs::rename(&tmp, path)
 }
 
-/// Crest's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, above all
+/// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, above all
 /// not to a plugin page, which as the top frame would get the app's commands. Plugins run in their iframe (on Windows
 /// this check only sees the top frame; on a Mac it sees frames too, where plugins don't load anyway).
 pub(crate) fn own_page(url: &tauri::Url) -> bool {
@@ -192,7 +192,7 @@ const SETTINGS_DENIED: &[&str] = &[
 ];
 
 /// What the bar may call: its own hit zones, window list and window in front, listing and starting apps, pinning a listed window,
-/// a new instance or File Explorer from one (taskbar/ownpins.rs), opening the notch and the settings, the Crest menu, its own
+/// a new instance or File Explorer from one (taskbar/ownpins.rs), opening the notch and the settings, the Ridge menu, its own
 /// glass with the power state that stops it in Energy saver (`status_seed`, read-only), its
 /// two ways to reach the notch (taskbar/panel.rs), its widgets' hello and calendar (taskbar/widgets.rs), its slide off the screen
 /// (`taskbar_slid`), Windows' Start, its Win+X menu, its quick settings, Task Manager, Search, Task view, its widgets, its
@@ -253,10 +253,10 @@ fn command_allowed(window: &str, command: &str) -> bool {
     }
 }
 
-/// What a close asked from outside Crest (WM_CLOSE, Alt+F4) does to a window.
+/// What a close asked from outside Ridge (WM_CLOSE, Alt+F4) does to a window.
 #[derive(Debug, PartialEq)]
 enum CloseAction {
-    /// Crest quits as with Quit: only the notch applies the bar's settings, so Crest without it is half alive.
+    /// Ridge quits as with Quit: only the notch applies the bar's settings, so Ridge without it is half alive.
     Quit,
     /// A bar goes only through Off, which gives Windows' taskbar back.
     Ignore,
@@ -292,7 +292,7 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
 }
 
 /// Starts a program and lets it go. A thread waits for it, because a child that is dropped without a wait stays a zombie until
-/// Crest exits: every link or folder opened would leave one.
+/// Ridge exits: every link or folder opened would leave one.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Result<()> {
     let mut child = command.spawn()?;
@@ -303,7 +303,7 @@ pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Res
 }
 
 /// Opens files and folders: Explorer on Windows, by its full path, since a bare "explorer" is looked up next
-/// to crest.exe first, and a portable copy's folder may be one other users can write to. `open` on a Mac, `xdg-open` on Linux (where
+/// to ridge.exe first, and a portable copy's folder may be one other users can write to. `open` on a Mac, `xdg-open` on Linux (where
 /// `open` is a different program: the virtual-terminal tool).
 pub(crate) fn opener() -> std::process::Command {
     if cfg!(windows) {
@@ -325,34 +325,34 @@ pub fn fps_elevated_unlock(sid: &str) -> i32 {
     fps::elevated_unlock(sid)
 }
 
-/// For main.rs: the process that puts the Windows volume and brightness indicator back after Crest (see osd.rs).
+/// For main.rs: the process that puts the Windows volume and brightness indicator back after Ridge (see osd.rs).
 #[cfg(windows)]
 pub fn osd_guard(pid: &str) -> i32 {
     osd::guard(pid)
 }
 
-/// For main.rs: the installer and the uninstaller put the Windows volume and brightness indicator back before they close Crest and its guard (see osd.rs).
+/// For main.rs: the installer and the uninstaller put the Windows volume and brightness indicator back before they close Ridge and its guard (see osd.rs).
 #[cfg(windows)]
 pub fn restore_osd() {
     osd::restore()
 }
 
-/// For main.rs: the process that gives Windows' taskbar back after Crest (see taskbar/explorer.rs).
+/// For main.rs: the process that gives Windows' taskbar back after Ridge (see taskbar/explorer.rs).
 #[cfg(windows)]
 pub fn taskbar_guard(pid: &str) -> i32 {
     taskbar::explorer::guard(pid)
 }
 
-/// For main.rs: the uninstaller gives Windows' taskbar back before it closes Crest and its guard (see taskbar/explorer.rs).
+/// For main.rs: the uninstaller gives Windows' taskbar back before it closes Ridge and its guard (see taskbar/explorer.rs).
 #[cfg(windows)]
 pub fn restore_taskbar() {
     taskbar::explorer::restore();
     taskbar::explorer::give_back_notch();
-    // No Explorer restart: Crest still runs and holds the keys; Windows has them again from the next sign-in.
+    // No Explorer restart: Ridge still runs and holds the keys; Windows has them again from the next sign-in.
     taskbar::keys::restore_value();
 }
 
-/// For main.rs: the uninstaller gives back the Windows banners Crest turned off (see banners.rs).
+/// For main.rs: the uninstaller gives back the Windows banners Ridge turned off (see banners.rs).
 #[cfg(windows)]
 pub fn restore_banners() {
     banners::restore()
@@ -374,8 +374,6 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Updates: signed installers from GitHub, only on click in the settings.
         .plugin(tauri_plugin_updater::Builder::new().build());
-    #[cfg(all(windows, not(feature = "store")))]
-    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(target_os = "linux")]
     let builder = builder.manage(linux::system::SystemState::default()).manage(linux::notices::NoticesState::default());
     #[cfg(windows)]
@@ -655,7 +653,6 @@ pub fn run() {
             build_info,
             count::daily_count,
             diagnostics_info,
-            open_sponsors,
             open_store_review,
             web_search,
             browser_search::web_search_browser,
@@ -1039,7 +1036,7 @@ pub fn run() {
                 commands(invoke)
             }
         })
-        // Tauri quits only once its last window is gone: a notch closed beside the bar or the settings left Crest running without it.
+        // Tauri quits only once its last window is gone: a notch closed beside the bar or the settings left Ridge running without it.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 match close_action(window.label()) {
@@ -1137,7 +1134,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to start Crest")
+        .expect("failed to start Ridge")
         .run(|app, event| {
             // tao turns WM_ENDSESSION(TRUE) into RunEvent::Exit, so this also runs at sign-out, Store updates and the installer's
             // Restart Manager close.
@@ -1153,7 +1150,7 @@ pub fn run() {
         });
 }
 
-/// What Crest gives back as it quits (`RunEvent::Exit`). The notch's close runs it before it asks for the exit, which travels
+/// What Ridge gives back as it quits (`RunEvent::Exit`). The notch's close runs it before it asks for the exit, which travels
 /// through tao's hidden window: a close sent to every window of the process (taskkill without /F) destroys that one too, and
 /// the exit with it. A second run finds nothing left to do.
 #[cfg(windows)]
@@ -1162,11 +1159,11 @@ fn on_exit(app: &AppHandle) {
     taskbar::shutdown();
     notch_strip::shutdown();
     taskbar::keys::on_exit(app);
-    // A recording still running when Crest quits is finished, so the file is complete.
+    // A recording still running when Ridge quits is finished, so the file is complete.
     capture::finish_on_exit(app);
     osd::set(false, false);
     power::keep_awake_stop();
-    // Nothing pops notices up once Crest is gone; the next start hides the banners again.
+    // Nothing pops notices up once Ridge is gone; the next start hides the banners again.
     banners::restore();
     vault::clear_on_exit();
     // What Screen Time counted since its last write, a few KB.
@@ -1246,7 +1243,7 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
     display::closed(window.app_handle());
 }
 
-/// On a Mac, FocusState's value when Crest's own settings window had the keyboard (a process id cannot name a window).
+/// On a Mac, FocusState's value when Ridge's own settings window had the keyboard (a process id cannot name a window).
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const SETTINGS_KEYBOARD: isize = -1;
 
@@ -1273,7 +1270,7 @@ pub(crate) fn forget_focus(app: &AppHandle) {
 
 /// The pointer came onto the notch or the pet: a click there activates the window, so note the app it takes the keyboard
 /// from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process: `hwnd()` waits for the main
-/// thread, which the poll in hit_test.rs must not do. Crest's own settings window counts as an app here; the notch itself
+/// thread, which the poll in hit_test.rs must not do. Ridge's own settings window counts as an app here; the notch itself
 /// keeps the app noted before it.
 #[cfg(windows)]
 fn remember_foreground(window: &WebviewWindow) {
@@ -1314,13 +1311,13 @@ fn autostart_set(enabled: bool, app: AppHandle, state: State<'_, TrayItems>) -> 
     result
 }
 
-/// The Crest menu's Quit, on the bar.
+/// The Ridge menu's Quit, on the bar.
 #[tauri::command]
 fn app_quit(app: AppHandle) {
     app.exit(0)
 }
 
-/// Which build runs: the Microsoft Store one leaves updates to the Store. `taskbar`: the build offers Crest's taskbar, every
+/// Which build runs: the Microsoft Store one leaves updates to the Store. `taskbar`: the build offers Ridge's taskbar, every
 /// Windows build.
 #[tauri::command]
 fn build_info() -> serde_json::Value {
@@ -1362,20 +1359,14 @@ fn native_machine() -> Option<&'static str> {
     None
 }
 
-/// Opens the GitHub Sponsors page in the default browser. The address is fixed here, so the interface cannot open anything else.
-#[tauri::command]
-fn open_sponsors() -> Result<(), String> {
-    open_url("https://github.com/sponsors/andrealo20")
-}
-
 /// The bug report form on GitHub, with this version already filled in (issue forms take field ids as query parameters).
 #[tauri::command]
 fn open_bug_report() -> Result<(), String> {
-    let url = concat!("https://github.com/andrealo20/crest/issues/new?template=bug_report.yml&version=", env!("CARGO_PKG_VERSION"));
+    let url = concat!("https://github.com/Nu-Therabbit/ridge/issues/new?template=bug_report.yml&version=", env!("CARGO_PKG_VERSION"));
     open_url(url)
 }
 
-/// Crest's rating page in the Microsoft Store app; the buttons that call it show in the Store build only.
+/// Ridge's rating page in the Microsoft Store app; the buttons that call it show in the Store build only.
 #[tauri::command]
 fn open_store_review() -> Result<(), String> {
     open_url("ms-windows-store://review/?ProductId=9N2KXJ2924KS")
@@ -1432,7 +1423,7 @@ fn enable_autostart_once(app: &AppHandle) {
     }
 }
 
-/// The tray items whose check state or text changes at runtime ("Open Crest" lives in shell.rs with its shortcut).
+/// The tray items whose check state or text changes at runtime ("Open Ridge" lives in shell.rs with its shortcut).
 #[derive(Default)]
 struct TrayItems(Mutex<Option<Tray>>);
 
@@ -1493,7 +1484,7 @@ fn build_tray(app: &App) -> tauri::Result<()> {
     shell::set_tray_open(app, open.clone());
     let settings = MenuItem::with_id(app, "settings", "Settings …", true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, enabled, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Crest", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Ridge", true, None::<&str>)?;
     *app.state::<TrayItems>().0.lock().unwrap() =
         Some(Tray { settings: settings.clone(), autostart: autostart.clone(), quit: quit.clone() });
     let menu = Menu::with_items(
@@ -1504,7 +1495,7 @@ fn build_tray(app: &App) -> tauri::Result<()> {
     let autostart_item = autostart.clone();
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("Crest")
+        .tooltip("Ridge")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

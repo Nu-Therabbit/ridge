@@ -25,7 +25,7 @@ import { framed } from "./showcase-data";
 import { DEMO_APPS, launchApp, seedWindows, windowAction } from "./demoBarModel";
 
 /*
- * The site's full-screen demo (/demo/?demo): Crest's real bar in the notch's own page, so both read the same settings and stores, and the
+ * The site's full-screen demo (/demo/?demo): Ridge's real bar in the notch's own page, so both read the same settings and stores, and the
  * bar's widgets get the notch's sample data through WidgetSources as in the app. Where the app asks Windows (a window, Start, the
  * calendar, live thumbnails) or the settings window, the demo answers itself, with the closest thing it has. Loaded only by
  * src/dev/demo.ts, never in the app or in the site's small stage.

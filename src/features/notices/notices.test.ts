@@ -68,7 +68,7 @@ test("normalizing saved settings", () => {
   assert.equal(normalizeNotices({ enabled: true }).copyCodes, true);
   assert.equal(normalizeNotices({ copyCodes: false }).copyCodes, false);
   assert.equal(normalizeNotices({ copyCodes: "no" }).copyCodes, true);
-  // Crest's own sound is off unless one of its sounds or the file was saved; a broken value never mutes Windows (#31).
+  // Ridge's own sound is off unless one of its sounds or the file was saved; a broken value never mutes Windows (#31).
   assert.equal(normalizeNotices({ enabled: true }).sound, "off");
   assert.deepEqual(
     [normalizeNotices({ sound: "balloon" }).sound, normalizeNotices({ sound: "file" }).sound, normalizeNotices({ sound: "loud" }).sound],
@@ -146,7 +146,7 @@ test("an app Windows can open by its id: a package or a name, not a full path", 
   assert.equal(appOpens(""), false);
 });
 
-test("Crest's focus mode keeps notices in the history, with no sound", () => {
+test("Ridge's focus mode keeps notices in the history, with no sound", () => {
   // A notch put aside shows no app notice, so a pop would only ring.
   const on = { ...NOTICE_DEFAULTS, enabled: true };
   assert.equal(route("x", on, { presenting: false, now: 12 * 60, focusMode: true }), "history");

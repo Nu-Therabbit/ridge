@@ -12,7 +12,7 @@ export interface Diagnostics {
   machine: string | null;
   /** Windows scale of each monitor, 1 = 100 %. */
   scales: number[];
-  /** Windows' Text size (Settings, Accessibility), 1 = 100 %: WebView2 draws Crest that much larger. */
+  /** Windows' Text size (Settings, Accessibility), 1 = 100 %: WebView2 draws Ridge that much larger. */
   textScale: number;
   /** Panel scale from Settings, Window, in percent. */
   panelScale: number;
@@ -41,7 +41,7 @@ export function diagnosticsText(d: Diagnostics): string {
     return c ? [`${where} ${c}`] : [];
   });
   const lines = [
-    "Crest diagnostics",
+    "Ridge diagnostics",
     `App: ${d.version} (${d.build}, ${d.arch})`,
     `OS: ${d.os ?? "unknown"}, build ${d.osBuild ?? "unknown"}, PC ${d.machine ?? "unknown"}`,
     `Monitors: ${d.scales.length} (${d.scales.map(percent).join(", ") || "none"})`,

@@ -44,7 +44,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 
 /// App-specific DPAPI entropy: other programs of the same user can't decrypt the
 /// file by calling DPAPI blindly.
-// The L4-Notchbar names here and in protect() predate Crest; neither is ever shown, so renaming them gains nothing.
+// The L4-Notchbar names here and in protect() predate Ridge; neither is ever shown, so renaming them gains nothing.
 const ENTROPY: &[u8] = b"L4-Notchbar vault v1";
 /// Unlocked stays unlocked this long after the last action (the UI also locks on leave).
 const UNLOCK_IDLE: Duration = Duration::from_secs(120);
@@ -718,7 +718,7 @@ mod hello {
     use windows::Security::Cryptography::CryptographicBuffer;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    const NAME: &str = "Crest Vault";
+    const NAME: &str = "Ridge Vault";
 
     fn init() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -945,7 +945,7 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
+/// Sequence number of the last secret copied, for the clear when Ridge quits (0: none).
 static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 
 /// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.

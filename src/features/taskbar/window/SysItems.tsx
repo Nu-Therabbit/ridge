@@ -256,7 +256,7 @@ function RecycleButton({ item, dragged, onOpen }: {
 const DIM = 0.4;
 
 /**
- * A state of Windows the button reads itself, as Windows tells Crest nothing when it changes: `read` as the button mounts, again as
+ * A state of Windows the button reads itself, as Windows tells Ridge nothing when it changes: `read` as the button mounts, again as
  * the pointer comes over it at most every HOVER_GAP, so the look is right before a click, and on `again` after one. No timer.
  * `read` must be the same function at every render.
  */

@@ -7,19 +7,19 @@
 //! endpoint callbacks only post to the same loop; the network and Bluetooth are settled with window timers. Each source registers on its own:
 //! a failure is logged and leaves only that source off. What a source reads at registration goes
 //! into the seed (`status://seed`, `status_seed`), never into a change event. The volume callback only fires on a change,
-//! so registering it is silent too; changes Crest makes itself carry `controls::OWN_CHANGE` and are skipped.
+//! so registering it is silent too; changes Ridge makes itself carry `controls::OWN_CHANGE` and are skipped.
 //! Caps Lock and Num Lock have no change event short of a keyboard hook, so a small thread reads them every `LOCK_POLL` while their alert is on and can show;
 //! the Insert alert reads that key's toggle bit on the same thread.
 //! The Bluetooth watcher and the volume and microphone callbacks run only while their alerts are on (`status_configure`).
 //! The bar's Stato item reads the network in use, the Wi-Fi radio and the volume only while a bar shows it (`status_bar`): the radios
 //! are watched then, and the volume callback runs for it even with its alert off (`status://network`, `status://sound`).
 //! Likewise the bar's Microphone widget: the microphone and the volume callbacks run for it while a bar shows it, and it hears every
-//! change, Crest's own included (`status://microphone`, `status://sound`).
-//! Then too, once Windows' location consent for Crest reads allowed (wifi.rs `checked`), the Wi-Fi in use's signal is followed
+//! change, Ridge's own included (`status://microphone`, `status://sound`).
+//! Then too, once Windows' location consent for Ridge reads allowed (wifi.rs `checked`), the Wi-Fi in use's signal is followed
 //! through wlanapi's signal quality notification (`watch_signal`); without it the bars move with network events only.
 //! Do Not Disturb has no public change event either: a thread reads it every `FOCUS_POLL` while its alert is on and can show. Airplane
 //! mode has none that is documented: a thread waits on its registry key. The power mode and the battery's report call back on their own.
-//! Changes Crest makes itself (the output device, Do Not Disturb, the power plan) are marked with `own` and not told back.
+//! Changes Ridge makes itself (the output device, Do Not Disturb, the power plan) are marked with `own` and not told back.
 //! The session's lock and its move to a remote client or away from the console come as WM_WTSSESSION_CHANGE; with the
 //! screen and sleep state they go to the page as `status://session`, which the glass's live copy waits on.
 
@@ -110,7 +110,7 @@ const WM_BT: u32 = WM_APP + 3;
 /// A connection comes as a burst of updates, and the battery level lands a moment after it; one scan after the last.
 const BT_TIMER: usize = 2;
 const BT_SETTLE_MS: u32 = 1000;
-/// Posted from the audio service thread on a volume or mute change: wParam the level in percent, lParam bit 0 muted, bit 1 Crest's own.
+/// Posted from the audio service thread on a volume or mute change: wParam the level in percent, lParam bit 0 muted, bit 1 Ridge's own.
 const WM_VOL: u32 = WM_APP + 4;
 /// The default output device changed: the volume callback moves to the new one.
 const WM_VOLDEV: u32 = WM_APP + 5;
@@ -130,7 +130,7 @@ const WM_SIGNAL: u32 = WM_APP + 11;
 /// The sources the settings want on; all until the frontend says otherwise.
 static SOURCES: AtomicUsize = AtomicUsize::new(SRC_BT | SRC_VOLUME | SRC_MIC);
 
-/// Crest's own switches, whose result the status alerts do not tell back: the output device and Do Not Disturb (controls.rs), the
+/// Ridge's own switches, whose result the status alerts do not tell back: the output device and Do Not Disturb (controls.rs), the
 /// power plan (power.rs).
 #[derive(Clone, Copy)]
 pub(crate) enum Own {
@@ -138,11 +138,11 @@ pub(crate) enum Own {
     Focus,
     Plan,
 }
-/// Until when (GetTickCount64, ms) a change of each counts as Crest's own: Windows tells of it within moments.
+/// Until when (GetTickCount64, ms) a change of each counts as Ridge's own: Windows tells of it within moments.
 static OWN_UNTIL: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 const OWN_MS: u64 = 3000;
 
-/// Crest is about to switch `what`: the change that follows is no alert.
+/// Ridge is about to switch `what`: the change that follows is no alert.
 pub(crate) fn own(what: Own) {
     OWN_UNTIL[what as usize].store(unsafe { GetTickCount64() } + OWN_MS, Ordering::SeqCst);
 }
@@ -248,7 +248,7 @@ pub struct Network {
     ssid: Option<String>,
 }
 
-/// The default output's volume for the bar's Stato item (`status://sound`), every change, Crest's own included.
+/// The default output's volume for the bar's Stato item (`status://sound`), every change, Ridge's own included.
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
 pub struct Sound {
     level: u8,
@@ -314,7 +314,7 @@ fn run(app: AppHandle) {
         if let Err(e) = RegisterSuspendResumeNotification(HANDLE(hwnd.0), DEVICE_NOTIFY_WINDOW_HANDLE) {
             eprintln!("sysevents: suspend notification failed: {e}");
         }
-        // Registering sends nothing: a Crest started inside a remote session reads it here.
+        // Registering sends nothing: a Ridge started inside a remote session reads it here.
         REMOTE.store(GetSystemMetrics(SM_REMOTESESSION) != 0, Ordering::SeqCst);
         let mut wts_tries = 0;
         if !watch_session(hwnd) {
@@ -367,7 +367,7 @@ fn run(app: AppHandle) {
         let mut volume = devices.as_ref().filter(|_| volume_on).and_then(|d| watch_level(d, eRender, &volume_client));
         let mut last_volume = volume.as_ref().map(|v| v.1);
         // The default microphone's mute, the same way: a key on the laptop, Windows' settings or another app muting it. For the
-        // alert, or for the bar's Microphone widget, which hears Crest's own mutes too.
+        // alert, or for the bar's Microphone widget, which hears Ridge's own mutes too.
         let mic_client: IAudioEndpointVolumeCallback = LevelWatch(h, WM_MIC).into();
         let mut mic_alert = sources & SRC_MIC != 0;
         let mut bar_mic = false;
@@ -480,7 +480,7 @@ fn run(app: AppHandle) {
                     if volume_alert && !own {
                         crate::osd::after_change();
                     }
-                    // Crest's own change still moves the baseline, so the next outside change compares against it.
+                    // Ridge's own change still moves the baseline, so the next outside change compares against it.
                     if volume_changed(&mut last_volume, now) {
                         let (level, sound) = sound_events(volume_alert, bar_on || bar_mic, own);
                         if level {
@@ -502,7 +502,7 @@ fn run(app: AppHandle) {
                             send_sound(&app, last_volume);
                         }
                     }
-                    // Where the sound went, unless Crest moved it; none at all is a new start, so the next device alerts.
+                    // Where the sound went, unless Ridge moved it; none at all is a new start, so the next device alerts.
                     let now = devices.as_ref().and_then(default_output);
                     if now.as_ref().map(|o| &o.id) != output.as_ref() {
                         output = now.as_ref().map(|o| o.id.clone());
@@ -514,7 +514,7 @@ fn run(app: AppHandle) {
                 WM_MIC if mic_on => {
                     let muted = msg.lParam.0 & 1 != 0;
                     let own = msg.lParam.0 & 2 != 0;
-                    // Crest's own mute reaches the bar's widget but not the alert: the shortcut says it itself, Overview's switch shows it.
+                    // Ridge's own mute reaches the bar's widget but not the alert: the shortcut says it itself, Overview's switch shows it.
                     if last_mic.replace(muted).is_some_and(|before| before != muted) {
                         let (alert, bar) = sound_events(mic_alert, bar_mic, own);
                         if alert {
@@ -633,12 +633,12 @@ fn run(app: AppHandle) {
 unsafe fn window() -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
-        let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("CrestSysEvents"), ..Default::default() };
+        let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("RidgeSysEvents"), ..Default::default() };
         if RegisterClassW(&class) == 0 {
             eprintln!("sysevents: window class failed: {}", windows::core::Error::from_thread());
             return None;
         }
-        CreateWindowExW(WINDOW_EX_STYLE::default(), w!("CrestSysEvents"), w!(""), WINDOW_STYLE::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(instance.into()), None)
+        CreateWindowExW(WINDOW_EX_STYLE::default(), w!("RidgeSysEvents"), w!(""), WINDOW_STYLE::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(instance.into()), None)
             .inspect_err(|e| eprintln!("sysevents: window failed: {e}"))
             .ok()
     }
@@ -695,7 +695,7 @@ fn session_changed(hwnd: HWND, last: &mut Session, to_page: &std::sync::mpsc::Se
     }
 }
 
-/// The session notifications, and whether the session is locked now, which registering does not send (a Crest restarted
+/// The session notifications, and whether the session is locked now, which registering does not send (a Ridge restarted
 /// while the PC is locked). False when registering failed.
 fn watch_session(hwnd: HWND) -> bool {
     unsafe {
@@ -846,7 +846,7 @@ impl Drop for Signal {
 /// The Wi-Fi in use's signal for Stato, from wlanapi's signal quality notification (MSM source). Windows lets an app register for
 /// that source only with its location consent (the `wiFiControl` capability) and may bring up its one-time prompt for one without
 /// it, which only the Wi-Fi page's click may: so nothing is looked up until that consent reads allowed (wifi.rs `checked`, which
-/// never prompts). wlanapi.dll is looked up at run time, as hw.rs looks up nvml.dll, so a Windows without it still starts Crest.
+/// never prompts). wlanapi.dll is looked up at run time, as hw.rs looks up nvml.dll, so a Windows without it still starts Ridge.
 /// None without the consent, the DLL or a running WLAN service.
 fn watch_signal(h: isize) -> Option<Signal> {
     if crate::taskbar::wifi::checked() != "allowed" {
@@ -1139,7 +1139,7 @@ pub fn emit_level(app: &AppHandle, kind: &str, level: u8, muted: bool) {
 
 /// From the settings: external monitors are read over DDC/CI only while the Brightness alert is on, Caps Lock and Num Lock only
 /// while theirs is on and can show, Insert likewise with its own, Do Not Disturb likewise, the Bluetooth watcher and the volume and
-/// microphone callbacks only while their alerts are, other screens follow an outside brightness change with `brightness_all`, and the Windows indicator is hidden only while the frontend says Crest's HUD
+/// microphone callbacks only while their alerts are, other screens follow an outside brightness change with `brightness_all`, and the Windows indicator is hidden only while the frontend says Ridge's HUD
 /// replaces it (`osd_armed`: the option is on, even if it is not hiding just now).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -1276,7 +1276,7 @@ fn watch_focus(app: &AppHandle, on: bool) {
                 last = None;
             } else {
                 let now = crate::controls::focus_now(manager.as_ref());
-                // A change switched in Crest's Overview, whose switch shows it, only moves the baseline.
+                // A change switched in Ridge's Overview, whose switch shows it, only moves the baseline.
                 if started.elapsed() < FOCUS_SETTLE {
                     last = Some(now);
                 } else if let Some((on, focus)) = focus_change(&mut last, now).filter(|_| !is_own(Own::Focus)) {

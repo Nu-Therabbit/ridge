@@ -5,7 +5,7 @@
 //! - One session per window, the notch and each bar, and the commands always act on the window that calls them.
 //! - While the switch is on the window stays out of every capture, its own included, whether the copy runs or not:
 //!   `glass_live_exclude` sets its flag when it goes on and puts it back when it goes off, one flag for the notch and one for
-//!   all the bars (`glass_flag`). `exclude` keeps them out through recordings, screenshots and Hide Crest from screen sharing,
+//!   all the bars (`glass_flag`). `exclude` keeps them out through recordings, screenshots and Hide Ridge from screen sharing,
 //!   and the copy for the open panel (backdrop.rs) finds the notch out.
 //! - The copy is Windows.Graphics.Capture of the window's monitor, without the yellow border and the cursor, on the GPU that
 //!   drives that monitor, into frames that hold the monitor from its top left corner to the zone's far corner (Windows clips
@@ -130,7 +130,7 @@ pub async fn glass_live_supported(app: AppHandle, window: WebviewWindow) -> Resu
 
 /// The switch went on or off; the page also calls it at load. On: the calling window out of every capture until it goes off,
 /// or a rejection with the reason it cannot run, or `exclude-failed` with the flag as it was. Off: its copy stops, then the
-/// flag goes back to what recordings, screenshots and Hide Crest from screen sharing ask for. Either way, again is the same.
+/// flag goes back to what recordings, screenshots and Hide Ridge from screen sharing ask for. Either way, again is the same.
 #[tauri::command]
 pub async fn glass_live_exclude(on: bool, app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let hwnd = own(&app, &window)?;
@@ -214,7 +214,7 @@ fn switch(app: &AppHandle, label: &str, hwnd: HWND, on: bool) -> Result<(), &'st
             flag.store(true, Ordering::SeqCst);
         } else if flag.swap(false, Ordering::SeqCst) || bar {
             // A bar goes back even with the flag already down, since the bars share it and the first one off lowered it; back
-            // into Crest's own captures, as `window_affinity` has it.
+            // into Ridge's own captures, as `window_affinity` has it.
             let hidden = crate::sharing::hidden();
             let back = if bar {
                 Some(affinity(false, hidden))
@@ -377,7 +377,7 @@ fn begin(app: &AppHandle, window: &WebviewWindow, hwnd: isize, zone: Rect, every
 }
 
 /// Windows' answer to capturing without the yellow border. A yes is kept; a no is asked again at the next start, since a
-/// failure that passes would otherwise leave the switch on with no glass until Crest restarts. The Store build would show a
+/// failure that passes would otherwise leave the switch on with no glass until Ridge restarts. The Store build would show a
 /// prompt and wait for it, so this never runs on the main thread.
 pub(crate) fn borderless() -> bool {
     static ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -531,7 +531,7 @@ unsafe impl Send for Live {}
 
 /// Starts capturing `zone` (px in `monitor`) into frames of `size`, at most one `every` (`interval`): frames for the page to
 /// `send`, a reason to stop on its own to `fault`. Access refused (Settings › Privacy & security, or a policy, for a packaged
-/// Crest) is `capture-denied`.
+/// Ridge) is `capture-denied`.
 #[allow(clippy::too_many_arguments)]
 fn open(monitor: HMONITOR, zone: Rect, size: SizeInt32, every: i64, gen: u32, alive: Arc<AtomicBool>, send: Sink, fault: Fault) -> Result<Live, &'static str> {
     let failed = |_| "failed";
@@ -1041,8 +1041,8 @@ mod live {
             let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let hwnd = CreateWindowExW(
                 style,
-                w!("CrestLiveTest"),
-                w!("Crest live test"),
+                w!("RidgeLiveTest"),
+                w!("Ridge live test"),
                 WS_POPUP,
                 r.x,
                 r.y,
@@ -1119,7 +1119,7 @@ mod live {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: GetModuleHandleW(None).unwrap().into(),
-                lpszClassName: w!("CrestLiveTest"),
+                lpszClassName: w!("RidgeLiveTest"),
                 ..Default::default()
             };
             RegisterClassW(&class);

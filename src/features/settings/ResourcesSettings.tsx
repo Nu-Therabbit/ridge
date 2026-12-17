@@ -22,7 +22,7 @@ const ICONS: Record<ResourceId, RowSymbol> = {
   fps: "speed",
 };
 
-/** Settings → Resources: Crest's RAM, CPU and GPU now, and the options that cost the most, each with its switch (resources.ts). */
+/** Settings → Resources: Ridge's RAM, CPU and GPU now, and the options that cost the most, each with its switch (resources.ts). */
 export function ResourcesSettings() {
   return (
     <>
@@ -52,7 +52,7 @@ function Now() {
       <Row
         icon="memory"
         label={t("Arbeitsspeicher")}
-        hint={f && t("Crest {crest}, WebView2 {webview} (davon Grafik {graphics}), Pomelo-Rad {pomelo}", { crest: f.crest, webview: f.webview, graphics: f.graphics, pomelo: f.pomelo })}
+        hint={f && t("Ridge {crest}, WebView2 {webview} (davon Grafik {graphics}), Pomelo-Rad {pomelo}", { crest: f.crest, webview: f.webview, graphics: f.graphics, pomelo: f.pomelo })}
       >
         <span className="tabular text-body text-label">{f?.ram ?? dash}</span>
       </Row>

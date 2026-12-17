@@ -1,13 +1,8 @@
 //! `crest://license?key=<key>`, the link of pomeloapp.net's thanks page after a purchase: the key lands in the licence field of
 //! the Pomelo scope, where only the user's click on Activate sends it to the engine. Never in the Store build.
 //!
-//! The installer registers the scheme (tauri.windows.conf.json, plugins.deep-link), and the Store package declares it in its
-//! manifest (packaging/store/AppxManifest.xml, windows.protocol). A portable or test copy points it at its own exe for the
-//! current user (HKCU) the first time a licence panel opens in it, but only while no other program that still exists holds
-//! it (an installed Crest keeps it). A link starts Crest with the link as its argument; a second start hands its
-//! arguments to the running one (single-instance), which comes here.
+//! Ridge registers no scheme, so no link is handed to it; this goes with the rest of the deep-link code (ticket 10).
 
-use std::path::Path;
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Url};
@@ -69,41 +64,9 @@ pub fn handle(app: &AppHandle, args: impl IntoIterator<Item = String>) -> bool {
     true
 }
 
-/// Who answers the scheme now, from its command in HKCR (the user's over the machine's).
-#[cfg_attr(feature = "store", allow(dead_code))]
-#[derive(Debug, PartialEq)]
-enum Holder {
-    /// No one, or a program that is gone: this copy may take it.
-    Free,
-    Me,
-    /// Another program that exists, an installed Crest included: left as it is.
-    Other(String),
-}
-
-#[cfg_attr(feature = "store", allow(dead_code))]
-fn holder(command: Option<&str>, me: &Path, exists: impl Fn(&Path) -> bool) -> Holder {
-    let Some(exe) = command.and_then(|c| crate::browser_search::split_command(c).into_iter().next()).filter(|e| !e.is_empty()) else {
-        return Holder::Free;
-    };
-    let plain = |p: &str| p.trim_start_matches(r"\\?\").to_lowercase();
-    if plain(&exe) == plain(&me.to_string_lossy()) {
-        Holder::Me
-    } else if exists(Path::new(&exe)) {
-        Holder::Other(exe)
-    } else {
-        Holder::Free
-    }
-}
-
-/// The key of the last link, once, when `take` (the settings window's Pomelo licence panel). Every licence panel asks, and the
-/// first ask points the scheme at this exe for the current user when it is free.
+/// The key of the last link, once, when `take` (the settings window's Pomelo licence panel). Ridge registers no scheme.
 #[tauri::command]
-pub fn files_link_key(app: AppHandle, take: bool) -> Option<String> {
-    // The Store package's manifest holds the scheme.
-    #[cfg(not(feature = "store"))]
-    register(&app);
-    #[cfg(feature = "store")]
-    let _ = app;
+pub fn files_link_key(take: bool) -> Option<String> {
     if take {
         PENDING.lock().unwrap().take()
     } else {
@@ -111,43 +74,9 @@ pub fn files_link_key(app: AppHandle, take: bool) -> Option<String> {
     }
 }
 
-/// Once per run: the scheme to this exe for the current user, when it is free.
-#[cfg(not(feature = "store"))]
-fn register(app: &AppHandle) {
-    use tauri_plugin_deep_link::DeepLinkExt;
-    use windows::Win32::System::Registry::HKEY_CLASSES_ROOT;
-    static REGISTER: std::sync::Once = std::sync::Once::new();
-    REGISTER.call_once(|| {
-        let Ok(me) = std::env::current_exe() else { return };
-        match holder(crate::browser_search::reg_string(HKEY_CLASSES_ROOT, r"crest\shell\open\command", None).as_deref(), &me, |p| p.is_file()) {
-            Holder::Me => {}
-            Holder::Other(exe) => eprintln!("licence link: {SCHEME}: belongs to {exe}, left as it is"),
-            Holder::Free => {
-                if let Err(e) = app.deep_link().register(SCHEME) {
-                    eprintln!("licence link: could not register {SCHEME}: {e}");
-                }
-            }
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_scheme_is_taken_only_when_free_or_its_program_is_gone() {
-        let me = Path::new(r"D:\Crest portable\Crest.exe");
-        let there = |p: &Path| p.to_string_lossy().starts_with(r"C:\Program Files");
-        assert_eq!(holder(None, me, there), Holder::Free);
-        assert_eq!(holder(Some(""), me, there), Holder::Free);
-        assert_eq!(holder(Some(r#""D:\crest PORTABLE\crest.exe" "%1""#), me, there), Holder::Me);
-        assert_eq!(holder(Some(r#""\\?\D:\Crest portable\Crest.exe" "%1""#), me, there), Holder::Me);
-        // An installed Crest, or any other program that is there, keeps it.
-        assert_eq!(holder(Some(r#""C:\Program Files\Crest\Crest.exe" "%1""#), me, there), Holder::Other(r"C:\Program Files\Crest\Crest.exe".into()));
-        // A portable or test copy since deleted gives it up.
-        assert_eq!(holder(Some(r#""E:\old copy\Crest.exe" "%1""#), me, there), Holder::Free);
-    }
 
     const KEY: &str = "ABCDE-FGHJK-MNPQR-STUV2";
 

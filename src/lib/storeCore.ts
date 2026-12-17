@@ -30,7 +30,7 @@ export interface Persist {
 
 /**
  * Minimal global store. With `persist` the state is mirrored to `storage` under `key`, and a write from another window of the app to
- * the same key is adopted, so every Crest window shows one value.
+ * the same key is adopted, so every Ridge window shows one value.
  */
 export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
   let state = initial;

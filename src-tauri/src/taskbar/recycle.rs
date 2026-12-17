@@ -1,6 +1,6 @@
 //! The Recycle Bin's button on the bar: how many items it holds, from Windows' own count, read again when the shell reports a
 //! change in the bin (one read 300 ms after the last of a burst, off the taskbar thread). Opening it goes through Explorer, and
-//! emptying it through Windows' own call once the user said yes in Crest's panel (RecyclePanel.tsx, its red button alone), so
+//! emptying it through Windows' own call once the user said yes in Ridge's panel (RecyclePanel.tsx, its red button alone), so
 //! Windows does not ask a second time. Overview's Recycle Bin row (#123) reads, opens and empties it through the same commands, and
 //! hears the new counts while a bar watches the bin.
 //!
@@ -32,7 +32,7 @@ pub(super) const RECYCLE_MSG: u32 = WM_APP + 4;
 /// The one-shot timer that turns a burst of notifications into one read.
 pub(super) const RECYCLE_TIMER: usize = 4;
 const RECYCLE_MS: u32 = 300;
-/// Crest's panel asked already: no confirmation of Windows' own, its progress and sound kept.
+/// Ridge's panel asked already: no confirmation of Windows' own, its progress and sound kept.
 const EMPTY_FLAGS: u32 = SHERB_NOCONFIRMATION;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
@@ -237,7 +237,7 @@ fn recycle_action(s: &str) -> Option<Act> {
     }
 }
 
-/// Opens the bin in Explorer, or empties it through Windows' own call, which the red button of Crest's panel alone asks for, or
+/// Opens the bin in Explorer, or empties it through Windows' own call, which the red button of Ridge's panel alone asks for, or
 /// the one of Overview's Recycle Bin row once it asked the same (RecycleRow.tsx).
 #[tauri::command]
 pub async fn taskbar_recycle_do(window: WebviewWindow, app: AppHandle, action: String) -> Result<(), String> {
@@ -353,7 +353,7 @@ mod tests {
             // The bin may have changed while no one watched it: a read follows.
             assert!(ARMED.get(), "no read after the renewal");
             // Not end(): it drops the app's handle, which would link Tauri's windows, and with them a call the test binary,
-            // without Crest's manifest, cannot load.
+            // without Ridge's manifest, cannot load.
             unwatch(window);
             let _ = DestroyWindow(window);
         }

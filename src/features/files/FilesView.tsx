@@ -63,13 +63,13 @@ function Intro({ status }: { status: EngineStatus }) {
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-body text-label">{t("Bilder, PDFs, Audio und Video umwandeln und bearbeiten, ohne die Originale zu ändern")}</p>
           <p className="text-caption text-label-3">
-            {t("Das erledigt ein eigenes Programm auf diesem PC, das Crest erst auf Wunsch herunterlädt. Es ist nicht Teil von Crest und nicht quelloffen.")}
+            {t("Das erledigt ein eigenes Programm auf diesem PC, das Ridge erst auf Wunsch herunterlädt. Es ist nicht Teil von Ridge und nicht quelloffen.")}
           </p>
         </div>
       </div>
       <ul className="flex flex-col gap-1 ps-[38px] text-caption text-label-2">
         {status.size > 0 && <li>{t("Download: {size}", { size: formatBytes(status.size) })}</li>}
-        <li>{t("Die ersten Dateien sind gratis, danach einmalig 4,99 USD. Der Schlüssel gilt in jeder Version von Crest.")}</li>
+        <li>{t("Die ersten Dateien sind gratis, danach einmalig 4,99 USD. Der Schlüssel gilt in jeder Version von Ridge.")}</li>
       </ul>
       <div className="mt-auto flex min-h-8 items-center gap-3 ps-[38px]">
         {progress ? (

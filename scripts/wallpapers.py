@@ -1,4 +1,4 @@
-# The Wallpapers tool's pictures, from the originals (kept outside the repository) to what Crest ships and downloads.
+# The Wallpapers tool's pictures, from the originals (kept outside the repository) to what Ridge ships and downloads.
 # Run by hand from the repository root when the collection changes, with Pillow installed:
 #   python -I scripts/wallpapers.py <originals folder> <output folder>
 # It writes the full-size pictures and manifest.json (name, bytes, SHA-256 of each) to the output folder, ready to upload to

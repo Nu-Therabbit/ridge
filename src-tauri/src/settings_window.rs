@@ -1,4 +1,4 @@
-//! The settings window (`settings` in tauri.conf.json, page settings.html): Crest's settings in a window of their own,
+//! The settings window (`settings` in tauri.conf.json, page settings.html): Ridge's settings in a window of their own,
 //! apart from the notch. There is one at a time. Its page asks for the section to open on when it loads
 //! (settings_window_section) and hears of later ones on "settings://section"; the other windows learn about open/closed
 //! via "settings-window://open".
@@ -71,7 +71,7 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
         })
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
-    // Opened during a recording or screenshot, or while Crest is hidden from screen sharing: left out of it like the notch.
+    // Opened during a recording or screenshot, or while Ridge is hidden from screen sharing: left out of it like the notch.
     #[cfg(windows)]
     crate::capture::exclude_if_capturing(&app);
     #[cfg(not(windows))]

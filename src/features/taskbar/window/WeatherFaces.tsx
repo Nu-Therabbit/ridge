@@ -12,7 +12,7 @@ import type { BarFeed } from "../barStores";
 import type { Body, WidgetContext } from "./Widget";
 
 /*
- * The weather's versions on Crest's bar beside today's temperature (WeatherPart): the icon alone, the icon with the temperature over
+ * The weather's versions on Ridge's bar beside today's temperature (WeatherPart): the icon alone, the icon with the temperature over
  * the conditions, the next three hours, Details (today's low to high, the wind and the chance of rain), Next days (now and the next
  * three days by name) and Sunrise and sunset (the sun on its arc over the horizon). Each draws in the closed row's 30 px cell at a
  * fixed width for its input; none animates, and only the sun's moves, with the minute.

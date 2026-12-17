@@ -76,7 +76,7 @@ function measure(text: string, font: string, tabular: boolean): number {
   if (w === undefined) {
     // Google Sans Flex's opsz follows the size, and an engine may apply it in the page and not on the canvas (Edge applies it to both;
     // WKWebView was never measured). Checked after every change, since the first widths may come before the font has loaded. Only in
-    // Material: the Crest style keeps every width on the canvas, as it always measured.
+    // Material: the Ridge style keeps every width on the canvas, as it always measured.
     canvasOff ??= tabularFromDom && Math.abs(canvasWidth(CHECK, ROW_FONT) - pageWidth(CHECK, ROW_FONT, false)) > 0.5;
     const width = tabular || canvasOff ? pageWidth(text, font, tabular) : canvasWidth(text, font);
     w = Math.ceil(width + (font === CAPTION_FONT ? captionSpacing * text.length : 0));
@@ -95,7 +95,7 @@ export function measureText(text: string, font = ROW_FONT): number {
 /**
  * The width of `.tabular` text, its digits already swapped for the widest by the caller (so the key repeats). In the Material style it
  * comes from the page: Google Sans Flex's tnum widens spaces and punctuation as well, and the clock would be 4.7 px short on the canvas.
- * In Crest's from the canvas as before, since Inter's tnum would move the clock by a pixel.
+ * In Ridge's from the canvas as before, since Inter's tnum would move the clock by a pixel.
  */
 export function measureTabular(text: string, font = ROW_FONT): number {
   return measure(text, font, tabularFromDom);

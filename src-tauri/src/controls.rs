@@ -20,7 +20,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
 
-/// Passed with Crest's own volume changes, so the HUD (sysevents.rs) can tell them from keys and other apps.
+/// Passed with Ridge's own volume changes, so the HUD (sysevents.rs) can tell them from keys and other apps.
 pub const OWN_CHANGE: windows::core::GUID = windows::core::GUID::from_u128(0x5f2c6a1e_93b4_4d7e_a0c1_c4e57a3b9d20);
 
 #[derive(Serialize)]
@@ -93,7 +93,7 @@ pub struct Output {
 
 /// IPolicyConfig: undocumented, but unchanged since Windows 7; the Sound settings pick the default device through it.
 /// Method order as in EarTrumpet (Interop/MMDeviceAPI/IPolicyConfig.cs) and the widely copied PolicyConfig.h:
-/// ten methods Crest never calls, then SetDefaultEndpoint. Only the slot count of the first ten matters.
+/// ten methods Ridge never calls, then SetDefaultEndpoint. Only the slot count of the first ten matters.
 /// The interface macro takes no attributes, so the lint exceptions sit on this module.
 #[allow(non_snake_case, dead_code)]
 mod policy {
@@ -188,7 +188,7 @@ pub async fn audio_outputs() -> Result<Vec<Output>, String> {
 pub async fn audio_set_output(id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         check_output(&id, &read_outputs().map_err(|e| e.message())?)?;
-        // Picked in Crest: the status alert does not tell it back.
+        // Picked in Ridge: the status alert does not tell it back.
         crate::sysevents::own(crate::sysevents::Own::Output);
         policy::set_default(&HSTRING::from(id.as_str())).map_err(|e| e.message())
     })

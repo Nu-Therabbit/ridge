@@ -1,7 +1,7 @@
 //! Find on screen: every monitor copied in memory and read with Windows' own OCR
 //! (Windows.Media.Ocr, in the user's profile languages, else English). Nothing is written
 //! to disk; each copy is dropped once read, and the text only goes to the Find page.
-//! Crest's windows are kept out of the copies, as for screenshots.
+//! Ridge's windows are kept out of the copies, as for screenshots.
 
 use std::sync::Once;
 use std::time::{Duration, Instant};
@@ -130,7 +130,7 @@ pub fn find_highlight(rect: Rect) {
     });
 }
 
-const CLASS: windows::core::PCWSTR = w!("CrestFindHighlight");
+const CLASS: windows::core::PCWSTR = w!("RidgeFindHighlight");
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -159,7 +159,7 @@ fn highlight(rect: Rect) -> Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             CLASS,
-            w!("Crest highlight"),
+            w!("Ridge highlight"),
             WS_POPUP,
             r.x,
             r.y,

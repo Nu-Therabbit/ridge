@@ -1,4 +1,4 @@
-// Custom parts of the closed row, set by `crest-notify part` (Rust checks the values first). In memory only. Pure.
+// Custom parts of the closed row, set by `ridge-notify part` (Rust checks the values first). In memory only. Pure.
 
 /** What Rust sends on `notices://part`. */
 export interface PartMessage {

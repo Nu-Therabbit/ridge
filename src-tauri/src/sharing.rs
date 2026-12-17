@@ -1,11 +1,11 @@
-//! "Hide Crest from screen sharing and recordings" (Settings, Display, Presentation mode).
+//! "Hide Ridge from screen sharing and recordings" (Settings, Display, Presentation mode).
 //!
-//! On: every Crest window is kept out of what other apps capture (Teams, Zoom, Discord, OBS ...), and stays out for windows
+//! On: every Ridge window is kept out of what other apps capture (Teams, Zoom, Discord, OBS ...), and stays out for windows
 //! opened later (the floating timer, the copies on other monitors). Off by default.
 //!
 //! - Windows: `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, Windows 10 2004 and later (on older builds the call fails
-//!   and nothing changes). capture/mod.rs sets the same flag for a moment around Crest's own screenshots and recordings and
-//!   then goes back to this choice (`hidden`), so a screenshot never un-hides Crest.
+//!   and nothing changes). capture/mod.rs sets the same flag for a moment around Ridge's own screenshots and recordings and
+//!   then goes back to this choice (`hidden`), so a screenshot never un-hides Ridge.
 //! - macOS: Tauri's `set_content_protected` (`NSWindow.sharingType = .none`). From macOS 15 apps that capture with
 //!   ScreenCaptureKit may ignore it, so there it is less reliable than on Windows.
 //!
@@ -20,7 +20,7 @@ use tauri::Manager;
 
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
-/// The user's choice, which Crest's temporary exclusions around its own captures go back to.
+/// The user's choice, which Ridge's temporary exclusions around its own captures go back to.
 pub fn hidden() -> bool {
     HIDDEN.load(Ordering::SeqCst)
 }

@@ -1,5 +1,5 @@
 /*
- * Which of Crest's windows this page runs in, from its page: the notch (index.html, and anything else), the detached timer, a copy of
+ * Which of Ridge's windows this page runs in, from its page: the notch (index.html, and anything else), the detached timer, a copy of
  * the closed notch on another monitor, the settings window, or the taskbar. The notch alone applies settings to Rust, plays sounds and
  * owns the in-memory state; the other windows read and ask (src/lib/bridge.ts).
  */

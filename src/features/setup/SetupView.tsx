@@ -6,7 +6,7 @@ import { tabs } from "../../notch/tabs";
 import { EdgeSettings } from "../../notch/EdgeSettings";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, StyleCards } from "../../ui/controls";
-import { ClosedStyle, CountRow, OpenRows, ShortcutRow } from "../settings/SettingsView";
+import { ClosedStyle, OpenRows, ShortcutRow } from "../settings/SettingsView";
 import { isNative, noWinApis } from "../../platform/native";
 import { NoticeSwitches } from "../notices/NoticesSettings";
 import { TaskbarSwitch, useTaskbarShown } from "../taskbar/TaskbarSettings";
@@ -43,7 +43,7 @@ export function SetupView() {
             {steps[state.step] === "preset" && <PresetStep preset={state.preset} original={state.original} onPick={(preset) => set({ preset })} />}
             {steps[state.step] === "look" && (
               <>
-                <Lead>{t("Wie Crest geschlossen aussieht und an welchem Rand.")}</Lead>
+                <Lead>{t("Wie Ridge geschlossen aussieht und an welchem Rand.")}</Lead>
                 <Group>
                   <ClosedStyle />
                   <EdgeSettings />
@@ -52,7 +52,7 @@ export function SetupView() {
             )}
             {steps[state.step] === "bar" && (
               <>
-                <Lead>{t("Crest kann auch die Taskleiste von Windows ersetzen, mit seinen Werkzeugen darin.")}</Lead>
+                <Lead>{t("Ridge kann auch die Taskleiste von Windows ersetzen, mit seinen Werkzeugen darin.")}</Lead>
                 <Group>
                   <TaskbarSwitch />
                 </Group>
@@ -60,7 +60,7 @@ export function SetupView() {
             )}
             {steps[state.step] === "notices" && (
               <>
-                <Lead>{t("Mitteilungen in Crest, auch statt der Banner von Windows.")}</Lead>
+                <Lead>{t("Mitteilungen in Ridge, auch statt der Banner von Windows.")}</Lead>
                 <Group>
                   <NoticeSwitches />
                 </Group>
@@ -117,7 +117,7 @@ function PresetStep({ preset, original, onPick }: { preset: PresetId; original: 
 
   return (
     <>
-      <Lead>{t("Was soll Crest zeigen? Alles lässt sich später in den Einstellungen ändern.")}</Lead>
+      <Lead>{t("Was soll Ridge zeigen? Alles lässt sich später in den Einstellungen ändern.")}</Lead>
       <StyleCards
         label={t("Voreinstellung")}
         columns={4}
@@ -156,9 +156,6 @@ function PresetStep({ preset, original, onPick }: { preset: PresetId; original: 
           })}
         </div>
       )}
-      <Group>
-        <CountRow />
-      </Group>
     </>
   );
 }

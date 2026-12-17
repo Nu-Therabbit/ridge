@@ -24,7 +24,7 @@ export type SearchTarget = { kind: "path"; path: string } | { kind: "web"; query
 
 /**
  * A drive's path (X: alone is its root, forward slashes read as backslashes) or a network share's (\\server\share) opens, also
- * between one pair of double quotes, as File Explorer copies a path; anything else, a drive-relative c:name or a %VAR% Crest does
+ * between one pair of double quotes, as File Explorer copies a path; anything else, a drive-relative c:name or a %VAR% Ridge does
  * not expand among it, searches the web as typed. Null for nothing typed.
  */
 export function searchTarget(text: string): SearchTarget | null {

@@ -8,7 +8,7 @@ export const LANGS: readonly string[] = OFFLINE_TARGETS;
 /** Longer texts are not translated: the local engine would take long, and a provider bills by the length. */
 export const MAX_CHARS = 5000;
 
-/** The language to translate into: the tool's own pick, the one in Settings, Crest's language, or English when none is offered. */
+/** The language to translate into: the tool's own pick, the one in Settings, Ridge's language, or English when none is offered. */
 export function targetOf(picked: string, setting: string, lang: string): string {
   for (const code of [picked, setting, modelCode(lang)]) if (LANGS.includes(code)) return code;
   return "en";

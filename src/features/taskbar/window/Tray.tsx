@@ -118,7 +118,7 @@ export function Tray({
   tiles: boolean;
   /** The ^ button, where TrayDrop finds the end of the tray. */
   more: RefObject<HTMLButtonElement | null>;
-  /** A right click on the ^ button, which has no menu of its own: the Crest menu over the pointer. */
+  /** A right click on the ^ button, which has no menu of its own: the Ridge menu over the pointer. */
   onMenu: MouseEventHandler<HTMLButtonElement>;
 }) {
   useEffect(() => startTray(), []);

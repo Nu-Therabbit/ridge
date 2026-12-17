@@ -13,11 +13,11 @@ test("the bar's search box opens a drive's or a network share's path and searche
   assert.equal(searchTarget(""), null);
   assert.equal(searchTarget("   "), null);
   assert.deepEqual(searchTarget(String.raw`C:\Users\Andrea\Documents`), { kind: "path", path: String.raw`C:\Users\Andrea\Documents` });
-  assert.deepEqual(searchTarget(String.raw` "D:\Program Files\Crest" `), { kind: "path", path: String.raw`D:\Program Files\Crest` });
+  assert.deepEqual(searchTarget(String.raw` "D:\Program Files\Ridge" `), { kind: "path", path: String.raw`D:\Program Files\Ridge` });
   assert.deepEqual(searchTarget("e:"), { kind: "path", path: "e:\\" });
   assert.deepEqual(searchTarget("C:/Users/Andrea"), { kind: "path", path: String.raw`C:\Users\Andrea` });
   assert.deepEqual(searchTarget(String.raw`\\nas\photos\2026`), { kind: "path", path: String.raw`\\nas\photos\2026` });
-  // One backslash is the current drive's root, which depends on Crest's own folder: the web.
+  // One backslash is the current drive's root, which depends on Ridge's own folder: the web.
   assert.deepEqual(searchTarget(String.raw`\Windows`), { kind: "web", query: String.raw`\Windows` });
   assert.deepEqual(searchTarget(" rust tauri "), { kind: "web", query: "rust tauri" });
   // A quoted phrase searches as it is typed, quotes and all.

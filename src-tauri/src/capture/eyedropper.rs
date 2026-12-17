@@ -5,7 +5,7 @@
 //!
 //! Like the region pick (shot.rs) the thread runs per-monitor DPI aware: the pointer, the popup and the copy share physical
 //! pixels on every monitor, whatever each one's scaling, so the loupe stays on the pointer on every screen (the web view's
-//! own eyedropper drifted away from it on a monitor with another scale). Crest's windows are left out of the copy, so what
+//! own eyedropper drifted away from it on a monitor with another scale). Ridge's windows are left out of the copy, so what
 //! the open panel covers can be picked too.
 
 use std::sync::Once;
@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use super::math::{hex, intersect, pixel_at, to_bitmap, Loupe, Rect, LOUPE_SPAN};
 use super::{monitors, own_hwnd, shot, Hold};
 
-const CLASS: windows::core::PCWSTR = w!("CrestEyedropper");
+const CLASS: windows::core::PCWSTR = w!("RidgeEyedropper");
 /// Without a pick in this time the eyedropper closes by itself.
 const LIMIT_MS: u32 = 60_000;
 const TIMER: usize = 1;
@@ -99,7 +99,7 @@ fn pick(shot: &shot::Dib, screen: Rect, monitors: &[(Rect, f32)], owner: isize) 
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             CLASS,
-            w!("Crest eyedropper"),
+            w!("Ridge eyedropper"),
             WS_POPUP,
             screen.x,
             screen.y,

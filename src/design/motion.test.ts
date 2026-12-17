@@ -1,4 +1,4 @@
-// The motion presets as the Style changes (motion.ts setMotionDesign): Material 3 Expressive's springs, then Crest's again. Components
+// The motion presets as the Style changes (motion.ts setMotionDesign): Material 3 Expressive's springs, then Ridge's again. Components
 // hold the presets themselves, so the setter rewrites them in place, and a key left over would change the spring.
 
 import { test } from "node:test";
@@ -12,7 +12,7 @@ function physics(visualDuration: number, bounce: number) {
   return { type: "spring", stiffness: root * root, damping: 2 * (1 - bounce) * root, mass: 1 };
 }
 
-test("the Style rewrites the motion presets in place, and Crest's come back key for key", async () => {
+test("the Style rewrites the motion presets in place, and Ridge's come back key for key", async () => {
   // motion.ts reads ?slow and the reduced-motion query as it loads, and must load without a page as well.
   delete (globalThis as { location?: unknown }).location;
   delete (globalThis as { matchMedia?: unknown }).matchMedia;

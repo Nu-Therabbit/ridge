@@ -31,7 +31,7 @@ export function ScreenTimeSettings() {
       <Row
         icon="hourglass_top"
         label={t("Bildschirmzeit aufzeichnen")}
-        hint={t("Zählt, wie lange jede App vorne ist, Stunde für Stunde und nur auf diesem Gerät. Fenstertitel und Webseiten liest Crest nicht, und drei Minuten ohne Tastatur und Maus zählen nicht. Die Daten bleiben 30 Tage.")}
+        hint={t("Zählt, wie lange jede App vorne ist, Stunde für Stunde und nur auf diesem Gerät. Fenstertitel und Webseiten liest Ridge nicht, und drei Minuten ohne Tastatur und Maus zählen nicht. Die Daten bleiben 30 Tage.")}
       >
         <Switch label={t("Bildschirmzeit aufzeichnen")} checked={on} onChange={setScreenTime} />
       </Row>

@@ -57,7 +57,7 @@ const SEPARATOR: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9
 /// shobjidl_core.h values the windows crate does not carry (the same bits as SEE_MASK_*).
 const CMIC_MASK_NOASYNC: u32 = 0x100;
 const CMIC_MASK_UNICODE: u32 = 0x4000;
-/// GetDriveTypeW's DRIVE_REMOTE, which lives in a feature Crest does not turn on.
+/// GetDriveTypeW's DRIVE_REMOTE, which lives in a feature Ridge does not turn on.
 const DRIVE_REMOTE: u32 = 4;
 
 /// The CRC-64 Windows names an AppID's jump-list files by: the id upper-cased as UTF-16LE, reflected, no final XOR.

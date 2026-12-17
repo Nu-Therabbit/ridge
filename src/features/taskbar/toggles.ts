@@ -59,7 +59,7 @@ export const hotspotNote = (code: unknown, tr: Tr): string => tr((typeof code ==
 
 /**
  * What an eject of the drive `name` says (disks.rs veto_code): null, it can be removed; an app that holds it by its file's name
- * without the extension, else that it is in use; then the reasons Crest can give.
+ * without the extension, else that it is in use; then the reasons Ridge can give.
  */
 export function ejectNote(code: string | null, name: string, tr: Tr): string {
   if (code === null) return tr("{name} kann entfernt werden", { name });
@@ -67,7 +67,7 @@ export function ejectNote(code: string | null, name: string, tr: Tr): string {
   if (app) return tr("{app} verwendet {name} noch", { app, name });
   if (code === "busy" || app === "") return tr("{name} wird noch verwendet", { name });
   if (code === "rights") return tr("Nur direkt am PC möglich");
-  if (code === "fixed") return tr("Crest kann dieses Laufwerk nicht auswerfen");
+  if (code === "fixed") return tr("Ridge kann dieses Laufwerk nicht auswerfen");
   if (code === "unknown") return tr("Laufwerk nicht mehr gefunden");
   return tr(FAILED);
 }

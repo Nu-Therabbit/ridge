@@ -305,7 +305,7 @@ fn read(session: &Session, artwork: &mut Artwork) -> windows::core::Result<NowPl
 
     let key = format!("{app_id}\u{1}{title}\u{1}{artist}");
     if artwork.key != key {
-        // Only a new track in the same player: on Crest's first look or a switch of player the timeline is that track's.
+        // Only a new track in the same player: on Ridge's first look or a switch of player the timeline is that track's.
         artwork.changed_at = artwork.key.starts_with(&format!("{app_id}\u{1}")).then(now_filetime);
         artwork.key = key;
         artwork.since = Instant::now();

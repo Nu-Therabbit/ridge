@@ -1,6 +1,6 @@
 /*
  * The Pomelo scope's model: the settings schema the engine prints (`pomelo-engine.exe settings schema`, src-tauri/src/pomelo_engine/
- * wheel.rs), checked and drawn with Crest's own controls, which rows show (`visibleIf`), and the wheel's states.
+ * wheel.rs), checked and drawn with Ridge's own controls, which rows show (`visibleIf`), and the wheel's states.
  */
 
 import { ROW_SYMBOLS, type RowSymbol } from "../../ui/materialNames.ts";
@@ -62,7 +62,7 @@ function parseRow(v: unknown): SchemaRow | null {
   return { key, type: type as RowType, label, hint: str(v.hint), icon: str(v.icon), default: v.default, min: num(v.min), max: num(v.max), step: num(v.step), choices, parts, visibleIf, page };
 }
 
-/** The pages of the engine's answer that Crest can draw; a row it cannot read is left out, the rest stays. */
+/** The pages of the engine's answer that Ridge can draw; a row it cannot read is left out, the rest stays. */
 export function parseSchema(answer: unknown): SchemaPage[] {
   if (!isObject(answer) || !Array.isArray(answer.pages)) return [];
   return answer.pages.filter(isObject).flatMap((p) => {
@@ -101,7 +101,7 @@ export function defaultsOf(pages: SchemaPage[]): Record<string, unknown> {
 
 export type Control = "switch" | "slider" | "number" | "segmented" | "select" | "text" | "list" | "keys" | "folder" | "button";
 
-/** The Crest control a row is drawn with. */
+/** The Ridge control a row is drawn with. */
 export function controlOf(row: SchemaRow): Control {
   switch (row.type) {
     case "bool":
@@ -127,7 +127,7 @@ export function controlOf(row: SchemaRow): Control {
   }
 }
 
-/** Generic names a schema may use for an icon, as Crest's Material Symbols; any name of ROW_SYMBOLS goes as it is. */
+/** Generic names a schema may use for an icon, as Ridge's Material Symbols; any name of ROW_SYMBOLS goes as it is. */
 const ICON_ALIASES: Record<string, RowSymbol> = {
   settings: "tune",
   sliders: "tune",
@@ -204,7 +204,7 @@ export function shortPath(path: string, max = 36): string {
   return `…${cut > 0 ? tail.slice(cut) : tail}`;
 }
 
-/** A Select's width for its longest choice, as Crest's own selects are sized (w-28 up to w-56). */
+/** A Select's width for its longest choice, as Ridge's own selects are sized (w-28 up to w-56). */
 export function selectWidth(labels: string[]): "w-28" | "w-36" | "w-44" | "w-56" {
   const n = Math.max(0, ...labels.map((l) => l.length));
   return n <= 10 ? "w-28" : n <= 15 ? "w-36" : n <= 21 ? "w-44" : "w-56";

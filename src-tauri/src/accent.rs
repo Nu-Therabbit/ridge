@@ -9,7 +9,7 @@ pub struct SystemAccent {
     dark: bool,
 }
 
-/// None where Crest cannot read it: the page then shows no System card.
+/// None where Ridge cannot read it: the page then shows no System card.
 #[tauri::command]
 pub fn system_accent() -> Option<SystemAccent> {
     read()

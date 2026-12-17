@@ -13,10 +13,10 @@ test("a broken saved spot is none", () => {
   for (const raw of [null, "", "nope", "null", '{"x":"1","y":2}', '{"x":1}', "[1,2]"]) assert.equal(readSpot(raw), null, String(raw));
 });
 
-test("a move Crest announced is not saved, and the user's next one is", () => {
+test("a move Ridge announced is not saved, and the user's next one is", () => {
   const moves = savedMoves();
   moves.placed(1416, 72);
-  assert.equal(moves.save(1416, 72), false, "Crest's own move, following the Text size");
+  assert.equal(moves.save(1416, 72), false, "Ridge's own move, following the Text size");
   assert.equal(moves.save(1416, 72), true, "a later drag that ends on the same pixel");
 });
 

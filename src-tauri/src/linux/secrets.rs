@@ -14,7 +14,7 @@ use secret_service::EncryptionType;
 const NONE: &str = "no secret store (GNOME Keyring, KWallet or KeePassXC) is running to keep the key in";
 
 fn attributes(target: &str) -> HashMap<&str, &str> {
-    HashMap::from([("application", "crest"), ("target", target)])
+    HashMap::from([("application", "ridge"), ("target", target)])
 }
 
 fn connect() -> Result<SecretService<'static>, String> {
@@ -53,7 +53,7 @@ pub fn write(target: &str, value: &str) -> Result<(), String> {
     let collection = service.get_default_collection().map_err(|e| e.to_string())?;
     collection.unlock().map_err(|e| e.to_string())?;
     // `replace`: saving a key again updates it instead of adding another.
-    collection.create_item(&format!("Crest {target}"), attributes(target), value.as_bytes(), true, "text/plain").map(|_| ()).map_err(|e| e.to_string())
+    collection.create_item(&format!("Ridge {target}"), attributes(target), value.as_bytes(), true, "text/plain").map(|_| ()).map_err(|e| e.to_string())
 }
 
 pub fn delete(target: &str) {
@@ -79,7 +79,7 @@ mod tests {
     #[test]
     #[ignore = "needs a Secret Service on the session bus"]
     fn a_key_round_trips_and_is_replaced_and_deleted() {
-        let target = "Crest/test-roundtrip";
+        let target = "Ridge/test-roundtrip";
         delete(target);
         assert_eq!(read(target), None);
         write(target, "first").unwrap();
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     #[ignore = "needs a Secret Service on the session bus"]
     fn a_key_is_read_from_a_tokio_worker() {
-        let target = "Crest/test-worker";
+        let target = "Ridge/test-worker";
         write(target, "value").unwrap();
         let read_on_worker = tauri::async_runtime::block_on(async { tauri::async_runtime::spawn(async move { read(target) }).await.unwrap() });
         delete(target);

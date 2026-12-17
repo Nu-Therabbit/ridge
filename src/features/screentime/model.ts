@@ -61,7 +61,7 @@ export function shortDuration(secs: number, lang: string): string {
   return h ? `${unit(lang, "hour", h, 1)} ${unit(lang, "minute", m % 60, 2)}` : unit(lang, "minute", m, 1);
 }
 
-/** "3 h 5 min" through Crest's own strings (`tr` is t()), for what a screen reader says and the page's large figure. */
+/** "3 h 5 min" through Ridge's own strings (`tr` is t()), for what a screen reader says and the page's large figure. */
 export function longDuration(secs: number, tr: (de: string, vars?: Record<string, string | number>) => string): string {
   const m = Math.floor(secs / 60), h = Math.floor(m / 60);
   return h ? tr("{h} Std. {m} Min.", { h, m: m % 60 }) : tr("{n} Min.", { n: m });

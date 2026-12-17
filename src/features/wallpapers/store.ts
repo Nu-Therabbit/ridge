@@ -40,7 +40,7 @@ export function useWallNow(): WallNow | null {
 export const screenOf = (now: WallNow | null, id: string | null): WallScreen | null =>
   now?.screens.find((s) => (id === null ? s.primary : s.id === id)) ?? (id === null ? (now?.screens[0] ?? null) : null);
 
-/** A screen's picture as a small image: the bundled thumbnail of Crest's own, else the one Rust made of the main screen's. */
+/** A screen's picture as a small image: the bundled thumbnail of Ridge's own, else the one Rust made of the main screen's. */
 export const thumbOf = (now: WallNow | null, screen: WallScreen | null): string | null =>
   screen ? (screen.crest ? (THUMBS[screen.crest] ?? null) : screen.primary ? (now?.thumb ?? null) : null) : null;
 
@@ -54,7 +54,7 @@ export function creditOf(screen: WallScreen | null): string | null {
   return baseName(screen.path);
 }
 
-/** When the wallpaper last changed through Crest, saved so a daily change survives a restart; each window's change resets the wait. */
+/** When the wallpaper last changed through Ridge, saved so a daily change survives a restart; each window's change resets the wait. */
 export const wallShow = createStore<{ at: number }>({ at: 0 }, { persist: "wallpaper-show" });
 
 const changed = () => wallShow.set({ at: Date.now() });

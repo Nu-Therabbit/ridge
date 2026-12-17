@@ -1,4 +1,4 @@
-// The closed notch's parts as widgets of Crest's bar, and the buttons that open a tool: which items are widgets, what a click on one
+// The closed notch's parts as widgets of Ridge's bar, and the buttons that open a tool: which items are widgets, what a click on one
 // opens, their size, and adding or removing one. Pure, so the rules are tested without the app around them.
 
 import { PART_IDS, partTool, type PartId } from "../../notch/row/parts.ts";
@@ -7,7 +7,7 @@ import { opensInBar } from "./panelModel.ts";
 import type { BarLook } from "./look.ts";
 import type { PrivacyState } from "../../platform/services.ts";
 
-/** What the settings take off the bar and put back like a widget: the widgets, the tray, Stato, the Crest button, the tool buttons and Windows' buttons. */
+/** What the settings take off the bar and put back like a widget: the widgets, the tray, Stato, the Ridge button, the tool buttons and Windows' buttons. */
 export type Removable = PartId | "tray" | "status" | "crest" | ToolItem | SysItem;
 
 export const isWidget = (id: string): id is PartId => PART_IDS.includes(id as PartId);
@@ -21,7 +21,7 @@ export const isSys = (id: string): id is SysItem => SYS_ITEMS.includes(id);
 export const sysOf = (id: SysItem): SysId => id.slice("sys:".length) as SysId;
 /**
  * What the trash takes while it is dragged along the bar (ItemDrop): the widgets, the tool buttons, Windows' buttons, Stato and the
- * Crest button (a right click on the bar still opens its menu), as Remove in Settings does. Never the tray, whose icons would all be
+ * Ridge button (a right click on the bar still opens its menu), as Remove in Settings does. Never the tray, whose icons would all be
  * out of reach, nor Start or the apps.
  */
 export const trashable = (id: string): id is Removable => isWidget(id) || isTool(id) || isSys(id) || id === "status" || id === "crest";
@@ -77,7 +77,7 @@ export function previewInk(look: BarLook, surface: TaskbarSettings["surface"], c
 const BAR_ONLY_TOOLS: Partial<Record<PartId, string>> = { processes: "system", battery: "system", temps: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks", wallpaper: "wallpapers" };
 
 /**
- * The tool a widget opens in the panel over the bar; null for the clock, which opens Crest's Notices and Calendar on the main bar and
+ * The tool a widget opens in the panel over the bar; null for the clock, which opens Ridge's Notices and Calendar on the main bar and
  * Windows' notification centre on the others, for the widgets whose panel is the bar's own (widgetPanel), Device batteries among them,
  * whose part opens Overview in the notch, for the microphone, whose click mutes it, for the stopwatch, whose click starts and pauses it,
  * for Keep awake, whose click turns it on or off, and for Unread, whose click opens an app.
@@ -86,13 +86,13 @@ export const widgetTool = (id: PartId): string | null => (id === "clock" || id =
 
 /**
  * The panel of the bar's own a widget opens in place of a tool: the disk widget its drives, every bar's clock (and beside it the time
- * progress and the date, which show on the main bar only) Crest's Notices over its Calendar, the crypto widget its coin's week, Device
+ * progress and the date, which show on the main bar only) Ridge's Notices over its Calendar, the crypto widget its coin's week, Device
  * batteries the quick panel on its Bluetooth page. Null for the others.
  */
 export const widgetPanel = (id: PartId): "disks" | "clock" | "crypto" | "quick" | null =>
   id === "disk" ? "disks" : id === "progress" || id === "date" || id === "clock" ? "clock" : id === "crypto" ? "crypto" : id === "bluetooth" ? "quick" : null;
 
-/** Widgets with a right-click menu of their own over the Crest menu's rows (window/WidgetMenu.tsx). */
+/** Widgets with a right-click menu of their own over the Ridge menu's rows (window/WidgetMenu.tsx). */
 export const hasWidgetMenu = (id: PartId): boolean => ["title", "stopwatch", "todo", "keepawake", "unread", "wallpaper"].includes(id);
 
 /**
@@ -187,14 +187,14 @@ export function sourcesAfter(before: BarSeen, now: BarSeen): "run" | "keep" | "r
 }
 
 /**
- * The zones with `id` (a widget or a tool button) last in `to`, before the Crest button when the zone ends with it, so the button
+ * The zones with `id` (a widget or a tool button) last in `to`, before the Ridge button when the zone ends with it, so the button
  * stays at the edge (the button itself, taken off, comes back there); Windows' Search right after Start in the zone that has it.
  * One already on the bar leaves them as they are.
  */
 export function addWidget(zones: Record<Zone, BarItem[]>, id: Removable, to: Zone): Record<Zone, BarItem[]> {
   if (Object.values(zones).some((items) => items.includes(id))) return zones;
   const items = zones[to];
-  // Search beside Start, as Windows 11 has it; anything else at the end, before the Crest button.
+  // Search beside Start, as Windows 11 has it; anything else at the end, before the Ridge button.
   const start = id === "sys:search" ? items.indexOf("start") : -1;
   const at = start >= 0 ? start + 1 : items.at(-1) === "crest" ? items.length - 1 : items.length;
   return { ...zones, [to]: [...items.slice(0, at), id, ...items.slice(at)] };

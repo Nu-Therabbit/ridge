@@ -12,14 +12,14 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition,
 
 const LABEL: &str = "timer";
 const EVENT: &str = "timer-window://open";
-/// Sent to the page before Crest moves the open window itself, so the page does not save that move (moves.ts).
+/// Sent to the page before Ridge moves the open window itself, so the page does not save that move (moves.ts).
 const PLACING: &str = "timer-window://placed";
 
-/// Where Crest last put the window and what from: a live Text size change works from there while the window has not been
+/// Where Ridge last put the window and what from: a live Text size change works from there while the window has not been
 /// dragged since, so a round trip brings it back to the user's spot.
 static PLACED: Mutex<Option<Placed>> = Mutex::new(None);
 
-/// What Crest put the window from, where it put it, and the position of the monitor it measured that on (read again at the next
+/// What Ridge put the window from, where it put it, and the position of the monitor it measured that on (read again at the next
 /// live change, `fresh`).
 type Placed = (Origin, (i32, i32), (i32, i32));
 
@@ -42,7 +42,7 @@ pub async fn timer_window_open(x: Option<i32>, y: Option<i32>, dpr: Option<f64>,
         })
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
-    // Opened during a recording or screenshot, or while Crest is hidden from screen sharing: left out of it like the notch.
+    // Opened during a recording or screenshot, or while Ridge is hidden from screen sharing: left out of it like the notch.
     #[cfg(windows)]
     crate::capture::exclude_if_capturing(&app);
     // Queued ahead of the show() below, which comes from this same thread.
@@ -85,7 +85,7 @@ pub async fn timer_window_close(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// Windows' Text size changed while Crest runs (display_rescale): the timer grows or shrinks with it, from where it was put.
+/// Windows' Text size changed while Ridge runs (display_rescale): the timer grows or shrinks with it, from where it was put.
 pub fn follow_text_size(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == LABEL) else { return };
@@ -205,7 +205,7 @@ fn most_of(screens: &[Screen], at: (i32, i32), size: (i32, i32)) -> Option<usize
 struct Steps {
     resize: bool,
     moves: bool,
-    /// The page saves every move it sees; announced, a move Crest makes to an open window is left out, so the saved spot stays
+    /// The page saves every move it sees; announced, a move Ridge makes to an open window is left out, so the saved spot stays
     /// the user's. At opening the page is not listening yet.
     announce: bool,
     /// Growing, the window is moved first, and shrinking, sized first, so it never spills past where it ends up (onto a
@@ -246,7 +246,7 @@ fn fresh(pos: (i32, i32), screens: &[Screen]) -> Option<Screen> {
     screens.iter().copied().find(|s| s.pos == pos)
 }
 
-/// What a live change works from: while the window is still where Crest put it, the remembered origin and the position of the
+/// What a live change works from: while the window is still where Ridge put it, the remembered origin and the position of the
 /// monitor it was measured on; else (dragged since, or moved by Windows) the spot and size it has now, and no monitor yet.
 fn origin(placed: Option<Placed>, now: (i32, i32), size: (i32, i32)) -> (Origin, Option<(i32, i32)>) {
     match placed {

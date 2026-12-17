@@ -1,10 +1,10 @@
 //! Capture: screenshots, screen recordings and audio-only recordings (the Recorder tool).
 //!
 //! Screenshots land in Windows' Screenshots folder as PNG and on the clipboard;
-//! recordings in Videos\Crest\Recordings as MP4, audio-only ones in Music\Crest\Recordings as M4A.
-//! While a screenshot or screen recording is taken, Crest's own window is excluded from capture
-//! (WDA_EXCLUDEFROMCAPTURE), and only then, unless "Hide Crest from screen sharing" is on (sharing.rs): then it stays out.
-//! The bar (taskbar/bar.rs) stays in Crest's own captures, as Windows' taskbar does in the system's, and follows only that switch
+//! recordings in Videos\Ridge\Recordings as MP4, audio-only ones in Music\Ridge\Recordings as M4A.
+//! While a screenshot or screen recording is taken, Ridge's own window is excluded from capture
+//! (WDA_EXCLUDEFROMCAPTURE), and only then, unless "Hide Ridge from screen sharing" is on (sharing.rs): then it stays out.
+//! The bar (taskbar/bar.rs) stays in Ridge's own captures, as Windows' taskbar does in the system's, and follows only that switch
 //! and its own live glass.
 //! The glass's copy of the screen behind the notch (backdrop.rs) leaves out the notch window alone, through the same lock.
 //! While the live glass is on (glass_live.rs) the notch window stays out of every capture, and the bars while theirs is.
@@ -51,9 +51,9 @@ pub struct CaptureState {
     starting: AtomicBool,
     /// A recording is being finished (audio flushed, file written).
     stopping: AtomicBool,
-    /// A screen recording keeps Crest's windows out of capture, from its setup to its end.
+    /// A screen recording keeps Ridge's windows out of capture, from its setup to its end.
     screen: AtomicBool,
-    /// Screenshots and Find reads under way, each keeping Crest's windows out of capture.
+    /// Screenshots and Find reads under way, each keeping Ridge's windows out of capture.
     holds: AtomicUsize,
     /// The live glass is switched on (glass_live.rs): the notch window stays out of capture until it is switched off.
     live: AtomicBool,
@@ -79,13 +79,13 @@ impl CaptureState {
         self.starting.load(Ordering::SeqCst) || self.stopping.load(Ordering::SeqCst) || self.rec.lock().unwrap().is_some()
     }
 
-    /// Crest's windows are already out of capture: a screenshot need not take them out and put them back.
+    /// Ridge's windows are already out of capture: a screenshot need not take them out and put them back.
     fn excluded(&self) -> bool {
         self.screen.load(Ordering::SeqCst)
     }
 }
 
-/// Keeps Crest's windows out of capture while a screenshot or a Find read grabs the screens.
+/// Keeps Ridge's windows out of capture while a screenshot or a Find read grabs the screens.
 /// The last one to drop puts them back, unless a recording still needs them out.
 struct Hold<'a>(&'a AppHandle);
 
@@ -180,15 +180,15 @@ pub(crate) fn screenshots_dir() -> Option<PathBuf> {
 
 /// Where screenshots went up to 0.3.2; still listed so older ones don't vanish from Recent.
 fn old_screenshots_dir(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().picture_dir().ok()?.join("Crest").join("Screenshots"))
+    Some(app.path().picture_dir().ok()?.join("Ridge").join("Screenshots"))
 }
 
 fn recordings_dir(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().video_dir().ok()?.join("Crest").join("Recordings"))
+    Some(app.path().video_dir().ok()?.join("Ridge").join("Recordings"))
 }
 
 fn audio_dir(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().audio_dir().ok()?.join("Crest").join("Recordings"))
+    Some(app.path().audio_dir().ok()?.join("Ridge").join("Recordings"))
 }
 
 /// A free file name in `dir` (created if missing).
@@ -198,7 +198,7 @@ fn new_file(dir: &Path, prefix: &str, ext: &str) -> Result<PathBuf, String> {
     Ok(dir.join(file_name(prefix, ext, stamp(), |n| dir.join(n).exists())))
 }
 
-/// For a Crest window opened while a recording or a screenshot runs, while Crest is hidden from screen sharing or while the
+/// For a Ridge window opened while a recording or a screenshot runs, while Ridge is hidden from screen sharing or while the
 /// bars' live glass is on (the floating timer, a copy on another monitor, a bar): exclude it too.
 pub(crate) fn exclude_if_capturing(app: &AppHandle) {
     let state = app.state::<CaptureState>();
@@ -214,10 +214,10 @@ fn on_open(held: bool, hidden: bool, bar_live: bool) -> Option<bool> {
     (held || hidden || bar_live).then_some(held)
 }
 
-/// Every Crest window (the notch, the floating timer, ...) in or out of captures. "Out" ends at the user's choice
-/// (sharing.rs): with Hide Crest from screen sharing on, putting the windows back leaves them excluded.
+/// Every Ridge window (the notch, the floating timer, ...) in or out of captures. "Out" ends at the user's choice
+/// (sharing.rs): with Hide Ridge from screen sharing on, putting the windows back leaves them excluded.
 fn exclude(app: &AppHandle, on: bool) {
-    // The flags are read inside the pass: the end of a screenshot cannot put back an outdated one over the Hide Crest switch,
+    // The flags are read inside the pass: the end of a screenshot cannot put back an outdated one over the Hide Ridge switch,
     // nor the notch over the live glass.
     let _one = one_at_a_time();
     let hidden = crate::sharing::hidden();
@@ -237,13 +237,13 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Out of captures when asked to be (a screenshot, a recording) or when the user chose to hide Crest from screen sharing.
+/// Out of captures when asked to be (a screenshot, a recording) or when the user chose to hide Ridge from screen sharing.
 fn affinity(on: bool, hidden: bool) -> WINDOW_DISPLAY_AFFINITY {
     if on || hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }
 }
 
 /// A window's flag in `exclude`, by its label: the notch also stays out while its live glass is on, or it would show in its own
-/// glass, and the bar while its own is; otherwise the bar stays in Crest's own screenshots and recordings, as Windows' taskbar
+/// glass, and the bar while its own is; otherwise the bar stays in Ridge's own screenshots and recordings, as Windows' taskbar
 /// does in the system's.
 fn window_affinity(on: bool, hidden: bool, live: bool, bar_live: bool, label: &str) -> WINDOW_DISPLAY_AFFINITY {
     match label {
@@ -253,7 +253,7 @@ fn window_affinity(on: bool, hidden: bool, live: bool, bar_live: bool, label: &s
     }
 }
 
-/// The setting changed (sharing.rs). A recording or a screenshot of Crest's own keeps the windows out until it ends, whatever
+/// The setting changed (sharing.rs). A recording or a screenshot of Ridge's own keeps the windows out until it ends, whatever
 /// the setting says; the last Hold puts the setting back when it drops.
 pub(crate) fn set_hidden(app: &AppHandle, on: bool) {
     let state = app.state::<CaptureState>();
@@ -348,7 +348,7 @@ fn windows_list(own: &[isize]) -> Vec<SourceInfo> {
 
 #[tauri::command]
 pub async fn capture_sources(app: AppHandle) -> Vec<SourceInfo> {
-    // Crest's own windows are not offered as sources.
+    // Ridge's own windows are not offered as sources.
     let own: Vec<isize> = app.webview_windows().values().filter_map(|w| w.hwnd().ok()).map(|h| h.0 as isize).collect();
     tauri::async_runtime::spawn_blocking(move || {
         unsafe {
@@ -570,7 +570,7 @@ fn begin(app: &AppHandle, source: &str, fps: u32, mic: bool, system: bool, borde
     Ok(())
 }
 
-/// Sound only, into an M4A. Crest's windows stay visible to other capture: nothing of the screen is taken.
+/// Sound only, into an M4A. Ridge's windows stay visible to other capture: nothing of the screen is taken.
 fn begin_voice(app: &AppHandle, mic: bool, system: bool, dir: &Path) -> Result<(), String> {
     if !media_foundation() {
         return Err("no-media".into());
@@ -628,7 +628,7 @@ pub async fn capture_stop(app: AppHandle) {
     let _ = tauri::async_runtime::spawn_blocking(move || finish(&app, None)).await;
 }
 
-/// When Crest quits: finishes the recording, or waits for a start or stop already under way,
+/// When Ridge quits: finishes the recording, or waits for a start or stop already under way,
 /// at most EXIT_WAIT. Giving up is safe: the fragmented MP4 plays as far as it got.
 pub(crate) fn finish_on_exit(app: &AppHandle) {
     const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -660,7 +660,7 @@ fn finish(app: &AppHandle, why: Option<&'static str>) {
     end(app, why, true);
 }
 
-/// `restore`: take Crest's windows out of capture exclusion again (skipped on exit, where the process ends anyway).
+/// `restore`: take Ridge's windows out of capture exclusion again (skipped on exit, where the process ends anyway).
 fn end(app: &AppHandle, why: Option<&'static str>, restore: bool) {
     let state = app.state::<CaptureState>();
     let r = {
@@ -877,7 +877,7 @@ mod affinity_tests {
     fn a_capture_gives_the_windows_back_to_the_users_choice() {
         assert_eq!(affinity(true, false), WDA_EXCLUDEFROMCAPTURE);
         assert_eq!(affinity(false, false), WDA_NONE);
-        // Hide Crest from screen sharing on: the end of a screenshot or a recording leaves the windows out.
+        // Hide Ridge from screen sharing on: the end of a screenshot or a recording leaves the windows out.
         assert_eq!(affinity(false, true), WDA_EXCLUDEFROMCAPTURE);
         assert_eq!(affinity(true, true), WDA_EXCLUDEFROMCAPTURE);
     }
@@ -892,7 +892,7 @@ mod affinity_tests {
     fn the_bar_stays_in_crests_own_captures_but_not_in_shared_screens() {
         assert_eq!(window_affinity(true, false, false, false, "taskbar"), WDA_NONE);
         assert_eq!(window_affinity(false, true, false, false, "taskbar"), WDA_EXCLUDEFROMCAPTURE);
-        // A capture of Crest's own still leaves the other windows out.
+        // A capture of Ridge's own still leaves the other windows out.
         assert_eq!(window_affinity(true, false, false, false, "settings"), WDA_EXCLUDEFROMCAPTURE);
     }
 
@@ -903,7 +903,7 @@ mod affinity_tests {
         // The notch's glass does not take the bar out, nor the bar's the notch.
         assert_eq!(window_affinity(false, false, true, false, "taskbar"), WDA_NONE);
         assert_eq!(window_affinity(false, false, false, true, "notch"), WDA_NONE);
-        // Off, the bar is back in Crest's own captures.
+        // Off, the bar is back in Ridge's own captures.
         assert_eq!(window_affinity(true, false, false, false, "taskbar"), WDA_NONE);
     }
 
@@ -1068,7 +1068,7 @@ mod live {
         }
         audio.stop();
         recorder.stop().unwrap();
-        // What `end` does after a stop that is not Crest quitting.
+        // What `end` does after a stop that is not Ridge quitting.
         let rewrite = std::time::Instant::now();
         record::unfragment(&path).unwrap();
         eprintln!("rewritten in {:?}, {} bytes", rewrite.elapsed(), std::fs::metadata(&path).unwrap().len());
@@ -1091,7 +1091,7 @@ mod live {
         std::fs::remove_file(&path).unwrap();
     }
 
-    /// Crest killed mid-recording: the writer is dropped without finishing, the fragmented MP4 still plays.
+    /// Ridge killed mid-recording: the writer is dropped without finishing, the fragmented MP4 still plays.
     #[test]
     #[ignore]
     fn unfinished_file_still_plays() {
@@ -1138,14 +1138,14 @@ mod live {
     }
 
     /// A window that never changes delivers one frame: with audio running the writer must not
-    /// stall, and stopping after `CREST_STILL_SECS` (default 60) must finish the file.
+    /// stall, and stopping after `RIDGE_STILL_SECS` (default 60) must finish the file.
     #[test]
     #[ignore]
     fn still_window_does_not_stall() {
         use windows::core::w;
         init();
-        let secs: u64 = std::env::var("CREST_STILL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
-        let hwnd = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Crest still test"), WS_POPUP | WS_VISIBLE, 40, 40, 320, 240, None, None, None, None) }.unwrap();
+        let secs: u64 = std::env::var("RIDGE_STILL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+        let hwnd = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Ridge still test"), WS_POPUP | WS_VISIBLE, 40, 40, 320, 240, None, None, None, None) }.unwrap();
         let path = std::env::temp_dir().join("crest-capture-still.mp4");
         let _ = std::fs::remove_file(&path);
         let (inputs, _) = audio::open_inputs(true, false);
@@ -1196,7 +1196,7 @@ mod live {
                     let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(500));
-                let hwnd = unsafe { FindWindowW(w!("CrestCaptureOverlay"), None) }.unwrap();
+                let hwnd = unsafe { FindWindowW(w!("RidgeCaptureOverlay"), None) }.unwrap();
                 for (m, wp, lp) in msgs {
                     unsafe { PostMessageW(Some(hwnd), m, WPARAM(wp), LPARAM(lp)) }.unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(30));

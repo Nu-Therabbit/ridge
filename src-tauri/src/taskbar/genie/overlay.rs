@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn the_device_is_readied_at_the_bar_and_let_go_when_idle() {
-        // Kept from the start, Genie's device cost crest.exe 20 to 43 MB (3/12): readied when the pointer reaches a bar, dropped after
+        // Kept from the start, Genie's device cost ridge.exe 20 to 43 MB (3/12): readied when the pointer reaches a bar, dropped after
         // a minute without an animation.
         assert_eq!(IDLE, std::time::Duration::from_secs(60));
         let module = include_str!("mod.rs");

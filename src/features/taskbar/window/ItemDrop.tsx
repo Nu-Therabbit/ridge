@@ -54,7 +54,7 @@ function trashAt(bar: HTMLElement | null, id: BarItem, edge: BarEdge, off: numbe
   return at ? trashBox(edge, at, off, window.innerWidth, window.innerHeight) : null;
 }
 
-/** What the ghost shows: the widget's, the tool's or the Windows button's icon, Stato's Wi-Fi glyph, Crest's mark. */
+/** What the ghost shows: the widget's, the tool's or the Windows button's icon, Stato's Wi-Fi glyph, Ridge's mark. */
 function Ghost({ id, size }: { id: BarItem; size: number }) {
   if (id === "status") return <NetGlyph glyph="wifi-3" size={size} />;
   if (id === "crest") return <CrestMark size={size} />;
@@ -63,7 +63,7 @@ function Ghost({ id, size }: { id: BarItem; size: number }) {
 }
 
 /**
- * A widget, a tool button, a Windows button, Stato or the Crest button dragged along the bar (itemDrag): its icon under the pointer, where it would
+ * A widget, a tool button, a Windows button, Stato or the Ridge button dragged along the bar (itemDrag): its icon under the pointer, where it would
  * land a line in the gap it goes in, and the trash past the bar over its own place (`off` px from the window's edge on the bar's
  * side, as the menus). Let go on the line it moves there in the saved zones, written once. Let go on the trash once it is armed
  * (the pointer has rested on it, useTrashArmed) and it leaves the bar, as with Remove in Settings > Taskbar > Items. Anywhere else,
@@ -102,7 +102,7 @@ export function ItemDrop({ bar, size, gap, off }: { bar: RefObject<HTMLElement |
   const at = drag && placeAt(bar.current, drag, size + 16, gap);
   return (
     <>
-      {/* Before the ghost, which Crest's style lifts over it by coming after; outside the drag's own return, so it can fade out. */}
+      {/* Before the ghost, which Ridge's style lifts over it by coming after; outside the drag's own return, so it can fade out. */}
       <DropTrash shown={!!trash} armed={armed} edge={edge} className="fixed" style={trash ? { left: trash.x, top: trash.y } : undefined} />
       {drag && (
         // Under Material lifted on a tonal disc at level 4, as a dragged row is, and over the line; as far out as it pads in, so the icon stays centred.

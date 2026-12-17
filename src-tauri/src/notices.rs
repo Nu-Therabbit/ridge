@@ -1,9 +1,9 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/Notices/WindowsNoticeTrigger.cs and src/BrimDeck/Native/WindowsNoticeLog.cs (event log trigger).
-//! Live notices: Windows toast notifications mirrored into the notch, and crest-notify messages over a per-user pipe.
+//! Live notices: Windows toast notifications mirrored into the notch, and ridge-notify messages over a per-user pipe.
 //!
 //! Windows raises `UserNotificationListener`'s change event only for packaged apps, but its reading calls work for a
 //! desktop program. The push notification service writes an entry to its event log for every toast delivered to this
-//! user, with the toast's id and app id; Crest subscribes to that log and reads the one toast it names. A toast its app
+//! user, with the toast's id and app id; Ridge subscribes to that log and reads the one toast it names. A toast its app
 //! withdraws, or a clear in the notification centre, is in the log too, and sends `notices://gone` with the ids that left.
 //! When the log is turned off or the subscription fails, the list is read every POLL instead. Both sources send
 //! `notices://in`; rules, quiet hours and history live in the frontend.
@@ -34,8 +34,8 @@ const SUBMITTED: u32 = 3053;
 const CANCELED: u32 = 3054;
 /// Toasts were cleared (by the user in the notification centre, or by their app); the entry does not say which.
 const CLEARED: u32 = 3055;
-/// Notifications Crest itself might raise (the identifier in tauri.conf.json).
-pub(crate) const OWN_APP: &str = "io.github.andrealo20.crest";
+/// Notifications Ridge itself might raise (the identifier in tauri.conf.json).
+pub(crate) const OWN_APP: &str = "io.github.nu-therabbit.ridge";
 const ICON_PX: f32 = 48.0;
 
 pub struct NoticesState {
@@ -76,7 +76,7 @@ pub struct Status {
     /// off | event-log | polling | failed
     mode: String,
     pipe: bool,
-    /// The crest-notify channel could not be opened (no user id, or another program holds the name).
+    /// The ridge-notify channel could not be opened (no user id, or another program holds the name).
     pipe_failed: bool,
     /// The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change.
     counts: Option<BTreeMap<String, usize>>,
@@ -106,11 +106,11 @@ pub struct NoticeIn {
     exit_code: Option<i32>,
     duration_ms: Option<u64>,
     command: Option<String>,
-    /// The id Windows gave the toast, so deleting it in Crest can remove it from the notification centre too.
+    /// The id Windows gave the toast, so deleting it in Ridge can remove it from the notification centre too.
     windows_id: Option<u32>,
 }
 
-/// A custom closed-row part set or cleared by `crest-notify part` (`notices://part`); the frontend keeps the list.
+/// A custom closed-row part set or cleared by `ridge-notify part` (`notices://part`); the frontend keeps the list.
 #[derive(Clone, Serialize, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PartIn {
@@ -124,7 +124,7 @@ pub struct PartIn {
     clear: bool,
 }
 
-/// A question from `crest-notify ask` (`notices://ask`); answered with notices_answer.
+/// A question from `ridge-notify ask` (`notices://ask`); answered with notices_answer.
 #[derive(Clone, Serialize, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AskIn {
@@ -137,7 +137,7 @@ pub struct AskIn {
     at: u64,
 }
 
-/// What one crest-notify request delivers.
+/// What one ridge-notify request delivers.
 enum Delivery {
     Notice(NoticeIn),
     Part(PartIn),
@@ -304,7 +304,7 @@ fn set_status(app: &AppHandle, change: impl FnOnce(&mut Status)) {
 enum Trigger {
     /// Read this toast and check it belongs to this app.
     Read(u32, String),
-    /// This toast left the notification centre: it leaves Crest too.
+    /// This toast left the notification centre: it leaves Ridge too.
     Gone(u32),
     /// An entry without a usable id: compare the whole list with the known ids.
     Full,
@@ -474,7 +474,7 @@ fn windows_source(app: AppHandle, generation: u64, tx: mpsc::Sender<Trigger>, rx
                         }
                     }
                 }
-                // What left the notification centre since the last reading leaves Crest too, and the set stays its size.
+                // What left the notification centre since the last reading leaves Ridge too, and the set stays its size.
                 gone.extend(known.keys().filter(|id| !now.contains_key(id)));
                 known = now;
             }
@@ -508,7 +508,7 @@ fn app_key(n: &windows::UI::Notifications::UserNotification) -> String {
     n.AppInfo().and_then(|i| i.AppUserModelId().or_else(|_| i.Id())).map(|id| id.to_string().to_lowercase()).unwrap_or_default()
 }
 
-/// The toasts per app, for the bar's Unread widget: without the ones Windows gave no app id and Crest's own, sorted so the JSON and
+/// The toasts per app, for the bar's Unread widget: without the ones Windows gave no app id and Ridge's own, sorted so the JSON and
 /// the comparison stay the same for the same counts.
 fn counts<'a>(apps: impl Iterator<Item = &'a str>) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
@@ -586,7 +586,7 @@ fn read_toast(
     })
 }
 
-/// Deleting Windows notices in Crest removes them from the Windows notification centre too.
+/// Deleting Windows notices in Ridge removes them from the Windows notification centre too.
 #[cfg(windows)]
 #[tauri::command]
 pub fn notices_remove_windows(ids: Vec<u32>) {
@@ -671,7 +671,7 @@ pub async fn notices_icon(app_id: String) -> Option<String> {
 }
 
 /// Copies the one-time code of a notice the way the Vault copies a secret: marked so no clipboard history takes it
-/// (Crest's, Win+V, the cloud), and emptied after 30 s unless something else was copied since (vault.rs).
+/// (Ridge's, Win+V, the cloud), and emptied after 30 s unless something else was copied since (vault.rs).
 #[cfg(windows)]
 #[tauri::command]
 pub fn notices_copy_code(code: String) -> Result<(), String> {
@@ -777,7 +777,7 @@ enum IconSource {
     Shell(String),
 }
 
-/// What an `IconUri` value points to. Only absolute paths on a drive letter: a UNC path would make Crest connect to a
+/// What an `IconUri` value points to. Only absolute paths on a drive letter: a UNC path would make Ridge connect to a
 /// server another program chose. Package resources (`ms-resource:`, `@{...}`) and dlls (a generic icon) give None.
 fn icon_source(uri: &str) -> Option<IconSource> {
     let uri = uri.trim();
@@ -929,7 +929,7 @@ unsafe extern "system" fn on_event(
     0
 }
 
-// ---------- crest-notify pipe ----------
+// ---------- ridge-notify pipe ----------
 
 /// Builds the pipe's security descriptor: full access for this user's SID only, nobody else (not even administrators
 /// or other sessions of the same machine through the network, which reject_remote_clients refuses as well).
@@ -1003,7 +1003,7 @@ async fn pipe_server(app: AppHandle, generation: u64) {
         return failed(&app);
     }
     set_status(&app, |s| (s.pipe, s.pipe_failed) = (true, false));
-    // Clients served at once; the rest wait (and crest-notify retries a busy pipe), so instances never run out.
+    // Clients served at once; the rest wait (and ridge-notify retries a busy pipe), so instances never run out.
     let serving = Arc::new(tokio::sync::Semaphore::new(MAX_SERVING));
 
     loop {
@@ -1079,13 +1079,13 @@ async fn serve(mut pipe: NamedPipeServer, session: u32, limiter: Arc<Mutex<RateL
         Err(why) => Reply::new("rejected", Some(why)),
         Ok(_) if !limiter.lock().unwrap().allow(now_ms()) => Reply::new("limited", None),
         Ok(notify_wire::Request { part: Some(p), source, .. }) => {
-            let source = source.unwrap_or_else(|| "crest-notify".into());
+            let source = source.unwrap_or_else(|| "ridge-notify".into());
             emit(Delivery::Part(PartIn { id: p.id, source, text: p.text, icon: p.icon, progress: p.progress, open: p.open, ttl: p.ttl, clear: p.clear }));
             Reply::new("accepted", None)
         }
         Ok(r) if r.ask.is_some() => wait_for_answer(&mut pipe, r, &asks, &emit).await,
         Ok(r) => {
-            let name = r.source.clone().unwrap_or_else(|| "crest-notify".into());
+            let name = r.source.clone().unwrap_or_else(|| "ridge-notify".into());
             let notice = NoticeIn {
                 source: "cli",
                 app_id: format!("cli:{}", name.to_lowercase()),
@@ -1118,7 +1118,7 @@ async fn wait_for_answer(pipe: &mut NamedPipeServer, r: notify_wire::Request, as
     let ask = r.ask.expect("an ask");
     let added = asks.lock().unwrap().add(ask.options.clone());
     let Some((id, answered)) = added else { return Reply::new("limited", Some("too-many-asks")) };
-    let name = r.source.unwrap_or_else(|| "crest-notify".into());
+    let name = r.source.unwrap_or_else(|| "ridge-notify".into());
     emit(Delivery::Ask(AskIn {
         id,
         app_id: format!("cli:{}", name.to_lowercase()),
@@ -1316,7 +1316,7 @@ mod tests {
                 use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
                 let qos = windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION.0;
                 let mut pipe = std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(qos).open(&client_name).unwrap();
-                // The check crest-notify makes: the server end runs as this user.
+                // The check ridge-notify makes: the server end runs as this user.
                 let mut pid = 0u32;
                 unsafe { windows::Win32::System::Pipes::GetNamedPipeServerProcessId(windows::Win32::Foundation::HANDLE(pipe.as_raw_handle()), &mut pid) }.unwrap();
                 assert_eq!(notify_wire::pid_token(pid), notify_wire::own_token());

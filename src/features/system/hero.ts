@@ -1,7 +1,7 @@
 // Shapes from Stellaria (GPL-3.0, github.com/SMIDR76/stellaria-windows) at dcc2f10: pack/src/core/dom.js (shapes, polarShapePath),
 // the load thresholds of pack/dashboard.js:363, and the page shapes of launcher/ui/launcher.js:251-254 (pageShapes).
-// Modified for Crest, 2026-11-21: 120 points instead of 240, shapes mixed point by point on Crest's springs, a dead band
-// around the thresholds, page shapes for Crest's pages, systemFit, niceMax and the graph's paths.
+// Modified for Ridge, 2026-11-21: 120 points instead of 240, shapes mixed point by point on Ridge's springs, a dead band
+// around the thresholds, page shapes for Ridge's pages, systemFit, niceMax and the graph's paths.
 
 export const SHAPES = { cookie4: [4, 0.12], sunny: [8, 0.075], softBurst: [10, 0.11] } as const;
 export type ShapeName = keyof typeof SHAPES;

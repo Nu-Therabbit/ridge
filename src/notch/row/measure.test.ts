@@ -36,11 +36,11 @@ Object.assign(globalThis, {
   },
 });
 
-test("in Material widths come from the canvas while it draws the check's line as the page does, else from the page, tabular ones always; in Crest from the canvas", async () => {
+test("in Material widths come from the canvas while it draws the check's line as the page does, else from the page, tabular ones always; in Ridge from the canvas", async () => {
   const m = (await import("./measure.ts")) as typeof import("./measure");
   // The check's line (19 characters) 0.38 px apart: canvas widths, rounded up (the page's would be 31).
   assert.equal(m.measureText("12:45"), 30);
-  // Tabular text stays on the canvas in the Crest style; in Material it comes from the page, tnum's wider characters included.
+  // Tabular text stays on the canvas in the Ridge style; in Material it comes from the page, tnum's wider characters included.
   assert.equal(m.measureTabular("12:45"), 30);
   m.setTabularFromDom(true);
   assert.deepEqual([m.measureTabular("12:45"), m.measureText("12:45")], [36, 30]);
@@ -55,7 +55,7 @@ test("in Material widths come from the canvas while it draws the check's line as
   char.page = 7;
   fontLoaded();
   assert.deepEqual([m.measureText("12:45"), m.measureTabular("12:45"), m.measureText("12:45", m.CAPTION_FONT)], [35, 40, 35]);
-  // The Crest style never checks: every width stays on the canvas, as before Material.
+  // The Ridge style never checks: every width stays on the canvas, as before Material.
   m.setTabularFromDom(false);
   assert.deepEqual([m.measureText("12:45"), m.measureTabular("12:45")], [30, 30]);
 });

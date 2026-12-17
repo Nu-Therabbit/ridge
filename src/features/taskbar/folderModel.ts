@@ -1,4 +1,4 @@
-// Folders of pinned apps on Crest's bar: the saved shape, its repair and every write to it. Pure, so it is tested without the app around
+// Folders of pinned apps on Ridge's bar: the saved shape, its repair and every write to it. Pure, so it is tested without the app around
 // it. The apps stay in `pinned`, flat; a folder only names some of them.
 
 import type { Favorite } from "../launcher/apps.ts";

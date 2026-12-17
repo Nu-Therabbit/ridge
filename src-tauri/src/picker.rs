@@ -123,12 +123,12 @@ mod tests {
     #[test]
     fn mac_scripts_quote_the_folder() {
         assert_eq!(applescript(Pick::Folder), "POSIX path of (choose folder)");
-        assert_eq!(applescript(Pick::File { name: "Crest plugin", exts: &["zip"], dir: None }), r#"POSIX path of (choose file of type {"zip"})"#);
+        assert_eq!(applescript(Pick::File { name: "Ridge plugin", exts: &["zip"], dir: None }), r#"POSIX path of (choose file of type {"zip"})"#);
         assert_eq!(applescript(Pick::File { name: "Audio", exts: &["mp3", "wav"], dir: None }), r#"POSIX path of (choose file of type {"mp3", "wav"})"#);
-        let dir = Some(PathBuf::from(r#"/Users/a "b"/Documents/Crest/Backups"#));
+        let dir = Some(PathBuf::from(r#"/Users/a "b"/Documents/Ridge/Backups"#));
         assert_eq!(
-            applescript(Pick::File { name: "Crest backup", exts: &["json"], dir }),
-            r#"POSIX path of (choose file of type {"json"} default location (POSIX file "/Users/a \"b\"/Documents/Crest/Backups"))"#
+            applescript(Pick::File { name: "Ridge backup", exts: &["json"], dir }),
+            r#"POSIX path of (choose file of type {"json"} default location (POSIX file "/Users/a \"b\"/Documents/Ridge/Backups"))"#
         );
     }
 }

@@ -22,7 +22,7 @@ const SNAP = 24;
 
 /**
  * display.offset and display.y are saved at 100 % scale; the page works in CSS px of the current scale. Windows' Text size is not taken
- * out (text_scale.rs): above 100 % a saved place lands that much further from the centre or the top, as everything Crest draws grows.
+ * out (text_scale.rs): above 100 % a saved place lands that much further from the centre or the top, as everything Ridge draws grows.
  */
 const pageCss = (saved: number) => toPageCss(saved, settings.get().behavior.scale);
 
@@ -124,7 +124,7 @@ export const viewLine = (dock: Dock) => {
 /*
  * Move the notch along its edge, the capsule anywhere: grab it anywhere when closed, by the
  * header when open. Closed, the notch and the line move to the edge nearest the pointer (with
- * hysteresis), never to the bottom while Crest's bar is on, hanging from the screen's edge over
+ * hysteresis), never to the bottom while Ridge's bar is on, hanging from the screen's edge over
  * a taskbar and from the taskbar's edge elsewhere.
  * Natively the window itself moves (display.rs, clamped to the monitor), in the browser only
  * the notch inside the window. Saved on release. `shape` gives the closed shape, which the capsule snaps with.
@@ -154,7 +154,7 @@ export function useDragToMove(status: NotchStatus, shape: () => { w: number; h: 
 
     // Where the pointer is on the monitor: the notch's place on its edge plus the pointer's place in the hit zone, which hangs from the edge.
     const m0 = dragArea(), work0 = workOf(m0), edge0 = from.dock.edge;
-    // Crest's bar takes its edge: a pointer nearest to it leaves the notch on its own (edge.ts nearestEdge).
+    // Ridge's bar takes its edge: a pointer nearest to it leaves the notch on its own (edge.ts nearestEdge).
     const shut = barEdge(settings.get()) ?? undefined;
     const hit = document.querySelector("[data-notch-hit]")?.getBoundingClientRect();
     const z = viewZoom();

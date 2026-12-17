@@ -1,5 +1,5 @@
 /*
- * The look of Crest's menus, shared by the Select menu (controls.tsx) and the taskbar's menus (src/features/taskbar/window/BarMenu.tsx).
+ * The look of Ridge's menus, shared by the Select menu (controls.tsx) and the taskbar's menus (src/features/taskbar/window/BarMenu.tsx).
  * A module of its own, so the taskbar's page gets the two classes without the controls.
  */
 

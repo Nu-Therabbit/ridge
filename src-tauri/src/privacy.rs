@@ -27,7 +27,7 @@ pub struct Privacy {
     location: bool,
 }
 
-/// Crest's own entries: its exe path as the consent store spells it (`\` as `#`) and, in the Store build, its
+/// Ridge's own entries: its exe path as the consent store spells it (`\` as `#`) and, in the Store build, its
 /// package family. Never counted, so the Camera tool does not light the camera dot while the user looks at themself.
 struct Own {
     exe: Option<String>,
@@ -152,14 +152,14 @@ mod tests {
 
     #[test]
     fn screen_counts_either_capture_capability() {
-        let root = format!(r"Software\CrestPrivacyTest{}", std::process::id());
-        let own = Own { exe: Some(r"c:#apps#crest.exe".into()), family: None };
+        let root = format!(r"Software\RidgePrivacyTest{}", std::process::id());
+        let own = Own { exe: Some(r"c:#apps#ridge.exe".into()), family: None };
         let busy = || any_in_use(&root, &SCREEN, &own);
         let wipe = || unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(root.as_str())) };
 
         entry(&root, r"graphicsCaptureProgrammatic\MSTeams_8wekyb3d8bbwe", 5, 9);
-        entry(&root, r"graphicsCaptureWithoutBorder\NonPackaged\c:#apps#crest.exe", 5, 0);
-        let idle = busy(); // only a finished capture and Crest's own
+        entry(&root, r"graphicsCaptureWithoutBorder\NonPackaged\c:#apps#ridge.exe", 5, 0);
+        let idle = busy(); // only a finished capture and Ridge's own
         // Snipping Tool declares only the borderless capability, so its recordings show up there alone.
         entry(&root, r"graphicsCaptureWithoutBorder\Microsoft.ScreenSketch_8wekyb3d8bbwe", 5, 0);
         let snipping = busy();
@@ -175,12 +175,12 @@ mod tests {
 
     #[test]
     fn own_entries_are_skipped() {
-        let own = Own { exe: Some(r"c:#program files#crest#crest.exe".into()), family: Some("andrealo20.crest_abc123".into()) };
-        assert!(own.is(r"C:#Program Files#Crest#crest.exe", true));
-        assert!(own.is("AndreaLo20.Crest_abc123", false));
+        let own = Own { exe: Some(r"c:#program files#ridge#ridge.exe".into()), family: Some("andrealo20.ridge_abc123".into()) };
+        assert!(own.is(r"C:#Program Files#Ridge#ridge.exe", true));
+        assert!(own.is("AndreaLo20.Ridge_abc123", false));
         // The exe path only counts under NonPackaged, the family only beside it.
-        assert!(!own.is(r"C:#Program Files#Crest#crest.exe", false));
-        assert!(!own.is("AndreaLo20.Crest_abc123", true));
+        assert!(!own.is(r"C:#Program Files#Ridge#ridge.exe", false));
+        assert!(!own.is("AndreaLo20.Ridge_abc123", true));
         assert!(!own.is(r"C:#Program Files#Zoom#bin#Zoom.exe", true));
         assert!(!own.is("Microsoft.WindowsCamera_8wekyb3d8bbwe", false));
         assert!(!Own { exe: None, family: None }.is("", false));

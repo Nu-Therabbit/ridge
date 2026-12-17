@@ -332,12 +332,6 @@ export function openFile(path: string): Promise<void> {
   return Promise.resolve();
 }
 
-/** GitHub Sponsors in the default browser. */
-export function openSponsors() {
-  if (isNative) void invoke("open_sponsors");
-  else window.open("https://github.com/sponsors/andrealo20", "_blank", "noopener");
-}
-
 /** Overview's search line: the results in the default browser (lib.rs `web_search`, which builds the address). Not in the browser demo. */
 export function webSearch(engine: string, query: string): Promise<void> {
   return isNative ? invoke("web_search", { engine, query }) : Promise.resolve();
@@ -348,13 +342,13 @@ export function webSearchBrowser(query: string, fallback: string): Promise<void>
   return isNative ? invoke("web_search_browser", { query, fallback }) : Promise.resolve();
 }
 
-/** GitHub's bug report form, with Crest's version filled in (src-tauri lib.rs). */
+/** GitHub's bug report form, with Ridge's version filled in (src-tauri lib.rs). */
 export function openBugReport() {
   if (isNative) void invoke("open_bug_report");
-  else window.open("https://github.com/andrealo20/crest/issues/new?template=bug_report.yml", "_blank", "noopener");
+  else window.open("https://github.com/Nu-Therabbit/ridge/issues/new?template=bug_report.yml", "_blank", "noopener");
 }
 
-/** Crest's rating page in the Microsoft Store app (Store build only). */
+/** Ridge's rating page in the Microsoft Store app (Store build only). */
 export function openStoreReview() {
   if (isNative) void invoke("open_store_review");
 }
@@ -378,7 +372,7 @@ function samplePicture(path: string): string {
 
 // ---------- Updates ----------
 
-/** `taskbar`: the build offers Crest's taskbar, every Windows build but the Store one. */
+/** `taskbar`: the build offers Ridge's taskbar, every Windows build but the Store one. */
 interface BuildInfo {
   store: boolean;
   taskbar: boolean;
@@ -490,7 +484,7 @@ export async function fetchChangelog(version: string): Promise<ChangelogEntry[] 
     return [{ version, date: new Date().toISOString().slice(0, 10), items }, ...bundledChangelog];
   }
   try {
-    const r = await fetch(`https://raw.githubusercontent.com/andrealo20/crest/v${version}/src/changelog.json`, {
+    const r = await fetch(`https://raw.githubusercontent.com/Nu-Therabbit/ridge/v${version}/src/changelog.json`, {
       signal: AbortSignal.timeout(8000),
     });
     return r.ok ? ((await r.json()) as ChangelogEntry[]) : null;
@@ -714,7 +708,7 @@ export const downloadWatch = {
 const mockDownloadHandlers = new Set<{ progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }>();
 
 /** Browser: a download that runs for three seconds, then finishes (the demo's "download" notice). Returns a way to call it off. */
-export function mockDownload(name = "Crest-report.pdf") {
+export function mockDownload(name = "Ridge-report.pdf") {
   const each = (f: (h: { progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }) => void) => mockDownloadHandlers.forEach(f);
   let size = 0;
   const id = window.setInterval(() => {
@@ -985,7 +979,7 @@ export interface QuickState {
   dark: boolean;
   /** The default microphone is muted; null when the PC has no microphone (mic.rs). */
   micMuted: boolean | null;
-  /** Night light; null when Crest cannot control it. */
+  /** Night light; null when Ridge cannot control it. */
   nightLight: boolean | null;
   /** Hibernation is on in Windows, so Overview shows its button (#103); always false on a Mac. */
   hibernate: boolean;
@@ -1088,7 +1082,7 @@ export const mixer = {
   },
 };
 
-/** Crest's own processes now (src-tauri/src/resources.rs): RAM as Task Manager counts it, CPU of all cores, GPU's busiest engine. */
+/** Ridge's own processes now (src-tauri/src/resources.rs): RAM as Task Manager counts it, CPU of all cores, GPU's busiest engine. */
 export interface ResourcesNow { ramMb: number; cpuPercent: number; gpuPercent: number; crestMb: number; webviewMb: number; graphicsMb: number; pomeloMb: number }
 
 /** Settings → Resources' live figures; null where nothing reads them (a Mac, Linux, the browser). */
@@ -1103,7 +1097,7 @@ export const systemControls = {
     Object.assign(mockVolume, patch, patch.level !== undefined && patch.level > 0 && patch.muted === undefined ? { muted: false } : {});
     return Promise.resolve({ ...mockVolume });
   },
-  /** The calling window's monitor, 0..100; null when Crest can't set it (src-tauri brightness.rs, macos/brightness.rs). Setting it sets every screen while display.brightnessAll is on. */
+  /** The calling window's monitor, 0..100; null when Ridge can't set it (src-tauri brightness.rs, macos/brightness.rs). Setting it sets every screen while display.brightnessAll is on. */
   brightness: (): Promise<number | null> =>
     isNative ? invoke<number | null>("brightness_get").catch(() => null) : Promise.resolve(mockBrightness.percent),
   setBrightness: (percent: number): Promise<void> => {
@@ -1208,7 +1202,7 @@ export function onTimerWindow(handler: (open: boolean) => void): () => void {
   return () => void off.then((f) => f());
 }
 
-/** Where Crest is about to move the timer window itself, as it follows Windows' Text size: a move not to save. */
+/** Where Ridge is about to move the timer window itself, as it follows Windows' Text size: a move not to save. */
 export function onTimerPlaced(handler: (x: number, y: number) => void): () => void {
   if (!isNative) return () => {};
   const off = listen<[number, number]>("timer-window://placed", (e) => handler(e.payload[0], e.payload[1]));
@@ -1505,7 +1499,7 @@ export type InputLang = { lang: string; region: string; method: string | null };
 export type Hotspot = { state: "on" | "off" | "turning" | "offline" | "policy" | "denied" | "unsupported"; clients: number; max: number };
 
 /**
- * Crest's bar on Windows (src-tauri/src/taskbar). The notch turns it on and sets its height; the bar's own window reads the open
+ * Ridge's bar on Windows (src-tauri/src/taskbar). The notch turns it on and sets its height; the bar's own window reads the open
  * windows and acts on clicks (the command filter keeps each window to its part). In the browser nothing happens: the demo has no bar.
  */
 export const taskbar = {
@@ -1549,7 +1543,7 @@ export const taskbar = {
   /** What listed window `id`'s menu enables. */
   windowMenu: (id: number): Promise<WindowState> =>
     isNative ? invoke<WindowState>("taskbar_window_menu", { id }) : Promise.resolve({ minimized: false, maximized: false, canMinimize: true, canMaximize: true, canSize: true }),
-  /** An app's windows in this order on the bar, until Crest restarts (a preview dragged in its card). The bar only. */
+  /** An app's windows in this order on the bar, until Ridge restarts (a preview dragged in its card). The bar only. */
   windowOrder: (ids: number[]): Promise<void> => (isNative ? invoke("taskbar_window_order", { ids }) : Promise.resolve()),
   /** An app's windows arranged on the calling bar's monitor, or all restored or minimized. The bar only. */
   arrange: (ids: number[], how: "cascade" | "stack" | "side" | "restore" | "minimize"): Promise<void> => (isNative ? invoke("taskbar_arrange", { ids, how }) : Promise.resolve()),
@@ -1565,7 +1559,7 @@ export const taskbar = {
   /** The bar's app buttons for the window animation (src-tauri genie/buttons.rs), the whole set each time. The bar only. */
   buttons: (boxes: ButtonBox[]): Promise<void> => (isNative ? invoke("taskbar_buttons", { boxes }) : Promise.resolve()),
   preview: (slots: { id: number; x: number; y: number; w: number; h: number }[]): Promise<({ x: number; y: number; w: number; h: number } | null)[]> => (isNative ? invoke("taskbar_preview", { slots }) : Promise.resolve(slots.map(() => null))),
-  /** The bar's Windows keys wanted or not (keysWanted), `start` for the saved state Crest starts with; Rust writes Explorer's value, restarts Explorer when needed (never at a start) and answers the status. The notch only. */
+  /** The bar's Windows keys wanted or not (keysWanted), `start` for the saved state Ridge starts with; Rust writes Explorer's value, restarts Explorer when needed (never at a start) and answers the status. The notch only. */
   keys: (on: boolean, start: boolean): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys", { on, start }) : Promise.resolve("off")),
   /** Where the keys stand: "busy" while Explorer restarts. The settings only. */
   keysStatus: (): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys_status") : Promise.resolve("off")),
@@ -1583,7 +1577,7 @@ export const taskbar = {
   },
   /** This bar takes the keyboard after one of its keys; Windows may refuse. */
   focus: (): Promise<void> => (isNative ? invoke("taskbar_focus") : Promise.resolve()),
-  /** Gives the keyboard back to the app in front, or the last one if only Start came after it (none after the desktop or a Crest window), after a menu or panel closed from the bar. */
+  /** Gives the keyboard back to the app in front, or the last one if only Start came after it (none after the desktop or a Ridge window), after a menu or panel closed from the bar. */
   release: (): Promise<void> => (isNative ? invoke("taskbar_release") : Promise.resolve()),
   /** The Start button: "start" opens Windows' Start (a click that closed it leaves it closed and gives the keyboard back, as `release`), "winx" its Win+X menu, "quick" its quick settings (Win+A), "taskmgr" Task Manager; the Windows buttons: "search" Search, "taskview" Task view, "widgets" Windows' widgets, "input" Windows' input language switcher (Win+Space), "desktop" shows or hides the desktop, "keyboard" Windows' On-Screen Keyboard; the quick panel's "cast" Windows' Cast panel (Win+K). */
   shell: (action: "start" | "winx" | "quick" | "taskmgr" | "search" | "taskview" | "widgets" | "input" | "desktop" | "keyboard" | "cast"): Promise<void> => (isNative ? invoke("taskbar_shell", { action }) : Promise.resolve()),
@@ -1599,13 +1593,13 @@ export const taskbar = {
   appVolume: (id: number, step: number): Promise<number | null> => (isNative ? invoke<number | null>("taskbar_app_volume", { id, step }) : Promise.resolve(null)),
   /** Icons of the groups without an entry, by group key (PNG data URL, null = none). */
   icons: (keys: string[]): Promise<Record<string, string | null>> => (isNative ? invoke("taskbar_icons", { keys }) : Promise.resolve({})),
-  /** The jump list of the app behind button `key` (a listed group's key or a Start entry's id); "none" for an app Windows keeps none for under an id Crest knows. */
+  /** The jump list of the app behind button `key` (a listed group's key or a Start entry's id); "none" for an app Windows keeps none for under an id Ridge knows. */
   jumpList: (key: string): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_jump_list", { key }) : Promise.reject("none")),
   /** Opens row `id` of the list `token` with its app. */
   jumpOpen: (token: number, id: number): Promise<void> => (isNative ? invoke("taskbar_jump_open", { token, id }) : Promise.resolve()),
   /** The files and folders Windows recorded as opened last, newest first, each opened with jumpOpen; rejects "off" while Windows keeps no list, "failed". The bar only. */
   recent: (): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_recent") : Promise.resolve(SAMPLE_RECENT)),
-  /** The tray's icons as Rust last listed them: none while Crest's tray does not run. */
+  /** The tray's icons as Rust last listed them: none while Ridge's tray does not run. */
   tray: (): Promise<TrayState> => (isNative ? invoke<TrayState>("taskbar_tray") : Promise.resolve({ icons: [] })),
   /** The tray's icons each time they change, at most every 250 ms; Rust sends them to every bar. */
   onTray(handler: (state: TrayState) => void): () => void {
@@ -1618,7 +1612,7 @@ export const taskbar = {
   /** A click on the tray icon `key` (`TrayIcon.key`) drawn at `rect` (this page's CSS px): its app gets it as from Windows' tray. Errors: gone, unknown-button. */
   trayClick: (key: string, button: "left" | "right" | "double" | "middle" | "hover" | "leave", rect: { x: number; y: number; w: number; h: number }): Promise<void> =>
     isNative ? invoke("taskbar_tray_click", { key, button, rect }) : Promise.resolve(),
-  /** The badges and progress apps report to the taskbar, as Rust last sent them: none while Crest's tray does not run. */
+  /** The badges and progress apps report to the taskbar, as Rust last sent them: none while Ridge's tray does not run. */
   decor: (): Promise<Decor[]> => (isNative ? invoke<Decor[]>("taskbar_decor") : Promise.resolve([])),
   /** Those decorations each time they change, at most every 250 ms; Rust sends them to every bar. */
   onDecor(handler: (list: Decor[]) => void): () => void {
@@ -1648,7 +1642,7 @@ export const taskbar = {
   reserveReachable: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_reserve_reachable") : Promise.resolve(true)),
   /** Whether the other monitors get a bar, and where the apps' buttons show; the notch sends it, the bars follow at once. */
   spread: (all: boolean, apps: "own" | "main" | "all"): Promise<void> => (isNative ? invoke("taskbar_spread", { all, apps }) : Promise.resolve()),
-  /** Whether a zone of the bar holds the tray (trayOnBar), sent on or off; Rust adds whether the bar runs and runs Crest's tray (the spy that records the notification area's icons) while both hold. The notch only. */
+  /** Whether a zone of the bar holds the tray (trayOnBar), sent on or off; Rust adds whether the bar runs and runs Ridge's tray (the spy that records the notification area's icons) while both hold. The notch only. */
   trayOn: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_tray_on", { on }) : Promise.resolve()),
   /** This bar slid off the screen (useAutoHide) or back up: Rust tells this bar that it is hidden while down (onShown), and the notch the primary's slide (onBarSeen). */
   slid: (down: boolean): Promise<void> => (isNative ? invoke("taskbar_slid", { down }) : Promise.resolve()),
@@ -1672,11 +1666,11 @@ export const taskbar = {
     const off = getCurrentWebviewWindow().listen<boolean>("taskbar://aside", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** Ends Crest (the Crest menu's Quit). */
+  /** Ends Ridge (the Ridge menu's Quit). */
   quit: (): Promise<void> => (isNative ? invoke("app_quit") : Promise.resolve()),
   /** In the primary bar, has the notch send the widgets' data (`bar://hello`); call it once the page listens. Whether this bar shows now, so the page starts paused or not. */
   hello: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_hello") : Promise.resolve(true)),
-  /** The click on a clock on the other monitors' bars and on the Notification centre button: Windows' notification centre, with the calendar (the main bar's clock opens Crest's own). */
+  /** The click on a clock on the other monitors' bars and on the Notification centre button: Windows' notification centre, with the calendar (the main bar's clock opens Ridge's own). */
   calendar: (): Promise<void> => (isNative ? invoke("taskbar_calendar") : Promise.resolve()),
   /** The Wi-Fi page's networks, after a fresh scan when `scan` (the page's first read and its refresh); only the state until Windows' location consent is given. */
   wifiScan: (scan: boolean): Promise<WifiList> => (isNative ? invoke<WifiList>("taskbar_wifi_scan", { scan }) : Promise.resolve(SAMPLE_WIFI)),
@@ -1759,12 +1753,12 @@ export const taskbar = {
   desktopIconsSet: (show: boolean): Promise<void> => (isNative ? invoke("taskbar_desktop_icons_set", { show }) : Promise.resolve()),
   /** Ejects a removable drive of the last listing by its letter; rejects with "busy", "app:<file>", "rights", "fixed", "unknown" or "failed". The bar only. */
   eject: (letter: string): Promise<void> => (isNative ? invoke("taskbar_eject", { letter }) : Promise.resolve()),
-  /** Airplane mode and night light for the quick panel's chips, null where Crest cannot tell (the chip then opens Settings). */
+  /** Airplane mode and night light for the quick panel's chips, null where Ridge cannot tell (the chip then opens Settings). */
   toggles: (): Promise<{ airplane: boolean | null; night: boolean | null }> =>
     isNative ? invoke("taskbar_toggles") : Promise.resolve({ airplane: false, night: false }),
   /** Switches airplane mode; rejects with "failed". */
   airplaneSet: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_airplane_set", { on }) : Promise.resolve()),
-  /** Switches night light; rejects with "settings" (a state Crest does not know how to write) or "failed". */
+  /** Switches night light; rejects with "settings" (a state Ridge does not know how to write) or "failed". */
   nightSet: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_night_set", { on }) : Promise.resolve()),
   /** Switches Do not disturb alone, without a focus session. */
   dndSet: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_dnd_set", { on }) : Promise.resolve()),
@@ -1948,7 +1942,7 @@ export function fetchCalendar(sources: CalendarSourceIn[], force: boolean): Prom
 }
 
 /**
- * One of OpenStreetMap's tiles under the rain map, as something an `<img>` shows: from Rust (map_tiles.rs), which names Crest to
+ * One of OpenStreetMap's tiles under the rain map, as something an `<img>` shows: from Rust (map_tiles.rs), which names Ridge to
  * OpenStreetMap and keeps it for a day. The dev page asks OpenStreetMap itself; the site's built demo draws no tiles, so it never
  * sends its visitors' traffic there. Null when the tile cannot be had: the map then draws land and sea from its own grid.
  */
@@ -1961,20 +1955,20 @@ export async function mapTile(z: number, x: number, y: number): Promise<string |
 export async function openMeetingLink(url: string): Promise<void> {
   if (isNative) await invoke("calendar_open_link", { url });
   // Demo: the sample link goes nowhere; a notice says what the app would have done.
-  else if (demo) mockNotice({ appName: "Crest demo", title: "Meeting link", body: `The app opens ${url} in your browser.` });
+  else if (demo) mockNotice({ appName: "Ridge demo", title: "Meeting link", body: `The app opens ${url} in your browser.` });
   else window.open(url, "_blank", "noopener");
 }
 
 // ---------- Live notices (src-tauri/src/notices.rs) ----------
 
-/** One notice from Windows or crest-notify, before the history gives it an id. */
+/** One notice from Windows or ridge-notify, before the history gives it an id. */
 export type IncomingNotice = Omit<import("../features/notices/history").Notice, "id">;
 
 export interface NoticeSourceStatus {
   access: "allowed" | "denied" | "unspecified" | "unavailable";
   mode: "off" | "event-log" | "polling" | "failed";
   pipe: boolean;
-  /** The crest-notify channel could not be opened. */
+  /** The ridge-notify channel could not be opened. */
   pipeFailed: boolean;
   /** The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change (the bar's Unread widget). */
   counts?: Record<string, number> | null;
@@ -1983,7 +1977,7 @@ export interface NoticeSourceStatus {
 /** In the browser there is no source; `mockNotice` stands in (from the dev tools console). */
 const mockNoticeHandlers = new Set<(n: IncomingNotice) => void>();
 export function mockNotice(n: Partial<IncomingNotice>) {
-  const full: IncomingNotice = { source: "cli", appId: "cli:crest-notify", appName: "crest-notify", title: "", body: "", at: Date.now(), ...n };
+  const full: IncomingNotice = { source: "cli", appId: "cli:ridge-notify", appName: "ridge-notify", title: "", body: "", at: Date.now(), ...n };
   mockNoticeHandlers.forEach((h) => h(full));
 }
 
@@ -2001,13 +1995,13 @@ export const noticeSource = {
     if (isNative && ids.length) void invoke("notices_remove_windows", { ids });
   },
   /**
-   * Turns Windows' own banners off (or back on) for these apps; their notices still reach Crest (banners.rs).
+   * Turns Windows' own banners off (or back on) for these apps; their notices still reach Ridge (banners.rs).
    * Rejects with "settings" in the Store build, which opened Windows' notification settings instead.
    */
   banners: (hide: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
-  /** Windows' own notification sound off for these apps while Crest plays its own (banners.rs); rejects in the Store build. */
+  /** Windows' own notification sound off for these apps while Ridge plays its own (banners.rs); rejects in the Store build. */
   sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
-  /** Asks for a sound file and keeps a copy in Crest's data folder; its name, or null when cancelled. Rejects with "format" or "size". */
+  /** Asks for a sound file and keeps a copy in Ridge's data folder; its name, or null when cancelled. Rejects with "format" or "size". */
   pickSound: (): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
   /** The kept sound file's bytes; rejects with "none" when there is no copy. */
   readSound: (): Promise<ArrayBuffer> => (isNative && !noWinApis ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
@@ -2042,7 +2036,7 @@ export const noticeSource = {
     const off = listen<NoticeSourceStatus>("notices://status", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** `crest-notify part`: a custom closed-row part set or cleared. In the browser `mockPart` stands in. */
+  /** `ridge-notify part`: a custom closed-row part set or cleared. In the browser `mockPart` stands in. */
   onPart: (handler: (p: PartMessage) => void): (() => void) => {
     if (!isNative) {
       mockPartHandlers.add(handler);
@@ -2051,7 +2045,7 @@ export const noticeSource = {
     const off = listen<PartMessage>("notices://part", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** `crest-notify ask`: a question waiting for a click. In the browser `mockAsk` stands in. */
+  /** `ridge-notify ask`: a question waiting for a click. In the browser `mockAsk` stands in. */
   onAsk: (handler: (a: Ask) => void): (() => void) => {
     if (!isNative) {
       mockAskHandlers.add(handler);
@@ -2081,7 +2075,7 @@ export const noticeSource = {
 
 const mockAskHandlers = new Set<(a: Ask) => void>();
 let mockAskId = 0;
-/** Demo: who waits for the click on a question (the terminal's `crest-notify ask`). */
+/** Demo: who waits for the click on a question (the terminal's `ridge-notify ask`). */
 export const askAnswers = new Map<number, (choice: string | null) => void>();
 export function mockAsk(a: Partial<Ask> = {}): number {
   const full: Ask = { id: ++mockAskId, appId: "cli:agent", appName: "Agent", title: "Run command?", body: "cargo test", options: ["allow", "always", "deny"], at: Date.now(), ...a };
@@ -2091,7 +2085,7 @@ export function mockAsk(a: Partial<Ask> = {}): number {
 
 const mockPartHandlers = new Set<(p: PartMessage) => void>();
 export function mockPart(p: Partial<PartMessage> & { id: string }) {
-  mockPartHandlers.forEach((h) => h({ source: "crest-notify", clear: false, ...p }));
+  mockPartHandlers.forEach((h) => h({ source: "ridge-notify", clear: false, ...p }));
 }
 
 // ---------- Plugins (src-tauri/src/plugins.rs) ----------
@@ -2184,7 +2178,7 @@ export const windowShell = {
     const off = listen<ScreenBehavior>("notch://screen", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** Keeps Crest's windows out of other apps' screen sharing and recordings (sharing.rs). */
+  /** Keeps Ridge's windows out of other apps' screen sharing and recordings (sharing.rs). */
   hideFromCapture: (on: boolean) => {
     if (isNative) void invoke("sharing_hide", { on }).catch(() => {});
   },
@@ -2197,7 +2191,7 @@ export const windowShell = {
     const off = listen<boolean>("notch://hidden", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** Shows Crest if the hide shortcut hid it and puts it above other always-on-top windows. */
+  /** Shows Ridge if the hide shortcut hid it and puts it above other always-on-top windows. */
   raise: () => {
     if (isNative) void invoke("display_raise");
   },
@@ -2281,7 +2275,7 @@ export const screenTime = {
 
 // ---------- Wallpapers (src-tauri/src/wallpaper.rs) ----------
 
-/** A screen as the wallpaper sees it, from the left: its id, the main one, its picture's path ("" for a plain colour) and the collection's id when the picture is one of Crest's. */
+/** A screen as the wallpaper sees it, from the left: its id, the main one, its picture's path ("" for a plain colour) and the collection's id when the picture is one of Ridge's. */
 export interface WallScreen { id: string; primary: boolean; path: string; crest: string | null }
 /** The screens' wallpapers and the main screen's as a small PNG data URL (null without one). */
 export interface WallNow { screens: WallScreen[]; thumb: string | null }
@@ -2304,7 +2298,7 @@ export const wallpapers = {
   download: (): Promise<number> => (isNative ? invoke<number>("wallpaper_pack_download") : Promise.resolve(0)),
   /** Deletes the downloaded pictures. */
   remove: (): Promise<void> => (isNative ? invoke("wallpaper_pack_remove") : Promise.resolve()),
-  /** The wallpaper changed, by Crest or by Windows (`wallpaper://changed`); returns the stop. */
+  /** The wallpaper changed, by Ridge or by Windows (`wallpaper://changed`); returns the stop. */
   onChanged: (handler: (now: WallNow) => void): (() => void) => {
     if (!isNative) return () => {};
     const off = listen<WallNow>("wallpaper://changed", (e) => handler(e.payload));
@@ -2315,7 +2309,7 @@ export const wallpapers = {
 // ---------- Colour ----------
 
 /**
- * The Colour tool's pick from the screen: Crest's own eyedropper on Windows (capture/eyedropper.rs), AppKit's colour sampler on
+ * The Colour tool's pick from the screen: Ridge's own eyedropper on Windows (capture/eyedropper.rs), AppKit's colour sampler on
  * a Mac (macos/colour.rs). "#rrggbb", or null when cancelled. Not in the browser, which has its own (src/features/colour/store.ts).
  */
 export const screenColour = {
@@ -2326,12 +2320,12 @@ export const screenColour = {
 
 /** Backup files (backup.rs): errors are short codes ("too-big", "unreadable", "write", "no-folder"). Native only. */
 export const backupFiles = {
-  /** Writes a new file into Documents/Crest/Backups; its path. */
+  /** Writes a new file into Documents/Ridge/Backups; its path. */
   save: (text: string, beforeRestore: boolean): Promise<string> =>
     isNative ? invoke<string>("backup_save", { text, beforeRestore }) : Promise.reject(new Error("unsupported")),
   /** The text of the backup file the user picks; null when cancelled. */
   open: (): Promise<string | null> => (isNative ? invoke<string | null>("backup_open") : Promise.resolve(null)),
-  /** Restarts Crest, which applies a pending restore before anything reads the saved data. */
+  /** Restarts Ridge, which applies a pending restore before anything reads the saved data. */
   restart: async () => {
     // The notch's window holds the permission to restart: another window asks it.
     if (!isNotchWindow) return askNotch({ kind: "restart" });
@@ -2342,7 +2336,7 @@ export const backupFiles = {
 
 // ---------- Portable ----------
 
-/** A portable copy (Crest.portable next to the exe) keeps its data beside it and updates itself in place (portable.rs). */
+/** A portable copy (Ridge.portable next to the exe) keeps its data beside it and updates itself in place (portable.rs). */
 export const portable = {
   info: (): Promise<{ portable: boolean; writable: boolean }> =>
     isNative ? invoke<{ portable: boolean; writable: boolean }>("portable_info") : Promise.resolve({ portable: false, writable: false }),
@@ -2428,17 +2422,17 @@ const mockSources: CaptureSource[] = [
   { id: "monitor:\\\\.\\DISPLAY2", kind: "monitor", name: "\\\\.\\DISPLAY2", width: 1920, height: 1080, primary: false },
   { id: "window:1", kind: "window", name: "Visual Studio Code", width: 1600, height: 1000, primary: false },
   // A long browser title: the source menu must keep it on one line.
-  { id: "window:2", kind: "window", name: "andrealo20/crest: Crest Island (preview). A notch at the screen edge with music and synced lyrics, live notices, timers - Google Chrome", width: 1600, height: 1000, primary: false },
+  { id: "window:2", kind: "window", name: "andrealo20/crest: Ridge (preview). A notch at the screen edge with music and synced lyrics, live notices, timers - Google Chrome", width: 1600, height: 1000, primary: false },
 ];
 
 /** Showcase only: three captures for the Capture gallery, drawn as small desktops so no real screen shows. */
 function showcaseCaptures(): CaptureFile[] {
   const now = Date.now();
   return [
-    { path: "C:/Users/demo/Videos/Captures/Crest 1.mp4", name: "Crest 1.mp4", kind: "video", size: 48_600_000, modified: now - 3 * 60_000 },
-    { path: "C:/Users/demo/Pictures/Screenshots/Crest 2.png", name: "Crest 2.png", kind: "shot", size: 1_120_000, modified: now - 40 * 60_000 },
-    { path: "C:/Users/demo/Pictures/Screenshots/Crest 3.png", name: "Crest 3.png", kind: "shot", size: 2_040_000, modified: now - 26 * 3_600_000 },
-    { path: "C:/Users/demo/Music/Crest/Recordings/Recording 4.m4a", name: "Recording 4.m4a", kind: "audio", size: 1_010_000, modified: now - 90 * 60_000 },
+    { path: "C:/Users/demo/Videos/Captures/Ridge 1.mp4", name: "Ridge 1.mp4", kind: "video", size: 48_600_000, modified: now - 3 * 60_000 },
+    { path: "C:/Users/demo/Pictures/Screenshots/Ridge 2.png", name: "Ridge 2.png", kind: "shot", size: 1_120_000, modified: now - 40 * 60_000 },
+    { path: "C:/Users/demo/Pictures/Screenshots/Ridge 3.png", name: "Ridge 3.png", kind: "shot", size: 2_040_000, modified: now - 26 * 3_600_000 },
+    { path: "C:/Users/demo/Music/Ridge/Recordings/Recording 4.m4a", name: "Recording 4.m4a", kind: "audio", size: 1_010_000, modified: now - 90 * 60_000 },
   ];
 }
 
@@ -2459,8 +2453,8 @@ let sampleCount = 4;
 function addSample(kind: CaptureFile["kind"], length = 0): CaptureFile {
   const n = ++sampleCount;
   const ext = kind === "shot" ? "png" : kind === "video" ? "mp4" : "m4a";
-  const dir = kind === "shot" ? "Pictures/Screenshots" : kind === "video" ? "Videos/Captures" : "Music/Crest/Recordings";
-  const file: CaptureFile = { path: `C:/Users/demo/${dir}/${kind === "audio" ? "Recording" : "Crest"} ${n}.${ext}`, name: `${kind === "audio" ? "Recording" : "Crest"} ${n}.${ext}`, kind, size: kind === "shot" ? 1_300_000 : Math.max(120_000, length * 16_000), modified: Date.now() };
+  const dir = kind === "shot" ? "Pictures/Screenshots" : kind === "video" ? "Videos/Captures" : "Music/Ridge/Recordings";
+  const file: CaptureFile = { path: `C:/Users/demo/${dir}/${kind === "audio" ? "Recording" : "Ridge"} ${n}.${ext}`, name: `${kind === "audio" ? "Recording" : "Ridge"} ${n}.${ext}`, kind, size: kind === "shot" ? 1_300_000 : Math.max(120_000, length * 16_000), modified: Date.now() };
   if (kind !== "audio") sampleThumbs.set(file.path, n % 2 ? screenshot(320, 180) : photo(320, 180));
   if (length) sampleLengths.set(file.path, length);
   sampleLibrary.unshift(file);
@@ -2588,7 +2582,7 @@ export interface EngineStatus {
   available: boolean;
   /** The download's size in bytes, 0 when unknown. */
   size: number;
-  /** The package comes inside Crest's own (the Microsoft Store build): no download, update or removal. */
+  /** The package comes inside Ridge's own (the Microsoft Store build): no download, update or removal. */
   bundled: boolean;
 }
 

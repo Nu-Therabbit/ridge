@@ -141,7 +141,7 @@ impl Overlay<'_> {
     }
 }
 
-const CLASS: windows::core::PCWSTR = w!("CrestCaptureOverlay");
+const CLASS: windows::core::PCWSTR = w!("RidgeCaptureOverlay");
 /// Room the size label below the selection needs, so its old position gets repainted.
 const LABEL_W: i32 = 160;
 const LABEL_H: i32 = 28;
@@ -174,7 +174,7 @@ pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize) ->
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             CLASS,
-            w!("Crest capture"),
+            w!("Ridge capture"),
             WS_POPUP,
             screen.x,
             screen.y,

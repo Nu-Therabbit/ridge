@@ -62,7 +62,7 @@ const rpm = (v: number | null | undefined) => (v == null || !Number.isFinite(v) 
 
 /**
  * The fans the widget shows, to 10 rpm: HWiNFO's or LibreHardwareMonitor's first, the GPU's from its driver otherwise. A driver's GPU
- * fan counts once it has read above 0 since Crest started (`spun` keeps its adapter): until then 0 is a driver that does not report
+ * fan counts once it has read above 0 since Ridge started (`spun` keeps its adapter): until then 0 is a driver that does not report
  * it, after that a fan stopped at rest. Without either, NVML's percent for the GPU (`nvml`, desktops with an NVIDIA card).
  */
 export function fansOf(ext: { cpu: number | null; case: number | null; gpu: number | null } | null, gpu: { key: string; fan: number | null } | null, nvml: number | null, spun: Set<string>): Fans {

@@ -42,7 +42,7 @@ test("the list's navigation is opaque over the lines and the rail's is not", () 
   assert.ok(!navs[0][1].includes("contours:"), navs[0][1]);
 });
 
-test("the Crest branch has no backdrop", () => {
+test("the Ridge branch has no backdrop", () => {
   for (const word of ["Contours", "backdrop", "data-contours"]) assert.ok(!crestBranch.includes(word), word);
 });
 
@@ -56,7 +56,7 @@ test("a group is opaque over the lines, after its roomy fill", () => {
 
 test("the switch for the backdrop sits under the style cards, under Material only", () => {
   const themes = read("../themes/ThemeSettings.tsx");
-  const choice = themes.slice(themes.indexOf("function StyleChoice("), themes.indexOf("function CrestThumb("));
+  const choice = themes.slice(themes.indexOf("function StyleChoice("), themes.indexOf("function RidgeThumb("));
   const cards = choice.indexOf("<StyleCards");
   const row = choice.indexOf('chosen === "material" &&', cards);
   assert.ok(cards > 0 && row > cards, "row after the cards");

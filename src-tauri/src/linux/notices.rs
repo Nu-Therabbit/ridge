@@ -1,6 +1,6 @@
 //! Desktop notifications in the notch on Linux (the Windows ones are notices.rs).
 //!
-//! Apps send notifications to the desktop's notification daemon over D-Bus (`org.freedesktop.Notifications.Notify`). Crest
+//! Apps send notifications to the desktop's notification daemon over D-Bus (`org.freedesktop.Notifications.Notify`). Ridge
 //! becomes a monitor of the session bus (the mechanism behind `dbus-monitor`): it sees those calls and their answers without
 //! taking the notification name from the daemon, so the desktop's own banners keep working. Each call becomes a notice with the
 //! shape the page already knows, with `source: "windows"` because that is the source the page offers "open the app" and "delete
@@ -293,7 +293,7 @@ fn read_call(message: &zbus::Message) -> Option<(Raw, Option<String>)> {
 }
 
 /// What the monitor is told about, and from whom: the notification daemon's traffic and nothing else. A rule for every method
-/// return on the bus would hand Crest every reply every app gets, the keyring's included, so each rule names the daemon.
+/// return on the bus would hand Ridge every reply every app gets, the keyring's included, so each rule names the daemon.
 fn rules(owner: &str) -> Result<Vec<MatchRule<'static>>, String> {
     let owner = UniqueName::try_from(owner.to_string()).map_err(|e| e.to_string())?;
     let built = || -> Result<Vec<MatchRule<'static>>, zbus::Error> {
@@ -399,7 +399,7 @@ fn keep_watching(mut watch_once: impl FnMut() -> Result<Watched, String>, keep_g
 // ---- commands -------------------------------------------------------------------------------------------------------
 
 /// Starts or stops the monitor: `windows` is the page's switch for this source (the name is Windows', the meaning is "the desktop's
-/// notifications"). `pipe` is crest-notify's, which has no Linux version.
+/// notifications"). `pipe` is ridge-notify's, which has no Linux version.
 #[tauri::command]
 pub fn notices_configure(windows: bool, pipe: bool, app: AppHandle, state: State<'_, NoticesState>) {
     let _ = pipe;
@@ -423,7 +423,7 @@ pub fn notices_configure(windows: bool, pipe: bool, app: AppHandle, state: State
         let (on_in, on_gone) = (handle.clone(), handle.clone());
         let current = || handle.state::<NoticesState>().generation.load(Ordering::Relaxed) == generation;
         if let Err(error) = monitor(move |notice| drop(on_in.emit("notices://in", notice)), move |id| drop(on_gone.emit("notices://gone", vec![id])), current) {
-            eprintln!("notices: the session bus would not let Crest watch notifications: {error}");
+            eprintln!("notices: the session bus would not let Ridge watch notifications: {error}");
             // Only if this is still the monitor that was asked for.
             if state.generation.load(Ordering::Relaxed) == generation {
                 *state.status.lock().unwrap() = Some("failed");
@@ -444,7 +444,7 @@ pub fn notices_request_access() -> &'static str {
     "allowed"
 }
 
-/// Deletes notifications from the desktop's own centre, as the user deleted them in Crest's.
+/// Deletes notifications from the desktop's own centre, as the user deleted them in Ridge's.
 #[tauri::command]
 pub async fn notices_remove_windows(ids: Vec<u32>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -483,7 +483,7 @@ pub async fn notices_open_app(app_id: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Only the asks of crest-notify, which has no Linux version.
+/// Only the asks of ridge-notify, which has no Linux version.
 #[tauri::command]
 pub fn notices_answer(id: u64, choice: Option<String>) -> bool {
     let _ = (id, choice);
@@ -526,10 +526,10 @@ mod tests {
         let conn = Connection::session().unwrap();
         let daemon = Proxy::new(&conn, NOTIFICATIONS, "/org/freedesktop/Notifications", NOTIFICATIONS).unwrap();
         let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::from([("desktop-entry", "org.gnome.Nautilus".into()), ("value", 40i32.into())]);
-        let id: u32 = daemon.call_method("Notify", &("Crest test", 0u32, "dialog-information", "Crest live test", "<b>Hello</b> &amp; welcome", Vec::<&str>::new(), hints, 3000i32)).unwrap().body().deserialize().unwrap();
+        let id: u32 = daemon.call_method("Notify", &("Ridge test", 0u32, "dialog-information", "Ridge live test", "<b>Hello</b> &amp; welcome", Vec::<&str>::new(), hints, 3000i32)).unwrap().body().deserialize().unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).expect("the monitor saw nothing");
         println!("notice seen: {got:?}");
-        assert_eq!((got.title.as_str(), got.body.as_str(), got.app_name.as_str(), got.app_id.as_str()), ("Crest live test", "Hello & welcome", "Crest test", "org.gnome.Nautilus"));
+        assert_eq!((got.title.as_str(), got.body.as_str(), got.app_name.as_str(), got.app_id.as_str()), ("Ridge live test", "Hello & welcome", "Ridge test", "org.gnome.Nautilus"));
         assert_eq!((got.windows_id, got.progress, got.source), (Some(id), Some(40.0), "windows"));
         let _ = daemon.call_method("CloseNotification", &(id,));
         // One more message ends the watcher.
@@ -579,7 +579,7 @@ mod tests {
         let _ = Proxy::new(&probe, "org.freedesktop.secrets", "/org/freedesktop/secrets", "org.freedesktop.DBus.Peer").and_then(|p| p.call_method("Ping", &()));
         let daemon = Proxy::new(&probe, NOTIFICATIONS, "/org/freedesktop/Notifications", NOTIFICATIONS).unwrap();
         let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
-        let id: u32 = daemon.call_method("Notify", &("Crest rule test", 0u32, "", "Rule test", "not a secret", Vec::<&str>::new(), hints, 2000i32)).unwrap().body().deserialize().unwrap();
+        let id: u32 = daemon.call_method("Notify", &("Ridge rule test", 0u32, "", "Rule test", "not a secret", Vec::<&str>::new(), hints, 2000i32)).unwrap().body().deserialize().unwrap();
         thread::sleep(Duration::from_millis(1200));
         let seen: Vec<_> = rx.try_iter().collect();
         println!("seen {} messages: {:?}", seen.len(), seen);

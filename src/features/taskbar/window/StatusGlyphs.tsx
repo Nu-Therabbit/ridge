@@ -1,4 +1,4 @@
-// Stato's other styles beside the iPhone and Mac glyphs (ui/glyphs.tsx): as on Windows 11, Crest's icon set, and cells lit as the
+// Stato's other styles beside the iPhone and Mac glyphs (ui/glyphs.tsx): as on Windows 11, Ridge's icon set, and cells lit as the
 // Battery widget's Cells version. Each draws the network, the volume and the battery from the same states Stato reads.
 
 import type { ReactNode } from "react";

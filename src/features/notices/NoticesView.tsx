@@ -32,7 +32,7 @@ export function NoticesView() {
       <Empty
         icon={BellSimple}
         title={t("Live-Mitteilungen sind aus")}
-        text={t("Zeigt Mitteilungen von Windows und von crest-notify in der Notch. Alles bleibt auf diesem PC.")}
+        text={t("Zeigt Mitteilungen von Windows und von ridge-notify in der Notch. Alles bleibt auf diesem PC.")}
         action={<Button onClick={() => setNoticesEnabled(true)}>{t("Einschalten")}</Button>}
       />
     );
@@ -56,7 +56,7 @@ export function NoticesView() {
         </HeaderButton>
       </HeaderActions>
       {list.length === 0 ? (
-        <Empty icon={BellSimple} title={t("Keine Mitteilungen")} text={t("Neue Mitteilungen erscheinen hier und bleiben bis zum Beenden von Crest.")} />
+        <Empty icon={BellSimple} title={t("Keine Mitteilungen")} text={t("Neue Mitteilungen erscheinen hier und bleiben bis zum Beenden von Ridge.")} />
       ) : (
         <div className="-mx-1 flex-1 overflow-y-auto px-1 [scrollbar-width:none]">
           <AnimatePresence initial={false}>
@@ -70,7 +70,7 @@ export function NoticesView() {
                 transition={springs.snappy}
                 className="group overflow-hidden"
               >
-                {/* A Windows notice opens its app, as a click on the toast would; crest-notify ones have no app to open. */}
+                {/* A Windows notice opens its app, as a click on the toast would; ridge-notify ones have no app to open. */}
                 <div
                   className={`flex items-start gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-fill-1 ${n.source === "windows" ? "cursor-pointer" : ""}`}
                   role={n.source === "windows" ? "button" : undefined}

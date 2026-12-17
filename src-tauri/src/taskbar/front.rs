@@ -2,7 +2,7 @@
 //!
 //! Only that window counts, never one behind it: the app in front when it is on that monitor (a dialog counts as its app); none
 //! on the monitor where the pointer was when the desktop came to the front; otherwise the monitor's frontmost window that has a
-//! button and is not minimized. Start, search, the quick settings, the notification centre, the calendar and Crest's own
+//! button and is not minimized. Start, search, the quick settings, the notification centre, the calendar and Ridge's own
 //! windows have no button: while one of them is in front, the rule keeps the foreground that came before it (`Seen`), so it
 //! leaves every bar as it was. The poll's foreground is never a bar, so a click on a bar never counts either.
 //!
@@ -11,7 +11,7 @@
 //! (`taskbar://front`): the page knows the bar's shape and decides whether the frame touches it. A bar the pointer could not
 //! bring back is sent none, so it never slides away (`stays_up`): one whose work area ends above its monitor's bottom edge,
 //! or with another monitor below it, and the same at the top for a bar there (every rect `flip`ped, so the rules read the top
-//! edge as the bottom). Crest's own reserved strip (reserve.rs) is left out of that edge (`own_band_off`): it is
+//! edge as the bottom). Ridge's own reserved strip (reserve.rs) is left out of that edge (`own_band_off`): it is
 //! the bar's, and auto-hide turned on removes it. The settings say when a bar stays up (`taskbar_slide_blocked`). While the
 //! option is on, each bar is also told when one of Windows' own surfaces holds it up (`taskbar://hold`, `held`): Start, Win+X,
 //! the calendar, the notification centre, an app's tray menu.
@@ -68,7 +68,7 @@ pub(crate) enum Fg {
     Desktop,
     /// The listed window it stands for: itself, or the app whose dialog it is.
     Listed(isize),
-    /// Anything without a button: a Crest window, Start and the other shell flyouts, a tool window.
+    /// Anything without a button: a Ridge window, Start and the other shell flyouts, a tool window.
     Other,
 }
 
@@ -127,7 +127,7 @@ fn may_slide(active_only: bool, fg: Fg, listed_here: bool) -> bool {
 }
 
 /// Windows' own surfaces hold the bars up, as their own menus do: Start while it shows, or a window in front with no button
-/// (`other`) that is not Crest's, such as Win+X, the calendar, the notification centre or an app's tray menu.
+/// (`other`) that is not Ridge's, such as Win+X, the calendar, the notification centre or an app's tray menu.
 fn held(start_open: bool, other: bool, crest: bool) -> bool {
     start_open || (other && !crest)
 }
@@ -165,7 +165,7 @@ fn hides(full: bool, start_on: Option<isize>, monitor: isize, kept: bool) -> boo
     full && start_on != Some(monitor) && !kept
 }
 
-/// A bar that is up over a full-screen app (`up`) stays while the pointer is on it or one of Crest's windows (its menus and
+/// A bar that is up over a full-screen app (`up`) stays while the pointer is on it or one of Ridge's windows (its menus and
 /// panels) is in front. One that was hidden is not brought back by the pointer alone, which reaches the bottom of a game too.
 fn kept(up: bool, pointer_on: bool, crest_front: bool) -> bool {
     up && (pointer_on || crest_front)
@@ -195,8 +195,8 @@ fn stays_up(monitor: RECT, work: RECT, all: &[RECT]) -> bool {
     work.bottom < monitor.bottom || below(monitor, all)
 }
 
-/// The work area with Crest's own reserved strip given back: the first of `strips` that starts at its bottom and overlaps it
-/// sideways moves the bottom down to the strip's. Another program's band below Crest's still ends it above the edge.
+/// The work area with Ridge's own reserved strip given back: the first of `strips` that starts at its bottom and overlaps it
+/// sideways moves the bottom down to the strip's. Another program's band below Ridge's still ends it above the edge.
 fn own_band_off(work: RECT, strips: &[RECT]) -> RECT {
     match strips.iter().find(|s| s.top == work.bottom && s.left < work.right && s.right > work.left) {
         Some(s) => RECT { bottom: s.bottom, ..work },
@@ -457,12 +457,12 @@ mod tests {
     #[test]
     fn a_bar_up_over_a_full_screen_app_stays_while_it_is_being_used() {
         // A click on the bar closes Start and the game is in front again: the bar stays while the pointer is on it, or one of
-        // Crest's menus or panels is in front, so the click lands (#131).
+        // Ridge's menus or panels is in front, so the click lands (#131).
         assert!(!hides(true, None, 1, true));
         // Once it was hidden, nothing but Start brings it back over the game: the pointer at the bottom of a game does not.
         assert!(kept(false, true, false) == false);
         assert!(kept(true, true, false) && kept(true, false, true));
-        // Up, but the pointer left it and nothing of Crest's is in front: it hides again.
+        // Up, but the pointer left it and nothing of Ridge's is in front: it hides again.
         assert!(!kept(true, false, false));
     }
 
@@ -482,8 +482,8 @@ mod tests {
     #[test]
     fn start_and_windows_menus_hold_the_bar_but_crest_windows_do_not() {
         assert!(held(true, false, false)); // Start open
-        assert!(held(false, true, false)); // a window with no button, not Crest's
-        assert!(!held(false, true, true)); // a Crest window
+        assert!(held(false, true, false)); // a window with no button, not Ridge's
+        assert!(!held(false, true, true)); // a Ridge window
         assert!(!held(false, false, false)); // an app with a button, or the desktop
     }
 
@@ -560,7 +560,7 @@ mod tests {
         let own = r(0, 1036, 1920, 1080);
         assert_eq!(own_band_off(r(0, 0, 1920, 1036), &[own]), screen);
         assert!(!stays_up(screen, own_band_off(r(0, 0, 1920, 1036), &[own]), &[screen])); // auto-hide just turned on, removal on its way
-        assert!(stays_up(screen, own_band_off(r(0, 0, 1920, 992), &[r(0, 992, 1920, 1036)]), &[screen])); // another program's band below Crest's still counts
+        assert!(stays_up(screen, own_band_off(r(0, 0, 1920, 992), &[r(0, 992, 1920, 1036)]), &[screen])); // another program's band below Ridge's still counts
         assert_eq!(own_band_off(r(0, 0, 1920, 1036), &[r(1920, 1036, 3840, 1080)]), r(0, 0, 1920, 1036)); // another monitor's strip
         assert_eq!(blocked_count(&[(screen, own_band_off(r(0, 0, 1920, 1036), &[own]))], &[screen]), 0);
     }
@@ -575,7 +575,7 @@ mod tests {
         let screen = r(0, 0, 1920, 1080);
         assert!(stays_up(f(screen), f(r(0, 48, 1920, 1080)), &[f(screen)])); // another program's band at the top
         assert!(!stays_up(f(screen), f(r(0, 0, 1920, 1032)), &[f(screen)])); // a band at the bottom leaves the top edge as it is
-        // Crest's own top strip is given back.
+        // Ridge's own top strip is given back.
         assert_eq!(own_band_off(f(r(0, 44, 1920, 1080)), &[f(r(0, 0, 1920, 44))]), f(screen));
         assert_eq!(flip(false, screen), screen);
     }

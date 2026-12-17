@@ -98,7 +98,7 @@ fn rows(seen: Vec<Seen>, connected: Option<&str>, saved: &[String]) -> Vec<WifiN
 static GRANTED: AtomicBool = AtomicBool::new(false);
 
 /// Windows' consent as `CheckAccess` reads it, `granted` being the prompt's answer in this run. An unpackaged app may get "not
-/// declared": its click asks Windows, which answers at once when Crest is already allowed.
+/// declared": its click asks Windows, which answers at once when Ridge is already allowed.
 fn access_word(s: AppCapabilityAccessStatus, granted: bool) -> &'static str {
     match s {
         AppCapabilityAccessStatus::Allowed => "allowed",
@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(access_word(C::NotDeclaredByApp, false), "ask");
         assert_eq!(access_word(C::DeniedByUser, false), "denied");
         assert_eq!(access_word(C::DeniedBySystem, false), "denied");
-        // Granted by the prompt in this run: honoured only where an unpackaged Crest reads "not declared".
+        // Granted by the prompt in this run: honoured only where an unpackaged Ridge reads "not declared".
         assert_eq!(access_word(C::NotDeclaredByApp, true), "allowed");
         assert_eq!(access_word(C::UserPromptRequired, true), "ask");
         assert_eq!(access_word(C::DeniedByUser, true), "denied");

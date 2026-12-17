@@ -72,7 +72,7 @@ export const MATERIAL_NAMES: Record<string, string> = {
   Crop: "crop",
   Crosshair: "my_location",
   CurrencyDollar: "attach_money",
-  // DepotIcon, GpuIcon and RamIcon are Crest's own (icons.tsx), drawn by make() and mapped here like Phosphor's.
+  // DepotIcon, GpuIcon and RamIcon are Ridge's own (icons.tsx), drawn by make() and mapped here like Phosphor's.
   DepotIcon: "trending_up",
   DeviceMobile: "mobile",
   DotsNine: "apps",
@@ -221,12 +221,12 @@ export const MATERIAL_NAMES: Record<string, string> = {
 
 /**
  * Phosphor's in both styles: no Material Symbol is a git branch, a safe or a code file, GitHub's mark is a brand, and IconBase is
- * not an icon but the base Crest's own icons are drawn on (icons.tsx).
+ * not an icon but the base Ridge's own icons are drawn on (icons.tsx).
  */
 export const KEEP_PHOSPHOR = ["FileCode", "GitBranch", "GithubLogo", "IconBase", "Vault"];
 
 /**
- * The icons Crest draws at Phosphor's regular weight, given or by default, which Material draws at weight 300: a 1 px stroke at
+ * The icons Ridge draws at Phosphor's regular weight, given or by default, which Material draws at weight 300: a 1 px stroke at
  * 16 px, like the taskbar's glyphs. The bar's tool buttons (toolInfo.ts), Windows buttons, quick panel, tray, menus and Wi-Fi list, a device on the
  * Bluetooth page (statusIcons.ts through btIcon), a resting widget (partInfo.ts), the prompter's reader and the sunset in the weather.
  */

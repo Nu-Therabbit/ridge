@@ -25,7 +25,7 @@ test("over a white backdrop Liquid Glass + shows at most what Glass shows there 
   near(plusTarget([0, 0, 0, 0.78], 0.78), 0.0395, 1e-4); // Dark at Transparency 0
   near(plusTarget([0, 0, 0, 0.59], 0.59), 0.1413, 1e-4); // Dark at Transparency 100
   assert.ok(white(plusTarget([0, 0, 0, 0.78], 0.78)) > 11.7);
-  assert.ok(white(plusTarget([0, 0, 0, 0.59], 0.59)) > 5.4); // Crest's clearest point: text 4.5:1, labels 3:1
+  assert.ok(white(plusTarget([0, 0, 0, 0.59], 0.59)) > 5.4); // Ridge's clearest point: text 4.5:1, labels 3:1
   assert.equal(plusTarget([0, 0, 0, 1], 1), 0);
   assert.equal(plusTarget([0, 0, 0, 0], 0), 1);
 });

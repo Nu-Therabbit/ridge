@@ -5,7 +5,7 @@ import { MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
 
-test("the target is the tool's pick, then the setting, then Crest's language, then English", () => {
+test("the target is the tool's pick, then the setting, then Ridge's language, then English", () => {
   assert.equal(targetOf("fr", "de", "it"), "fr");
   assert.equal(targetOf("", "de", "it"), "de");
   assert.equal(targetOf("", "", "pt-BR"), "pt");

@@ -1,11 +1,11 @@
 import { t } from "../../../i18n";
 import { taskbar } from "../../../platform/services";
-import { CrestMenu, Row } from "./BarMenu";
+import { RidgeMenu, Row } from "./BarMenu";
 import { holdBriefly } from "./hold";
 
 /**
- * The hotspot button's right-click menu: Windows' Mobile hotspot page, where its name, password and band are seen and changed (Crest
- * reads none of them), then the Crest menu's rows.
+ * The hotspot button's right-click menu: Windows' Mobile hotspot page, where its name, password and band are seen and changed (Ridge
+ * reads none of them), then the Ridge menu's rows.
  */
 export function HotspotMenu({ close }: { close: () => void }) {
   return (
@@ -19,7 +19,7 @@ export function HotspotMenu({ close }: { close: () => void }) {
         }}
       />
       <div className="h-px bg-separator my-1" />
-      <CrestMenu close={close} />
+      <RidgeMenu close={close} />
     </>
   );
 }

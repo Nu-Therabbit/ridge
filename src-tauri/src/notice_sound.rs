@@ -1,4 +1,4 @@
-//! The sound file Crest plays for notices when the user picks one of their own (issue #31). It is copied into Crest's
+//! The sound file Ridge plays for notices when the user picks one of their own (issue #31). It is copied into Ridge's
 //! data folder, so the notice keeps its sound when the original is moved or deleted, and the page reads it back as
 //! bytes to decode with Web Audio: no file URL, and nothing to open in the page's security rules.
 

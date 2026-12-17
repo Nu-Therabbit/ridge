@@ -18,7 +18,7 @@ pub fn taskbar_hello(app: AppHandle, window: WebviewWindow) -> bool {
 }
 
 /// A click on the bar's Notification centre button, or on Unread when Windows has no app for it, opens Windows 11's notification
-/// centre; every bar's clock opens Crest's notices and calendar instead.
+/// centre; every bar's clock opens Ridge's notices and calendar instead.
 #[tauri::command]
 pub fn taskbar_calendar() -> Result<(), String> {
     crate::open_url("ms-actioncenter:")

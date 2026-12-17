@@ -1,4 +1,4 @@
-// The rules of the panel above Crest's bar: what it shows, which tools open in it, how big it is, and where an icon dragged onto
+// The rules of the panel above Ridge's bar: what it shows, which tools open in it, how big it is, and where an icon dragged onto
 // the bar lands. Pure, so they can be tested without the app around them.
 
 import { DOCK_HEIGHT } from "../../notch/geometry.ts";
@@ -184,7 +184,7 @@ export function pageAfter(page: QuickPage | null, quick: { wifi: boolean | null;
 export const toolPanelSize = (size: { w: number; h: number }) => ({ w: size.w, h: size.h - DOCK_HEIGHT });
 
 /**
- * The size in unzoomed CSS px whose box, drawn at Crest's scale (`zoom`), fits `room`: each side lowered to fit, and rounded down
+ * The size in unzoomed CSS px whose box, drawn at Ridge's scale (`zoom`), fits `room`: each side lowered to fit, and rounded down
  * so the drawn box stays inside the room.
  */
 export const fitPanel = (size: { w: number; h: number }, room: { w: number; h: number }, zoom: number) => ({

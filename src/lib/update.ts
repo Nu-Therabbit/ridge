@@ -2,15 +2,20 @@ import { askNotch } from "./tauriTransport";
 import { isNotchWindow } from "./windowKind";
 import { createStore } from "./store";
 import { settings } from "../settings/store";
-import { build, dailyCount, fetchChangelog, updater, type ChangelogEntry, type UpdateHandle } from "../platform/services";
+import { build, fetchChangelog, updater, type ChangelogEntry, type UpdateHandle } from "../platform/services";
 import { isLinux, isNative } from "../platform/native";
-import { countCheck } from "./dailyCount";
 
 /*
  * Updates: check (anonymously, only the latest.json of the newest GitHub release), show the
  * version, download + install only on click. Signed: the app only installs updates with a
  * valid signature (key in tauri.conf.json → plugins.updater.pubkey).
  */
+
+/**
+ * Off until Ridge has its own release feed and signing key: nothing is checked, and tauri.conf.json holds no endpoint.
+ * The browser demo keeps its mock update.
+ */
+export const updatesOn = !isNative;
 
 type Phase = "idle" | "checking" | "current" | "available" | "downloading" | "error";
 
@@ -37,7 +42,7 @@ export async function checkForUpdate() {
   // The notch keeps what it found, to install it later: the settings window asks it.
   if (!isNotchWindow) return askNotch({ kind: "checkUpdate" });
   // Store policy: the Store build never looks for updates anywhere else, not even on the automatic check.
-  if (isLinux || (await build.info()).store) return;
+  if (!updatesOn || isLinux || (await build.info()).store) return;
   const phase = update.get().phase;
   if (phase === "checking" || phase === "downloading") return;
   update.set((s) => ({ ...s, phase: "checking" }));
@@ -77,16 +82,5 @@ export function startUpdateWatch() {
   const auto = () => settings.get().updates.auto && void checkForUpdate();
   setTimeout(auto, 15_000);
   setInterval(auto, EVERY);
-  // Never in the web demo or the showcase (no Tauri there) nor under the dev server.
-  if (!isNative || import.meta.env.DEV) return;
-  const count = async () => {
-    const day = await countCheck(settings.get().updates.count, counted.get().day, new Date(), dailyCount);
-    if (day !== counted.get().day) counted.set({ day });
-  };
-  setTimeout(count, 10_000);
-  // Hourly, so a PC left on past midnight UTC counts the new day.
-  setInterval(count, 60 * 60 * 1000);
 }
 
-/** The last UTC day the daily count was counted on (dailyCount.ts). */
-const counted = createStore<{ day: string | null }>({ day: null }, { persist: "dailyCount" });

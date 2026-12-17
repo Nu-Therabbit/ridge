@@ -1,20 +1,20 @@
 //! Keep room for the notch (#63, Windows only): with the option on, each monitor that keeps a strip has one on the notch's edge,
 //! as deep as the closed notch reaches in, so maximized windows start beside it. An appbar takes the whole width of its edge, so the
 //! strip runs across the monitor. The strips are appbars as the docked bars' are (taskbar/reserve.rs `Appbars`: the same
-//! registration, burst guard and record), kept on a thread of their own, since they are wanted with Crest's bar off too.
+//! registration, burst guard and record), kept on a thread of their own, since they are wanted with Ridge's bar off too.
 //!
 //! The page says which monitors keep one and how far the closed surface reaches in from the edge, in its CSS px (src/notch/room.ts);
 //! here that becomes physical px at each monitor's DPI with the panel scale and Text size (`wants`). Windows puts the strip past the
 //! appbars already on that edge (Windows' taskbar), and it ends where the notch ends (reserve.rs `edge_band`); where those already
-//! reach as far, no strip is kept, never an empty one. Where one of Crest's bars stands on the same edge of a monitor (only the
+//! reach as far, no strip is kept, never an empty one. Where one of Ridge's bars stands on the same edge of a monitor (only the
 //! capsule floats on the bar's edge) the notch keeps no strip there, whether the bar reserves or floats: two appbars on one edge
 //! stack in the order they registered and answer each other, and a floating bar hangs from the work area's edge, so it would drop
 //! below the notch's strip.
 //! The page reads its monitors with these strips given back (`with_own`), so the notch keeps hanging from the edge it had.
 //!
 //! An appbar never keeps a full-screen window off: games and F11 cover the strip, and ABN_FULLSCREENAPP is left alone. Turning the
-//! option off and Crest's exit remove the strips. After a crash the space may stay taken until Explorer notices the appbar's window is
-//! gone; Crest's next start removes what the record `notch-appbars` lists (explorer.rs `give_back_notch`), as do the bar's guard
+//! option off and Ridge's exit remove the strips. After a crash the space may stay taken until Explorer notices the appbar's window is
+//! gone; Ridge's next start removes what the record `notch-appbars` lists (explorer.rs `give_back_notch`), as do the bar's guard
 //! (while it runs) and the uninstaller.
 
 use std::cell::Cell;
@@ -37,7 +37,7 @@ use crate::taskbar::{bar, explorer};
 static NOTCH: Appbars = Appbars::new(true, moved);
 /// What the page asked for last (`wish`).
 static WISH: Mutex<Wish> = Mutex::new(Wish { strips: Vec::new(), zoom: 1.0, top: true });
-/// Crest is quitting: no strip is wanted any more (`shutdown`).
+/// Ridge is quitting: no strip is wanted any more (`shutdown`).
 static STOPPED: AtomicBool = AtomicBool::new(false);
 /// The thread's window, 0 until it exists.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -81,7 +81,7 @@ pub(crate) fn wish(strips: Vec<(String, f64)>, zoom: f64, top: bool) {
     refresh();
 }
 
-/// Something the strips depend on changed (the Text size, Crest's bar's strips): the thread looks again. Any thread: it only posts.
+/// Something the strips depend on changed (the Text size, Ridge's bar's strips): the thread looks again. Any thread: it only posts.
 pub(crate) fn refresh() {
     post(ASK);
 }
@@ -97,12 +97,12 @@ fn post(flags: usize) {
     }
 }
 
-/// Starts the thread, at Crest's start: its first round removes what a crashed run left, whether the option is on or not.
+/// Starts the thread, at Ridge's start: its first round removes what a crashed run left, whether the option is on or not.
 pub(crate) fn start() {
     std::thread::spawn(|| unsafe { run() });
 }
 
-/// Crest quits: every strip goes, from the record, and none is registered again.
+/// Ridge quits: every strip goes, from the record, and none is registered again.
 pub(crate) fn shutdown() {
     STOPPED.store(true, Ordering::SeqCst);
     WISH.lock().unwrap_or_else(|e| e.into_inner()).strips.clear();
@@ -120,11 +120,11 @@ unsafe fn run() {
     unsafe {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::SeqCst);
         let Ok(instance) = GetModuleHandleW(None) else { return };
-        let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("CrestNotchStrip"), ..Default::default() };
+        let class = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: w!("RidgeNotchStrip"), ..Default::default() };
         RegisterClassW(&class);
         // Top-level and hidden, for the broadcasts (TaskbarCreated, display and work area changes); never shown or activated.
         let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let Ok(window) = CreateWindowExW(style, w!("CrestNotchStrip"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
+        let Ok(window) = CreateWindowExW(style, w!("RidgeNotchStrip"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance.into()), None)
         else {
             eprintln!("notch strip: window failed, no strip kept");
             return;
@@ -150,7 +150,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE => post(ASK),
         // A restarted Explorer knows no appbar: each kept one registers again.
         m if m != 0 && m == TASKBAR_CREATED.load(Ordering::SeqCst) => post(ASK | RENEW),
-        // The thread's window stays while Crest runs.
+        // The thread's window stays while Ridge runs.
         WM_CLOSE => {}
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
@@ -204,7 +204,7 @@ fn monitors() -> Vec<Screen> {
 }
 
 /// The strips wanted: one per monitor of `wish` that is `present`, its reach (CSS px) times `zoom` (panel scale and Text size) at that
-/// monitor's DPI. None on a monitor with one of Crest's bars on the same edge (`bar_monitors`, already of that edge only), nor where
+/// monitor's DPI. None on a monitor with one of Ridge's bars on the same edge (`bar_monitors`, already of that edge only), nor where
 /// what already stands on the edge (Windows' taskbar, another appbar; the work area with the notch's `own` strips given back) reaches
 /// as far as the notch: Windows would leave an empty strip.
 pub(crate) fn wants(wish: &[(String, f64)], present: &[Screen], zoom: f64, top: bool, bar_monitors: &[RECT], own: &[RECT]) -> Vec<Want> {

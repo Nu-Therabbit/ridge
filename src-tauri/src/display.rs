@@ -5,11 +5,11 @@
 //! borderless window behind it counts too. The rules answer keep, line or hide: Rust hides the
 //! window itself and emits `notch://screen` so the frontend can draw the line. `notch://fullscreen`
 //! still reports a full-screen foreground for gaming mode. On every new foreground window "always
-//! on top" is reapplied in case another app put itself above. Crest's bars (Windows) get the full-screen reading of the window
+//! on top" is reapplied in case another app put itself above. Ridge's bars (Windows) get the full-screen reading of the window
 //! in front of their own monitors (taskbar/front.rs) and are raised before the notch.
 //!
-//! The hide hotkey (shell.rs) hides Crest on top of that until it is pressed again, the notch is
-//! opened from the tray, Crest is launched again or "raise now" runs. Opening on purpose also shows Crest over a "hide" rule
+//! The hide hotkey (shell.rs) hides Ridge on top of that until it is pressed again, the notch is
+//! opened from the tray, Ridge is launched again or "raise now" runs. Opening on purpose also shows Ridge over a "hide" rule
 //! until the notch closes; the floating timer hides and shows with the notch, and also hides while a window on its own monitor
 //! calls for the line or hiding (until another window comes to front after it was opened).
 //!
@@ -233,7 +233,7 @@ pub struct MonitorInfo {
     /// right or bottom edge's notch a pixel short of the screen's edge.
     width: f64,
     height: f64,
-    /// Work area (without taskbar and Crest's bar) in CSS px: top below the monitor's top edge, and height.
+    /// Work area (without taskbar and Ridge's bar) in CSS px: top below the monitor's top edge, and height.
     work_top: f64,
     work_height: f64,
     /// The work area's left edge from the monitor's left, and its width (a taskbar on the left or right), in CSS px.
@@ -266,7 +266,7 @@ fn named_monitors(window: &WebviewWindow) -> Vec<(String, tauri::Monitor)> {
 pub fn display_monitors(window: WebviewWindow, state: State<'_, DisplayState>) -> Vec<MonitorInfo> {
     let zoom = state.config.lock().unwrap().zoom * crate::text_scale::get();
     let primary = window.primary_monitor().ok().flatten().map(|m| *m.position());
-    // Crest's bar stands on every monitor's work area and takes its band off each, on the bar's edge, in the notch's CSS px.
+    // Ridge's bar stands on every monitor's work area and takes its band off each, on the bar's edge, in the notch's CSS px.
     #[cfg(windows)]
     let (band, top) = (crate::taskbar::bar::band() / zoom, crate::taskbar::bar::top());
     named_monitors(&window)
@@ -457,7 +457,7 @@ fn show_quietly(window: &WebviewWindow) {
 #[cfg(not(windows))]
 fn show_quietly(_window: &WebviewWindow) {}
 
-/// "Raise now": shows Crest if the hide hotkey hid it and puts it on top of the topmost windows, or with Behind on back under every
+/// "Raise now": shows Ridge if the hide hotkey hid it and puts it on top of the topmost windows, or with Behind on back under every
 /// window (`restack`).
 #[tauri::command]
 pub fn display_raise(app: AppHandle) {
@@ -543,7 +543,7 @@ pub(crate) fn stack(window: &WebviewWindow) {
 }
 
 /// While the notch rests below (`BOTTOM`), any move of it in the z-order goes to the bottom instead: a click activates it, which
-/// would bring it up, and so would a raise of Crest's own or of tao's.
+/// would bring it up, and so would a raise of Ridge's own or of tao's.
 #[cfg(windows)]
 unsafe extern "system" fn below_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == WM_WINDOWPOSCHANGING && BOTTOM.load(Ordering::Relaxed) {
@@ -631,7 +631,7 @@ fn subclass_out_of_alt_tab(hwnd: HWND) {
     }
 }
 
-/// Keeps one of Crest's windows other than settings out of Alt+Tab and Task View (#78). Called before the window's first show:
+/// Keeps one of Ridge's windows other than settings out of Alt+Tab and Task View (#78). Called before the window's first show:
 /// on the main thread it runs at once, from another thread it is queued in the same order as any show() that thread sends later.
 #[cfg(windows)]
 pub(crate) fn keep_out_of_alt_tab(window: &WebviewWindow) {
@@ -679,7 +679,7 @@ pub async fn display_apps() -> Vec<RunningApp> {
     Vec::new()
 }
 
-/// Hide hotkey: hides Crest, or shows it again.
+/// Hide hotkey: hides Ridge, or shows it again.
 pub fn toggle_user_hidden(app: &AppHandle) {
     let state = app.state::<DisplayState>();
     let now = !state.user_hidden.load(Ordering::Relaxed);
@@ -687,7 +687,7 @@ pub fn toggle_user_hidden(app: &AppHandle) {
     sync(app);
 }
 
-/// "Raise now" and a second launch (which opens the settings window, not the notch): bring back a Crest hidden with the
+/// "Raise now" and a second launch (which opens the settings window, not the notch): bring back a Ridge hidden with the
 /// hotkey. Not `unhide`: nothing opens, so a "hide" rule keeps its say.
 pub fn bring_back(app: &AppHandle) {
     if app.state::<DisplayState>().come_back() {
@@ -695,7 +695,7 @@ pub fn bring_back(app: &AppHandle) {
     }
 }
 
-/// Opening from the tray, the open hotkey or the launcher brings back a Crest hidden with the hotkey, and shows it
+/// Opening from the tray, the open hotkey or the launcher brings back a Ridge hidden with the hotkey, and shows it
 /// over a "hide" rule until the notch closes again.
 pub fn unhide(app: &AppHandle) {
     let state = app.state::<DisplayState>();
@@ -1039,7 +1039,7 @@ impl Known {
 }
 
 #[cfg(windows)]
-/// The window the rules read: the one in front, unless that is one of Crest's bars (`is_bar`) or the notch's own window (`own`),
+/// The window the rules read: the one in front, unless that is one of Ridge's bars (`is_bar`) or the notch's own window (`own`),
 /// which a click on it or one of its menus brings to front. The rules then stay on the window in front `before` it, as the bars'
 /// lists do (tasks.rs): read as the window in front, the notch would answer for whatever is behind it (#111).
 fn ruled_front(foreground: HWND, own: HWND, is_bar: bool, before: HWND) -> HWND {
@@ -1088,8 +1088,8 @@ pub(crate) fn switcher(hwnd: HWND) -> bool {
 }
 
 #[cfg(windows)]
-/// Whether a window fills `monitor` as a full-screen app, for Crest's bars (taskbar/front.rs): `read_foreground`'s reading
-/// without the rules' names. False for an invalid window, one of Crest's, one that is not a `candidate`, one on another
+/// Whether a window fills `monitor` as a full-screen app, for Ridge's bars (taskbar/front.rs): `read_foreground`'s reading
+/// without the rules' names. False for an invalid window, one of Ridge's, one that is not a `candidate`, one on another
 /// monitor, or Windows' window switcher (`switcher`: a bar hidden and shown again around Alt+Tab could take the front from it,
 /// #146). `exclusive` is Windows' exclusive full screen, which it reports of the foreground only.
 pub(crate) fn fills(hwnd: HWND, monitor: HMONITOR, exclusive: bool) -> bool {
@@ -1436,7 +1436,7 @@ mod tests {
     #[test]
     fn the_rules_show_the_notch_through_tao_so_its_visible_flag_follows() {
         // Shown by a raw ShowWindow, tao still thought the notch hidden, and its next flag change (click-through as the pointer
-        // moves, always on top) hid it for good, until Crest restarted (#130).
+        // moves, always on top) hid it for good, until Ridge restarted (#130).
         let code = include_str!("display.rs");
         let sync = &code[code.find("fn sync(app: &AppHandle)").unwrap()..];
         let sync = &sync[..sync.find("\n}").unwrap()];
@@ -1483,7 +1483,7 @@ mod tests {
         let (tool, app, through) = (WS_EX_TOOLWINDOW.0 as isize, WS_EX_APPWINDOW.0 as isize, (WS_EX_TRANSPARENT | WS_EX_LAYERED).0 as isize);
         // SetWindowLong cannot set WS_EX_TOPMOST and the system may adjust WINDOWEDGE: only these bits are compared.
         let bits = |hwnd| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & (tool | app | through);
-        let hwnd = unsafe { CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("Crest Alt+Tab test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        let hwnd = unsafe { CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("Ridge Alt+Tab test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
         subclass_out_of_alt_tab(hwnd);
         assert_eq!(bits(hwnd), tool, "forced at once");
         unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, app | through) };

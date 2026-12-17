@@ -94,7 +94,7 @@ export function useBarSurface(
     plain,
     ink,
     radius,
-    // One device px inside the panel's zoom (Crest's Scale); no white ring over forced colours' own.
+    // One device px inside the panel's zoom (Ridge's Scale); no white ring over forced colours' own.
     panel: look === "plus" ? { ink, rim: (!forced && plusPanelRim(themes.glassRim, 1 / (dpr * (behavior.scale / 100)))) || undefined } : undefined,
     glass: on && boxes.length ? { shape, boxes, radius, veil, dark, look } : null,
   };
@@ -114,7 +114,7 @@ export function BarGlass({ style, ...props }: Props & { style?: MotionStyle }) {
   now.current = { ...props, reduced, edge };
   const redraw = useRef(() => {});
   // Liquid Glass + links its own program, so turning it on or off sets the canvas up again, as for a slide (the same canvas gives back
-  // the same context, and `stop` loses it only once the canvas is gone). Crest's and Material's Glass share one, and keep it.
+  // the same context, and `stop` loses it only once the canvas is gone). Ridge's and Material's Glass share one, and keep it.
   useLayoutEffect(() => {
     const g = startBarGlass(canvas.current!, now);
     redraw.current = g.redraw;

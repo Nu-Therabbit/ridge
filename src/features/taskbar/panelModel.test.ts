@@ -187,7 +187,7 @@ test("the pinned tools that work in the bar's window open in its panel too, with
   for (const id of own) assert.equal(BAR_TOOLS.includes(id), false, id);
 });
 
-test("the main bar's clock opens a panel of its own in the bar, Crest's notices over its calendar", () => {
+test("the main bar's clock opens a panel of its own in the bar, Ridge's notices over its calendar", () => {
   const clock: PanelContent = { kind: "clock" };
   assert.equal(opensInBar(clock), true);
   assert.equal(panelKey(clock), "clock");

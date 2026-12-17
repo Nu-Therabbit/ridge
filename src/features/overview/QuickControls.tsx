@@ -130,7 +130,7 @@ export function RadioDisc({ kind, on, children }: { kind: "wifi" | "bluetooth"; 
   );
 }
 
-/** A round switch: its Phosphor icon (filled when on), or a glyph of Crest's own drawn as it is. */
+/** A round switch: its Phosphor icon (filled when on), or a glyph of Ridge's own drawn as it is. */
 function Switch({ icon: I, glyph, hue, label, on, busy, onToggle }: { icon?: Icon; glyph?: ReactNode; hue: Hue; label: string; on: boolean; busy: boolean; onToggle: () => void }) {
   const look = discLook(design.use(), hue, on);
   return (

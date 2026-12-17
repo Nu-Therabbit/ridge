@@ -19,12 +19,12 @@ export interface AnswerContext {
 // Calc answers only text that asks for working out, a digit with an operator or a conversion word: "12", "100 usd" or "pi" alone
 // are only typed, and a row repeating them would push the apps down.
 const DIGIT = /\d/;
-// The conversion words Calc reads (engine.ts CONVERT), in Crest's languages written in Latin letters.
+// The conversion words Calc reads (engine.ts CONVERT), in Ridge's languages written in Latin letters.
 const WORK = /[+\-*/^%×÷()]|\b(in|to|as|into|en|vers|em|para|nach)\b/i;
 /** A date as file names carry it ("2026-11-26"): the dashes are no sum, and Enter belongs to the file. */
 const DATE = /^\d{4}-\d{1,2}-\d{1,2}\b/;
 
-/** Words for the time and the small words around a city, in Crest's languages; what is left is the city. */
+/** Words for the time and the small words around a city, in Ridge's languages; what is left is the city. */
 const TIME_WORDS = new Set(["time", "ora", "orario", "hora", "horario", "heure", "uhrzeit", "zeit", "время", "時間", "時刻", "时间", "समय", "الوقت", "الساعة"]);
 const LINKS = new Set(["in", "a", "at", "en", "de", "di", "em", "no", "na", "в", "во", "के", "में", "في", "の", "在"]);
 

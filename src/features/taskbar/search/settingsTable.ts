@@ -13,7 +13,7 @@ export type SettingSpec = { id: SettingId; names: readonly string[]; section: st
 );
 type NumberSpec = SettingSpec & { kind: "number" };
 
-/** How the names are read: t() and Crest's other languages (searchNames in the panel), and the themes a theme's name picks from. */
+/** How the names are read: t() and Ridge's other languages (searchNames in the panel), and the themes a theme's name picks from. */
 export interface NamesContext {
   tr: Tr;
   others: (key: string) => readonly string[];
@@ -75,7 +75,7 @@ function parse(query: string): { words: string[]; value: number | null } {
 
 const both = (key: string, ctx: NamesContext) => fold([ctx.tr(key), ...ctx.others(key)].join(" "));
 
-/** Whether a word of the text is a colour's name, in any of Crest's languages, or the text is a #rrggbb code. */
+/** Whether a word of the text is a colour's name, in any of Ridge's languages, or the text is a #rrggbb code. */
 export function isColourQuery(query: string, ctx: NamesContext): boolean {
   if (/^#[0-9a-f]{6}$/i.test(query.trim())) return true;
   const names = new Set(COLOUR_KEYS.flatMap((k) => both(k, ctx).split(" ")));

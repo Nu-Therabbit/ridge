@@ -50,7 +50,7 @@ const MAX_SLOTS: usize = 64;
 /// Layered and transparent: mouse input passes to whatever lies below, across threads and processes, so WebView2's input
 /// window under the card keeps the pointer (`HTTRANSPARENT` alone only reaches windows of the same thread).
 const POPUP_EX: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0);
-const CLASS: PCWSTR = w!("CrestPreview");
+const CLASS: PCWSTR = w!("RidgePreview");
 static REGISTER: Once = Once::new();
 
 /// One thumbnail: its popup and DWM's handle.
@@ -180,7 +180,7 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
         REGISTER.call_once(|| {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS, ..Default::default() });
         });
-        let hwnd = CreateWindowExW(POPUP_EX, CLASS, w!("Crest preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(instance.into()), None).ok()?;
+        let hwnd = CreateWindowExW(POPUP_EX, CLASS, w!("Ridge preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(instance.into()), None).ok()?;
         let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA).and_then(|_| SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)).and_then(|_| {
             let corner = DWMWCP_ROUNDSMALL;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);

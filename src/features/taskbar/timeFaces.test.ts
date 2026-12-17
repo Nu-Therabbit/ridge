@@ -1,4 +1,4 @@
-// The time faces as source text: the rules that keep them still while the bar rests, steady in width and on Crest's motion, which no
+// The time faces as source text: the rules that keep them still while the bar rests, steady in width and on Ridge's motion, which no
 // node test can watch while they draw.
 
 import { test } from "node:test";

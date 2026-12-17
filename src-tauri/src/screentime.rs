@@ -5,11 +5,11 @@
 //! The time in front counts between two inputs of the keyboard or the mouse: a gap of AWAY or more counts for nothing, a shorter one
 //! counts whole, and the stretch after the last input counts only once input comes back within AWAY. A full-screen app counts without
 //! input (a film, a game played with a controller); a locked session, a screen turned off and a sleeping PC never count. The desktop is
-//! no app, and Start, Windows' flyouts and Crest's own windows keep the app before them (taskbar/front.rs `Fg`). No window title is
+//! no app, and Start, Windows' flyouts and Ridge's own windows keep the app before them (taskbar/front.rs `Fg`). No window title is
 //! ever read: only the process's exe, its name as shown and its path.
 //!
 //! One file per local day in the `screentime` folder of the portable copy's data folder or, installed, of the local app data, never
-//! the roaming profile. It is written every FLUSH while something changed, at a new day, when recording stops and as Crest quits,
+//! the roaming profile. It is written every FLUSH while something changed, at a new day, when recording stops and as Ridge quits,
 //! under the lock that also guards a deletion, so a write never brings back what was just deleted. Days older than KEEP_DAYS go.
 
 #![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
@@ -335,7 +335,7 @@ fn tick(app: Option<Option<App>>, idle: Option<u64>, full: bool, flush: bool) {
     }
 }
 
-/// Stops recording and writes what it counted: from the notch's switch, and as Crest quits (lib.rs). A second call finds nothing.
+/// Stops recording and writes what it counted: from the notch's switch, and as Ridge quits (lib.rs). A second call finds nothing.
 pub(crate) fn stop() {
     let run = RUN.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(run) = run {
@@ -464,7 +464,7 @@ mod platform {
     }
 
     /// What the window in front stands for: the desktop, or an app whose path cannot be read (a protected process), is no app;
-    /// None keeps the app before (Start, a flyout, a Crest window).
+    /// None keeps the app before (Start, a flyout, a Ridge window).
     fn app_of(hwnd: HWND) -> Option<Option<App>> {
         // SAFETY: no arguments.
         match Fg::of(hwnd, unsafe { GetCurrentProcessId() }) {
@@ -564,7 +564,7 @@ mod platform {
                 let mut ticks = 0i64;
                 // Dropping the sender ends the wait at once.
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(Duration::from_secs(TICK as u64)) {
-                    // Crest itself keeps the app before it. A pool of its own per turn: this thread lives as long as the recording,
+                    // Ridge itself keeps the app before it. A pool of its own per turn: this thread lives as long as the recording,
                     // and what AppKit autoreleases would otherwise pile up until then.
                     let app = match objc2::rc::autoreleasepool(|_| crate::macos::frontmost_app()) {
                         Some((_, _, pid)) if pid == own => None,
