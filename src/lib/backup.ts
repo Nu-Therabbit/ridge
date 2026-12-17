@@ -248,6 +248,8 @@ function sanitizeSettingsProviders(raw: Record<string, unknown>, stripApproval: 
  */
 function sanitizeSettings(raw: Record<string, unknown>): Record<string, unknown> {
   const s: Record<string, unknown> = { ...raw };
+  // A backup from before the base currency moved out of `trading` keeps it.
+  if (!("currency" in s) && isRecord(s.trading) && typeof s.trading.base === "string") s.currency = { base: s.trading.base };
   for (const key of REMOVED_SETTINGS_KEYS) delete s[key];
 
   // Entries without an id would make the settings fail to load, and then every default (Ask on among them) would apply.

@@ -13,7 +13,6 @@ const FILES = [
   "features/themes/ThemeSettings.tsx",
   "features/now-playing/MusicSettings.tsx",
   "features/window/WindowSettings.tsx",
-  "features/trading/TradingSettings.tsx",
   "features/calendar/CalendarSettings.tsx",
   "features/notices/NoticesSettings.tsx",
   "features/water/WaterSettings.tsx",
@@ -21,15 +20,11 @@ const FILES = [
   "features/breaks/BreaksSettings.tsx",
   "features/settings/BackupSettings.tsx",
   "features/settings/ResourcesSettings.tsx",
-  "features/plugins/PluginSettings.tsx",
   "notch/SizeSettings.tsx",
   "notch/EdgeSettings.tsx",
   "features/usage/ForecastSettings.tsx",
   "features/timer/LookSettings.tsx",
   "features/launcher/LauncherSettings.tsx",
-  "features/files/FilesSettings.tsx",
-  "features/files/LicenseRows.tsx",
-  "features/pomelo/PomeloSettings.tsx",
   "features/clipboard/ClipboardSettings.tsx",
   "features/translate/TranslateSettings.tsx",
   "features/notes/NotesSettings.tsx",
@@ -41,6 +36,7 @@ const FILES = [
   "features/cloudflare/CloudflareSettings.tsx",
   "features/taskbar/TaskbarSettings.tsx",
   "features/taskbar/WidgetsPage.tsx",
+  "features/convert/ConvertSettings.tsx",
 ];
 
 const read = (file: string) => readFileSync(join(import.meta.dirname, "../..", file), "utf8");

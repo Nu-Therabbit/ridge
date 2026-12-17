@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPendingRestore, collectBackup, PENDING_KEY, readBackup, scheduleRestore, type StorageLike } from "./backup.ts";
+import { applyPendingRestore, BACKUP_FORMAT, collectBackup, PENDING_KEY, readBackup, scheduleRestore, type StorageLike } from "./backup.ts";
 import { CLOSED_DEFAULTS, normalizeClosed } from "../notch/row/parts.ts";
 import { normalizeTaskbar } from "../features/taskbar/model.ts";
 import { normalizeNotices } from "../features/notices/rules.ts";
@@ -474,4 +474,16 @@ test("a removed module's parts and download alerts load off from an import, even
   const kept = importedSettings({ tools: [null, 3, { enabled: true }, { id: 7 }, { id: "notes", enabled: true }] }).tools as unknown[];
   assert.deepEqual(kept[0], { id: "notes", enabled: true });
   assert.ok(kept.every((t) => typeof t === "object" && t !== null && typeof (t as { id: unknown }).id === "string"));
+});
+
+test("a backup from before the base currency left the Depot's settings keeps the currency", () => {
+  const read = (settings: object) => {
+    const r = readBackup(JSON.stringify({ app: "Ridge", format: BACKUP_FORMAT, version: "1.0.0", created: new Date(0).toISOString(), data: { "notch:settings": settings } }));
+    assert.ok("backup" in r);
+    return r.backup.data["notch:settings"] as Record<string, unknown>;
+  };
+  const old = read({ trading: { env: "live", base: "USD" } });
+  assert.deepEqual(old.currency, { base: "USD" });
+  assert.equal("trading" in old, false);
+  assert.deepEqual(read({ trading: { base: "USD" }, currency: { base: "GBP" } }).currency, { base: "GBP" });
 });

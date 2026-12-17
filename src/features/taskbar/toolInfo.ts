@@ -14,10 +14,8 @@ import {
   Cpu,
   Drop,
   Eyedropper,
-  Files,
   Gauge,
   GlobeHemisphereWest,
-  ImageSquare,
   MagnifyingGlass,
   MusicNotesSimple,
   NotePencil,
@@ -31,7 +29,6 @@ import {
   Waveform,
   type Icon,
 } from "../../ui/iconset";
-import { DepotIcon } from "../../ui/icons";
 import type { Hue } from "../themes/hues";
 
 export const toolInfo: Record<string, { label: string; icon: Icon; hue?: Hue }> = {
@@ -42,7 +39,6 @@ export const toolInfo: Record<string, { label: string; icon: Icon; hue?: Hue }> 
   clipboard: { label: "Zwischenablage", icon: ClipboardText, hue: "teal" },
   shelf: { label: "Ablage", icon: Tray, hue: "amber" },
   convert: { label: "Converter", icon: ArrowsLeftRight, hue: "rose" },
-  trading: { label: "Depot", icon: DepotIcon, hue: "emerald" },
   usage: { label: "AI-Nutzung", icon: Gauge, hue: "purple" },
   system: { label: "Hardware", icon: Cpu, hue: "red" },
   water: { label: "Wasser", icon: Drop, hue: "cyan" },
@@ -58,8 +54,6 @@ export const toolInfo: Record<string, { label: string; icon: Icon; hue?: Hue }> 
   teleprompter: { label: "Prompter", icon: Scroll, hue: "amber" },
   agents: { label: "Agents", icon: Robot, hue: "indigo" },
   calc: { label: "Rechner", icon: Calculator, hue: "indigo" },
-  wallpapers: { label: "Hintergründe", icon: ImageSquare, hue: "sky" },
   translate: { label: "Übersetzen", icon: Translate, hue: "cyan" },
-  files: { label: "Dateien", icon: Files, hue: "lime" },
   find: { label: "Auf dem Bildschirm suchen", icon: MagnifyingGlass },
 };

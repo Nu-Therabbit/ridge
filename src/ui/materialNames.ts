@@ -72,8 +72,7 @@ export const MATERIAL_NAMES: Record<string, string> = {
   Crop: "crop",
   Crosshair: "my_location",
   CurrencyDollar: "attach_money",
-  // DepotIcon, GpuIcon and RamIcon are Ridge's own (icons.tsx), drawn by make() and mapped here like Phosphor's.
-  DepotIcon: "trending_up",
+  // GpuIcon and RamIcon are Ridge's own (icons.tsx), drawn by make() and mapped here like Phosphor's.
   DeviceMobile: "mobile",
   DotsNine: "apps",
   DotsSixVertical: "drag_indicator",
@@ -260,7 +259,6 @@ export const REGULAR = [
   "Coffee",
   "Cpu",
   "CurrencyDollar",
-  "DepotIcon",
   "DeviceMobile",
   "DotsNine",
   "DotsThree",

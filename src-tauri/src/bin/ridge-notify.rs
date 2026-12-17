@@ -41,7 +41,7 @@ const USAGE: &str = "Usage:
 
 Sends a notice to Ridge. The same --replace key updates the notice shown before.
 `part` sets a custom part of the closed notch (at most 48 characters; the same id updates it):
---icon is one of Ridge's icon names (docs/plugins.md), --open the tool or plugin:<id> a click opens,
+--icon is one of Ridge's icon names (docs/notices.md), --open the tool a click opens,
 --ttl removes it after that many seconds (at most a day). Ridge shows four such parts at most.
 `ask` shows a question with one button per option (--options, default allow,always,deny; at most
 four ids of a-z, 0-9 and -) and waits --timeout seconds (default 120, at most 600) for a click.

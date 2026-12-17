@@ -21,7 +21,6 @@ import { leetcode, refreshLeetcode } from "../../leetcode/store";
 import { clearHistory, deleteNotice, refreshStatus, sourceStatus } from "../../notices/store";
 import { syncOfflineStatus } from "../../now-playing/offlineEngine";
 import { startAwake, stopAwake } from "../../overview/store";
-import { plugins, refreshPlugins } from "../../plugins/store";
 import { privacy, snoozed, togglePresentation } from "../../privacy/store";
 import { system } from "../../system/store";
 import { focusMuted, timerActions } from "../../timer/store";
@@ -50,7 +49,6 @@ export const sharedStores: Record<string, Shared> = {
   leetcode,
   calendar,
   system,
-  plugins,
   discordState,
   liveSupport,
   monitor,
@@ -98,7 +96,6 @@ const refreshers: Record<Extract<BridgeAction, { kind: "refresh" }>["what"], (fo
   leetcode: refreshLeetcode,
   calendar: refreshCalendar,
   discord: reconnectDiscord,
-  plugins: refreshPlugins,
   offline: syncOfflineStatus,
   notices: refreshStatus,
 };

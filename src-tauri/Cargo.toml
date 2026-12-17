@@ -41,7 +41,6 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 # KRC lyrics (Kugou) are zlib streams; already in the tree through zip.
 flate2 = "1"
 pinyin = { version = "0.11", default-features = false, features = ["with_tone"] }
-hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
 rqrr = { version = "0.10", default-features = false }
@@ -75,9 +74,8 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 
 # macOS (src/macos/): Keychain for the API keys; AppKit for the window level above the menu bar, the frontmost app,
 # the pasteboard and the colour sampler (with block2 for its handler); a Foundation dictionary for the Accessibility
-# check a paste needs; user defaults and a notification observer for the System theme's accent (accent.rs); the screens,
-# a file URL and its error for the desktop's wallpaper (wallpaper.rs). All of them are already in the tree through tauri
-# and native-tls.
+# check a paste needs; user defaults and a notification observer for the System theme's accent (accent.rs); the screens.
+# All of them are already in the tree through tauri and native-tls.
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 block2 = "0.6"
@@ -126,7 +124,7 @@ windows = { version = "0.62", features = [
   "UI_Shell",
   # The System theme's accent and its changes (accent.rs).
   "UI_ViewManagement",
-  # The Store build keeps the wallpapers in the package's own LocalCache folder, a real path Explorer reads (wallpaper.rs).
+  # The Windows search index's folders (file_search.rs).
   "Storage",
   "Storage_Search",
   "Storage_Streams",
@@ -211,8 +209,6 @@ windows = { version = "0.62", features = [
   "Win32_System_Wmi",
   "Win32_Devices_Display",
 ] }
-# crest://license links from the payment's thanks page (pomelo_engine/link.rs); never started in the Store build.
-tauri-plugin-deep-link = "2"
 
 [profile.release]
 codegen-units = 1

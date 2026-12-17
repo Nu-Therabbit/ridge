@@ -14,14 +14,6 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml: (html: string) =>
         html.replace('lang="de"', 'lang="en"').replace("<title>Ridge</title>", '<title>Ridge demo</title>\n    <meta name="robots" content="noindex" />'),
     },
-    // The Store package leaves out the wallpapers of unknown source, the numeric names (scripts/store-package.ps1 sets RIDGE_STORE):
-    // their thumbnails load as nothing, so none is bundled, and the gallery shows only the pictures it has (thumbs.ts).
-    {
-      name: "store-wallpapers",
-      enforce: "pre" as const,
-      apply: () => !!process.env.RIDGE_STORE,
-      load: (id: string) => (/[\\/]assets[\\/]wallpapers[\\/]\d+\.jpg$/.test(id) ? 'export default "";' : undefined),
-    },
   ],
   // The Store package's build, for the tools it leaves out (src/platform/storeBuild.ts).
   define: { "import.meta.env.RIDGE_STORE": JSON.stringify(process.env.RIDGE_STORE ?? "") },

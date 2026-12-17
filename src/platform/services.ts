@@ -1,10 +1,8 @@
 import { askNotch } from "../lib/tauriTransport";
 import { isNotchWindow, isTaskbarWindow } from "../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
-import type { WheelState } from "../features/pomelo/model";
 import type { GithubOverview } from "../features/github/overview";
 import type { PlanItem, Sale } from "../features/revenue/revenue";
-import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { noWinApis, isNative } from "./native";
@@ -16,7 +14,6 @@ import type { DrivesRaw } from "../features/system/storage";
 import type { RulesPayload } from "../features/window/model";
 import type { PartMessage } from "../features/notices/scriptParts";
 import type { Ask } from "../features/notices/asks";
-import type { PluginManifest } from "../features/plugins/model";
 import type { BarKey, JumpList, TrayState, WindowList, WindowState } from "../features/taskbar/model";
 import type { AppBadge, Decor } from "../features/taskbar/decorModel";
 import type { DiskDrive, DiskScan } from "../features/taskbar/disks";
@@ -25,9 +22,6 @@ import type { Rect } from "../features/taskbar/autoHide";
 import type { BtDevice, WifiList } from "../features/taskbar/quickPages";
 import type { BarSeen } from "../features/taskbar/widgets";
 import type { Favorite } from "../features/launcher/apps";
-import type { WallFit, WallSource } from "../features/wallpapers/model";
-import type { License, Op, RunLine } from "../features/files/model";
-import { COLLECTION } from "../features/wallpapers/collection";
 import bundledChangelog from "../changelog.json";
 import { demo, photo, sample, sampleAvatar, screenshot, showcaseCall, showcaseFileSizes } from "../dev/showcase-data";
 import { demoFiles, demoPaste } from "./drop";
@@ -39,13 +33,10 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "t212.key" | "t212.secret" | "ai.openrouter" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | "github.token" | "stripe.key" | "cloudflare.token" | PortfolioSecret | CalendarSecret;
+export type SecretName = "ai.openrouter" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | "github.token" | "stripe.key" | "cloudflare.token" | CalendarSecret;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
-
-/** Read-only keys of the portfolio providers (src-tauri/src/trading/). */
-export type PortfolioSecret = "kraken.key" | "kraken.secret" | "coinbase.key" | "coinbase.secret" | "binance.key" | "binance.secret" | "bitpanda.key" | "etoro.key" | "etoro.user" | "ibkr.token" | "ibkr.query";
 
 const mockSecrets = new Map<SecretName, string>();
 
@@ -60,9 +51,10 @@ export const secrets = {
   },
 };
 
-// Kept here for code that imports it from services (the portfolio bridge owns it).
-import { localDate } from "./portfolio";
-export { localDate };
+/** The day of `d` in the PC's time zone, as YYYY-MM-DD. */
+export function localDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 export function utcDate(d: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
@@ -1087,7 +1079,7 @@ export const mixer = {
 };
 
 /** Ridge's own processes now (src-tauri/src/resources.rs): RAM as Task Manager counts it, CPU of all cores, GPU's busiest engine. */
-export interface ResourcesNow { ramMb: number; cpuPercent: number; gpuPercent: number; crestMb: number; webviewMb: number; graphicsMb: number; pomeloMb: number }
+export interface ResourcesNow { ramMb: number; cpuPercent: number; gpuPercent: number; crestMb: number; webviewMb: number; graphicsMb: number }
 
 /** Settings → Resources' live figures; null where nothing reads them (a Mac, Linux, the browser). */
 export const resources = {
@@ -2025,62 +2017,6 @@ export function mockPart(p: Partial<PartMessage> & { id: string }) {
   mockPartHandlers.forEach((h) => h({ source: "ridge-notify", clear: false, ...p }));
 }
 
-// ---------- Plugins (src-tauri/src/plugins.rs) ----------
-
-export interface StagedPlugin {
-  token: string;
-  manifest: PluginManifest;
-  /** The installed version this one replaces. */
-  replaces: string | null;
-}
-
-export type StorageOp = { op: "get" | "remove"; key: string } | { op: "set"; key: string; value: unknown } | { op: "keys" };
-export interface PluginFetch { url: string; method?: string; headers?: Record<string, string>; body?: string }
-export interface PluginResponse { status: number; contentType: string; body: string }
-
-const notInBrowser = () => Promise.reject("not-native");
-
-/**
- * Demo: the sample plugin (examples/plugins/hello-crest) is installed in memory. Removing it and picking a folder
- * again shows the real install screen with its permissions; the plugin's data and its one request are made up here.
- */
-const demoPlugins = (() => {
-  let installed = demo;
-  const data = new Map<string, unknown>();
-  const manifest = () => import("../../examples/plugins/hello-crest/crest-plugin.json").then((m) => m.default as PluginManifest);
-  return {
-    list: () => (installed ? manifest().then((m) => [m]) : Promise.resolve([])),
-    pick: () => Promise.resolve("hello-crest"),
-    stage: (): Promise<StagedPlugin> => manifest().then((m) => ({ token: "demo", manifest: m, replaces: null })),
-    commit: () => manifest().then((m) => ((installed = true), m)),
-    remove: () => ((installed = false), data.clear(), Promise.resolve()),
-    storage: (op: StorageOp): Promise<unknown> => {
-      if (op.op === "keys") return Promise.resolve([...data.keys()]);
-      if (op.op === "get") return Promise.resolve(data.get(op.key) ?? null);
-      if (op.op === "set") data.set(op.key, op.value);
-      else data.delete(op.key);
-      return Promise.resolve(null);
-    },
-    fetch: (): Promise<PluginResponse> => {
-      const lines = ["Keep it logically awesome.", "Design for failure.", "Half measures are as bad as nothing at all.", "Favor focus over features."];
-      return Promise.resolve({ status: 200, contentType: "text/plain", body: lines[Math.floor(Math.random() * lines.length)] });
-    },
-  };
-})();
-
-/** Install, list and remove plugins, and run what their pages ask for (src/features/plugins/PluginView.tsx). */
-export const pluginApi = {
-  list: (): Promise<PluginManifest[]> => (noWinApis ? Promise.resolve([]) : isNative ? invoke<PluginManifest[]>("plugins_list") : demo ? demoPlugins.list() : Promise.resolve([])),
-  /** The system's folder or .zip picker; null when cancelled. */
-  pick: (zip: boolean): Promise<string | null> => (isNative ? invoke<string | null>("plugins_pick", { zip }) : demo ? demoPlugins.pick() : Promise.resolve(null)),
-  stage: (path: string): Promise<StagedPlugin> => (isNative ? invoke<StagedPlugin>("plugins_stage", { path }) : demo ? demoPlugins.stage() : notInBrowser()),
-  commit: (token: string): Promise<PluginManifest> => (isNative ? invoke<PluginManifest>("plugins_commit", { token }) : demo ? demoPlugins.commit() : notInBrowser()),
-  discard: (token: string): Promise<void> => (isNative ? invoke("plugins_discard", { token }) : Promise.resolve()),
-  remove: (id: string): Promise<void> => (isNative ? invoke("plugins_remove", { id }) : demo ? demoPlugins.remove() : notInBrowser()),
-  storage: (id: string, op: StorageOp): Promise<unknown> => (isNative ? invoke("plugins_storage", { id, op }) : demo ? demoPlugins.storage(op) : notInBrowser()),
-  fetch: (id: string, request: PluginFetch): Promise<PluginResponse> => (isNative ? invoke<PluginResponse>("plugins_fetch", { id, request }) : demo ? demoPlugins.fetch() : notInBrowser()),
-};
-
 // ---------- Window behaviour (display.rs, shell.rs) ----------
 
 /** What the window rules call for right now. */
@@ -2218,39 +2154,6 @@ export const screenTime = {
   days: (from: string, to: string): Promise<ScreenDay[]> => (isNative ? invoke<ScreenDay[]>("screentime_days", { from, to }) : Promise.resolve([sampleScreenDay(to)])),
   /** Deletes every day kept; the count goes on from now while it records. */
   clear: (): Promise<void> => (isNative ? invoke("screentime_clear") : Promise.resolve()),
-};
-
-// ---------- Wallpapers (src-tauri/src/wallpaper.rs) ----------
-
-/** A screen as the wallpaper sees it, from the left: its id, the main one, its picture's path ("" for a plain colour) and the collection's id when the picture is one of Ridge's. */
-export interface WallScreen { id: string; primary: boolean; path: string; crest: string | null }
-/** The screens' wallpapers and the main screen's as a small PNG data URL (null without one). */
-export interface WallNow { screens: WallScreen[]; thumb: string | null }
-
-/** The desktop's pictures (wallpaper.rs): errors are short codes ("folder", "empty", "busy", "unavailable", "checksum", "unsupported"). Nothing changes in the browser. */
-export const wallpapers = {
-  current: (): Promise<WallNow> => (isNative ? invoke<WallNow>("wallpaper_current") : Promise.resolve({ screens: [], thumb: null })),
-  /** The collection's ids present on the PC, or a folder's pictures by path; in the browser the whole collection, as if downloaded. */
-  list: (source: WallSource, folder: string): Promise<string[]> =>
-    isNative ? invoke<string[]>("wallpaper_list", { source, folder }) : Promise.resolve(source === "crest" ? COLLECTION.map((p) => p.id) : []),
-  /** A picture of the collection (`crest`) or a file (`path`) on one screen, or on every screen with `screen` null. */
-  set: (pick: { crest?: string; path?: string }, screen: string | null, fit: WallFit): Promise<void> =>
-    isNative ? invoke("wallpaper_set", { crest: pick.crest ?? null, path: pick.path ?? null, screen, fit }) : Promise.resolve(),
-  /** The next (1) or the previous (-1) picture of the source after the main screen's, on every screen. */
-  step: (by: 1 | -1, source: WallSource, folder: string, fit: WallFit): Promise<void> => (isNative ? invoke("wallpaper_step", { by, source, folder, fit }) : Promise.resolve()),
-  fit: (fit: WallFit): Promise<void> => (isNative ? invoke("wallpaper_fit", { fit }) : Promise.resolve()),
-  /** Asks for a folder over the calling window; null when cancelled. */
-  folder: (): Promise<string | null> => (isNative ? invoke<string | null>("wallpaper_folder") : Promise.resolve(null)),
-  /** Downloads the collection's full pictures once; their size in bytes. */
-  download: (): Promise<number> => (isNative ? invoke<number>("wallpaper_pack_download") : Promise.resolve(0)),
-  /** Deletes the downloaded pictures. */
-  remove: (): Promise<void> => (isNative ? invoke("wallpaper_pack_remove") : Promise.resolve()),
-  /** The wallpaper changed, by Ridge or by Windows (`wallpaper://changed`); returns the stop. */
-  onChanged: (handler: (now: WallNow) => void): (() => void) => {
-    if (!isNative) return () => {};
-    const off = listen<WallNow>("wallpaper://changed", (e) => handler(e.payload));
-    return () => void off.then((f) => f());
-  },
 };
 
 // ---------- Colour ----------
@@ -2515,93 +2418,3 @@ export function fetchLeetcode(
     ),
   );
 }
-
-// ---------- Files tool: the separate engine (src-tauri/src/pomelo_engine) ----------
-
-export interface EngineStatus {
-  /** The installed version, null without one. */
-  version: string | null;
-  /** The installed package has the Pomelo wheel's program. */
-  wheel: boolean;
-  /** Only an older package (without the wheel) is installed: a download updates it. */
-  outdated: boolean;
-  /** This build knows an archive to download. */
-  available: boolean;
-  /** The download's size in bytes, 0 when unknown. */
-  size: number;
-  /** The package comes inside Ridge's own (the Microsoft Store build): no download, update or removal. */
-  bundled: boolean;
-}
-
-/** In the browser the made-up engine of src/dev/files-sample.ts answers, so the tool can be designed without the app. */
-const filesSample = () => import("../dev/files-sample");
-
-export const filesEngine = {
-  status: (): Promise<EngineStatus> => (isNative ? invoke<EngineStatus>("files_engine_status") : filesSample().then((m) => m.status())),
-  download: (onProgress: (p: { done: number; total: number }) => void): Promise<string> => {
-    if (!isNative) return filesSample().then((m) => m.download(onProgress));
-    const channel = new Channel<{ done: number; total: number }>();
-    channel.onmessage = onProgress;
-    return invoke<string>("files_engine_download", { onProgress: channel });
-  },
-  downloadCancel: (): Promise<void> => (isNative ? invoke("files_engine_download_cancel") : filesSample().then((m) => m.downloadCancel())),
-  remove: (): Promise<void> => (isNative ? invoke("files_engine_remove") : filesSample().then((m) => m.remove())),
-  catalog: (lang: string): Promise<Op[]> => (isNative ? invoke<Op[]>("files_catalog", { lang }) : filesSample().then((m) => m.catalog())),
-  /** `options` as (id, value) pairs; resolves when the engine is done, rejects with its reason ("locked", "cancelled", ...). */
-  run: (req: { op: string; files: string[]; out: string | null; options: [string, string][]; secret: string | null; lang: string }, onLine: (line: RunLine) => void): Promise<void> => {
-    if (!isNative) return filesSample().then((m) => m.run(req, onLine));
-    const channel = new Channel<RunLine>();
-    channel.onmessage = onLine;
-    return invoke("files_run", { ...req, onEvent: channel });
-  },
-  cancel: (): Promise<void> => (isNative ? invoke("files_cancel") : filesSample().then((m) => m.cancel())),
-  license: <T = License>(action: "status" | "activate" | "deactivate", key?: string): Promise<T> =>
-    isNative ? invoke<T>("files_license", { action, key: key ?? null }) : filesSample().then((m) => m.license(action, key) as T),
-  pickFolder: (): Promise<string | null> => (isNative ? invoke<string | null>("files_pick_folder") : Promise.resolve("C:\\Users\\demo\\Desktop")),
-  /** Opens the payment page `license status` names, in the browser. */
-  buy: (): Promise<void> => (isNative ? invoke("files_buy") : Promise.resolve()),
-  /** Opens a page of pomeloapp.net: Pomelo's site, or the one that sends a bought key again. */
-  page: (page: "site" | "recover"): Promise<void> => (isNative ? invoke("files_page", { page }) : Promise.resolve()),
-  /**
-   * The key of a `crest://license` link, once, when `take` (only the settings window's Pomelo licence panel takes it); null
-   * without one, and always in the Store build and on a Mac, which have no links. Any licence panel asks, so a copy can register
-   * the scheme.
-   */
-  linkKey: (take: boolean): Promise<string | null> =>
-    isNative ? invoke<string | null>("files_link_key", { take }).catch(() => null) : take ? filesSample().then((m) => m.linkKey()) : Promise.resolve(null),
-  /** A link brought a key while the settings window is open: ask `linkKey`. Heard in that window only. */
-  onLinkKey(handler: () => void): () => void {
-    if (!isNative) return () => {};
-    const off = getCurrentWebviewWindow().listen("licence://key", handler);
-    return () => void off.then((f) => f());
-  },
-};
-
-// ---------- The Pomelo wheel: Pomelo.exe from the same package, hosted (src-tauri/src/pomelo_engine/wheel.rs) ----------
-
-/** In the browser a made-up wheel and schema answer (src/dev/pomelo-sample.ts). */
-const pomeloSample = () => import("../dev/pomelo-sample");
-
-export const pomeloWheel = {
-  state: (): Promise<WheelState> => (isNative ? invoke<WheelState>("pomelo_wheel_state") : pomeloSample().then((m) => m.state())),
-  /** Every change of the wheel's state, in any window. */
-  onState: (handler: (s: WheelState) => void): (() => void) => {
-    if (!isNative) {
-      let off = () => {};
-      void pomeloSample().then((m) => (off = m.onState(handler)));
-      return () => off();
-    }
-    const off = listen<WheelState>("pomelo-wheel://state", (e) => handler(e.payload));
-    return () => void off.then((f) => f());
-  },
-  /** On starts it unless it runs (again after a conflict or a crash), off stops it. */
-  set: (on: boolean, lang: string): Promise<void> => (isNative ? invoke("pomelo_wheel_set", { on, lang }) : pomeloSample().then((m) => m.set(on))),
-  /** One of Pomelo's own settings windows, through the running wheel. */
-  open: (page: string, lang: string): Promise<void> => (isNative ? invoke("pomelo_wheel_open", { page, lang }) : Promise.resolve()),
-  storeInstalled: (): Promise<boolean> => (isNative ? invoke<boolean>("pomelo_store_installed") : Promise.resolve(true)),
-  /** `settings schema|get|set` of the engine: its answer as it gives it. */
-  settings: (action: "schema" | "get" | "set", args: { key?: string; value?: unknown; lang?: string } = {}): Promise<unknown> =>
-    isNative
-      ? invoke("pomelo_settings", { action, key: args.key ?? null, value: args.value ?? null, lang: args.lang ?? null })
-      : pomeloSample().then((m) => m.settings(action, args)),
-};

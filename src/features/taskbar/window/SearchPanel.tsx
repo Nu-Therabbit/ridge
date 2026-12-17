@@ -90,7 +90,7 @@ export function SearchPanel() {
 
   // The rates only once the text names a currency, as Calc loads them (CalcView.tsx).
   const wantRates = needsRates(query);
-  const base = effectiveBase(s.trading.base);
+  const base = effectiveBase(s.currency.base);
   useEffect(() => {
     if (!wantRates || rates) return;
     let live = true;

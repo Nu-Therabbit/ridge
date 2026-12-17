@@ -200,12 +200,10 @@ test("closing_the_settings_window_resumes_hotkeys", () => {
 });
 
 test("closing the settings window reads again what the window may have changed", () => {
-  // A closed window runs no React cleanup and no loop of its own: a translation pair or a plugin it was installing are
-  // settled here.
+  // A closed window runs no React cleanup and no loop of its own: a translation pair it was downloading is settled here.
   assert.deepEqual(settingsClosedActions(), [
     { kind: "pauseHotkeys", on: false },
     { kind: "refresh", what: "offline" },
-    { kind: "refresh", what: "plugins" },
   ]);
 });
 

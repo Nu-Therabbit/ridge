@@ -134,7 +134,7 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 - **四種外型**：沿著整個邊緣排列的停駐、懸浮、寬度符合按鈕的膠囊，或並排區塊。高度、圖示大小、背景和透明度都能自行設定。
 - **即時視窗預覽**：游標停在 App 上時顯示其視窗預覽，使用方式與 Windows 11 相同。
 - **資料夾**：將一個已釘選的 App 停在另一個 App 上半秒，兩者就會組成資料夾，並在工作列上方的面板中開啟。可拖曳 App 加入或移出資料夾、重新命名或取消群組。
-- **小工具**：天氣、時鐘、硬體和計時器可選擇顯示版本；工作列也提供 CPU 用量最高的 App、電池、溫度、磁碟空間、世界時間、貨幣、加密貨幣、螢幕使用時間和未讀通知等小工具。其他工具可用按鈕開啟（多數會顯示在工作列上方的面板中）；另有 Windows 功能按鈕和狀態快速面板，可調整 Wi-Fi、藍牙、音量和亮度。拖曳即可調整位置。
+- **小工具**：天氣、時鐘、硬體和計時器可選擇顯示版本；工作列也提供 CPU 用量最高的 App、電池、溫度、磁碟空間、世界時間、貨幣、螢幕使用時間和未讀通知等小工具。其他工具可用按鈕開啟（多數會顯示在工作列上方的面板中）；另有 Windows 功能按鈕和狀態快速面板，可調整 Wi-Fi、藍牙、音量和亮度。拖曳即可調整位置。
 - **小工具大小**可調整為 75% 至 125%。工作列空間不足時，按下四格按鈕即可開啟未能放入的小工具；時鐘會一直留在工作列上。
 
 ### 音樂
@@ -169,7 +169,6 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 - **單位換算**可換算單位和約 160 種貨幣，匯率採用央行參考匯率。
 - **色彩**可從螢幕任意位置取色，複製 HEX、RGB、HSL 或 OKLCH 色碼、檢查對比度並查看配色組合。
 - **天氣**提供目前、逐時和一週天氣預報，資料來自 Open-Meteo。
-- **投資組合**可用同一種貨幣檢視多家券商的投資組合，只讀取資料。
 
 ### 開發者工具
 
@@ -198,10 +197,8 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 <p align="center"><img src="docs/media/features/settings-material.png" alt="Material 風格的主題設定視窗：可選 Crest 或 Material 風格，頁面有等高線背景，並提供 15 種主題、字型和彩色圖示" width="760" /></p>
 
 - **主題**：內建 15 種主題、主題編輯器、16 種字型、彩色圖示，以及可配合日照切換的日夜模式；Windows 另支援 Liquid Glass。
-- **桌布**預設關閉，需由你自行啟用：可選 24 張圖片（其中 18 張來自 Unsplash，均標註作者）或自己的資料夾，並為各螢幕分別設定；可每 15 分鐘、每小時或每天自動更換。
 - 可為全螢幕 App 和遊戲設定**視窗規則**、選擇套用到特定**螢幕**或所有螢幕，並依喜好調整每個面板大小。
 - 支援 **12 種語言**：英文、簡體中文、繁體中文、西班牙文、印地文、由右至左的阿拉伯文、法文、葡萄牙文、俄文、日文、德文和義大利文。
-- **外掛**：以 HTML、CSS 和 JavaScript 打造自己的工具，並在沙箱中執行（[docs/plugins.md](docs/plugins.md)）。
 
 各版本的變更內容請見[版本更新說明](docs/releases)。
 
@@ -248,15 +245,13 @@ Crest 是 Linux5Real 開發的 [L4-Notchbar](https://github.com/Linux5Real/L4-Wi
 - 圖示採用 Google 的 [Material Symbols Rounded](https://github.com/google/material-design-icons)（Apache-2.0，[licenses/MaterialSymbols-Apache-2.0.txt](licenses/MaterialSymbols-Apache-2.0.txt)）。Crest 會從字型中擷取所用圖示的外框。
 - 行事曆使用 [jiff](https://github.com/BurntSushi/jiff) 的對照表將 Windows 時區名稱轉換為 IANA 名稱；jiff 也提供時區資料庫（MIT，[licenses/jiff-LICENSE](licenses/jiff-LICENSE)）。
 - 將暫存區檔案傳送到手機所用的 QR Code 來自 Project Nayuki 的 [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library)（MIT，[licenses/qrcodegen-MIT.txt](licenses/qrcodegen-MIT.txt)）。
-- 桌布不屬於 Crest 程式碼，也不適用其 GPL-3.0：18 張照片來自 [Unsplash](https://unsplash.com)，依 Unsplash License 使用並標註攝影者；另有 6 張來源不明，因此未納入 Microsoft Store 版本（[src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)）。完整尺寸圖片會在首次使用時下載，不隨 Crest 附帶。
-- 檔案工具所用程式 `pomelo-engine.exe` 由 Andrea Loroni 使用 Pomelo 製作：它是閉源程式，不屬於 Crest 程式碼，也不適用 GPL-3.0；僅在提出要求時下載，不隨 Crest 附帶。本儲存庫只包含啟動它的橋接程式（[docs/features.md](docs/features.md#files)）。
 - 天氣資料由 [Open-Meteo.com](https://open-meteo.com/) 提供，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；安裝程式、Store 套件和免安裝 ZIP 均附有 `LICENSE` 與 `licenses/` 中的授權文字。
 - 設計概念參考 Apple 的 Dynamic Island 和 macOS App OmniNotch。Crest 與 Apple 或 OmniNotch 無關。
 - Crest 是 Andrea Loroni 獨立開發的 App，並非由 Microsoft 或 Google 製作、贊助或背書。
 
 ## 授權條款
 
-[GPL-3.0](LICENSE)。你可以使用、研究、修改和分享本專案，也可用於商業用途；但散布任何版本時，都必須維持相同授權、公開原始碼並保留著作權聲明。桌布圖片不適用本授權，各自遵循其授權條款（[src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)）。
+[GPL-3.0](LICENSE)。你可以使用、研究、修改和分享本專案，也可用於商業用途；但散布任何版本時，都必須維持相同授權、公開原始碼並保留著作權聲明。
 
 Crest 是 L4-Notchbar 1.6.0 的分支。本儲存庫提供所有版本的原始碼，包括 Microsoft Store 版本；每個版本標籤都指向其建置所用的確切程式碼。
 

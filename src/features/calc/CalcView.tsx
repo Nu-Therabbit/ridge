@@ -30,7 +30,7 @@ const PAD = 8;
 const rateCache: { rates: Rates | null; at: number } = { rates: null, at: 0 };
 
 function useRates(wanted: boolean) {
-  const base = effectiveBase(settings.use().trading.base);
+  const base = effectiveBase(settings.use().currency.base);
   const [rates, setRates] = useState(rateCache.rates);
   const [loading, setLoading] = useState(false);
   useEffect(() => {

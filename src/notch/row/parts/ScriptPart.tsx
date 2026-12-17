@@ -1,6 +1,6 @@
 import { openOn } from "../../nav";
 import { settings } from "../../../settings/store";
-import { iconFor } from "../../../features/plugins/icons";
+import { iconFor } from "./scriptIcons";
 import type { ScriptPart } from "../../../features/notices/scriptParts";
 import { measureText } from "../measure";
 

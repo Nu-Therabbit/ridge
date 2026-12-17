@@ -40,11 +40,10 @@ import {
   Warning,
   WifiHigh,
   type Icon,
-} from "../../ui/iconset";
-import type { IconName } from "./model";
+} from "../../../ui/iconset";
 
-/** The icons a plugin or a ridge-notify part may name; nothing is ever loaded from the plugin for the dock. */
-export const PLUGIN_ICONS: Record<IconName, Icon> = {
+/** The icons a ridge-notify part may name (`-i`, docs/notices.md). */
+const PART_ICONS = {
   puzzle: PuzzlePiece,
   star: Star,
   heart: Heart,
@@ -85,6 +84,7 @@ export const PLUGIN_ICONS: Record<IconName, Icon> = {
   user: User,
   home: House,
   leaf: Leaf,
-};
+} satisfies Record<string, Icon>;
 
-export const iconFor = (name: string | null | undefined): Icon | null => (name && Object.hasOwn(PLUGIN_ICONS, name) ? PLUGIN_ICONS[name as IconName] : null);
+export const iconFor = (name: string | null | undefined): Icon | null =>
+  name && Object.hasOwn(PART_ICONS, name) ? PART_ICONS[name as keyof typeof PART_ICONS] : null;

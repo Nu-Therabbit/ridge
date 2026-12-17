@@ -239,7 +239,7 @@ function answer() {
 /** The demo's settings window: shown while true, closed by its X or Esc. */
 const settingsShown = createStore(false);
 
-/** The app's settings window (SettingsWindow, with the Notch, Taskbar and Pomelo switch) on the demo's desktop, centred and kept inside it. */
+/** The app's settings window (SettingsWindow, with the Notch and Taskbar switch) on the demo's desktop, centred and kept inside it. */
 function DemoSettings() {
   language.use();
   const shown = settingsShown.use();

@@ -14,7 +14,7 @@ import { useResizing, useToolSize } from "../../window/panel";
 import { limits } from "../../window/panelSize";
 import { fitIcon, placeMenu } from "../model";
 import { closePanel, panel, panelHeld, quickLayout, quickPage, trayDrag, type OpenPanel, type PanelContent } from "../panel";
-import { CLOCK_SIZE, CRYPTO_SIZE, DISKS_SIZE, RECYCLE_SIZE, FOLDER_SIZE, PANEL_EDGE, PANEL_GAP, QUICK_PAGE_SIZE, QUICK_SIZE, SEARCH_SIZE, TOOL_FALLBACK, TRAY_SIZE, WIDGETS_SIZE, fitClock, fitPanel, panelKey, toolPanelSize } from "../panelModel";
+import { CLOCK_SIZE, DISKS_SIZE, RECYCLE_SIZE, FOLDER_SIZE, PANEL_EDGE, PANEL_GAP, QUICK_PAGE_SIZE, QUICK_SIZE, SEARCH_SIZE, TOOL_FALLBACK, TRAY_SIZE, WIDGETS_SIZE, fitClock, fitPanel, panelKey, toolPanelSize } from "../panelModel";
 import { barFeed } from "../barStores";
 import { trayFolded, trayState } from "../tray";
 import { splitTray } from "../trayModel";
@@ -25,7 +25,6 @@ import type { HitRect } from "./BarMenu";
 import { useBarEdge } from "./barEdge";
 import { CLOCK_TITLE_IDS, ClockPanel, TOOL_TITLE_ID, ToolPanel, useTabs } from "./ToolPanel";
 import { TrayPanel } from "./TrayPanel";
-import { CryptoPanel } from "./CryptoPanel";
 import { RECYCLE_WARNING_ID, RecyclePanel } from "./RecyclePanel";
 import { DisksPanel, diskScan, panelDisks } from "./DisksPanel";
 import { SearchPanel } from "./SearchPanel";
@@ -92,7 +91,6 @@ function usePanelSize(shows: PanelContent, apps: number, widgets: number[], fold
   if (shows.kind === "quick") return page ? QUICK_PAGE_SIZE(page.rows, page.extra) : QUICK_SIZE(quick);
   if (shows.kind === "clock") return CLOCK_SIZE;
   if (shows.kind === "search") return SEARCH_SIZE;
-  if (shows.kind === "crypto") return CRYPTO_SIZE;
   if (shows.kind === "recycle") return RECYCLE_SIZE;
   if (!tab) return null;
   // The notch's own rule (Notch.tsx): the tool's runtime request wins over the size it was given, an extra height rides on top of
@@ -241,9 +239,7 @@ function Panel({
                 ? t("Speicherplatz")
                 : open.content.kind === "search"
                   ? t("Suchen oder öffnen")
-                  : open.content.kind === "crypto"
-                    ? t("Krypto")
-                    : open.content.kind === "recycle"
+                  : open.content.kind === "recycle"
                       ? t("Papierkorb")
                     : open.content.kind === "widgets"
                       ? t("Weitere Widgets")
@@ -295,8 +291,6 @@ function Panel({
                     <DisksPanel />
                   ) : open.content.kind === "search" ? (
                     <SearchPanel />
-                  ) : open.content.kind === "crypto" ? (
-                    <CryptoPanel />
                   ) : open.content.kind === "recycle" ? (
                     <RecyclePanel focus={open.content.focus} />
                   ) : clock ? (

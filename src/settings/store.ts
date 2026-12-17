@@ -27,7 +27,7 @@ import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
 import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
-import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
+import { BASES } from "../features/convert/rates";
 
 
 export interface Settings {
@@ -36,10 +36,10 @@ export interface Settings {
   hoverDelay: "fast" | "normal" | "patient";
   /** With Open on hover, a click opens the notch while a full-screen app is in front, such as a game (focusRules.ts openModeNow, #213). Windows only. */
   fullscreenClick: boolean;
-  /** Order = order in the tool bar. Installed plugins are tools `plugin:<id>` (src/features/plugins). */
+  /** Order = order in the tool bar. */
   tools: { id: string; enabled: boolean }[];
-  /** Portfolio: Trading 212 account, and the base currency ("" = not chosen yet, see features/trading/base.ts). */
-  trading: { env: "live" | "demo"; base: string };
+  /** The base currency of the Converter, the Calculator and the bar's search ("" = not chosen yet: the region's, convert/rates.ts effectiveBase). */
+  currency: { base: string };
   /** AI usage: which providers are shown (order = display order). */
   usage: { claude: boolean; codex: boolean; gemini: boolean; cursor: boolean; openrouter: boolean; deepseek: boolean; zai: boolean };
   /** AI usage cards: order, names typed by the user, model prices set by hand. */
@@ -199,12 +199,6 @@ export interface Settings {
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
   screenTime: { on: boolean };
-  /** The Wallpapers tool: its source, its folder, the fit and the automatic change (src/features/wallpapers). */
-  wallpapers: WallpaperSettings;
-  /** The Files tool (Windows): the folder its results go to, "" for beside the originals (src/features/files). */
-  files: { outDir: string };
-  /** The Pomelo wheel (Windows, not in the Store build): a separate program Ridge starts while this is on (src/features/pomelo). */
-  pomelo: { wheel: boolean };
 }
 
 const defaults: Settings = {
@@ -212,7 +206,7 @@ const defaults: Settings = {
   hoverDelay: "normal",
   fullscreenClick: false,
   tools: TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) })),
-  trading: { env: "live", base: "" },
+  currency: { base: "" },
   usage: { claude: true, codex: true, gemini: true, cursor: false, openrouter: false, deepseek: false, zai: false },
   aiUsage: USAGE_CARDS_DEFAULTS,
   weather: null,
@@ -270,9 +264,6 @@ const defaults: Settings = {
   translate: { target: "" },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
-  wallpapers: WALLPAPER_DEFAULTS,
-  files: { outDir: "" },
-  pomelo: { wheel: false },
 };
 
 /** °F and 12 h where the Windows region uses them (US & co.), otherwise °C and 24 h. */
@@ -329,11 +320,24 @@ function besideBar(s: Settings): Settings {
   return { ...s, dock: dockBesideBar(s.dock, barEdge(s)) };
 }
 
-// `ask` and `terminal`: the AI chat's and the Terminal tool's settings, from before they were removed.
-function migrate({ language: _old, ask: _ask, terminal: _terminal, ...s }: Settings & { language?: unknown; ask?: unknown; terminal?: unknown }): Settings {
+/** The settings of removed tools and features, dropped as they load. `trading` still hands its base currency to `currency`. */
+interface Removed {
+  language?: unknown;
+  ask?: unknown;
+  terminal?: unknown;
+  trading?: { base?: unknown };
+  wallpapers?: unknown;
+  files?: unknown;
+  pomelo?: unknown;
+}
+
+/** A base currency Ridge offers, or "" for the region's. */
+const normalizeBase = (b: unknown): string => (typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "");
+
+function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, ...s }: Settings & Removed): Settings {
   const known = new Set<string>(TOOL_IDS);
-  // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
-  const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
+  // Tools Ridge no longer has go, plugins' (`plugin:<id>`) among them.
+  const tools = (s.tools ?? []).filter((t) => known.has(t.id));
   for (const id of TOOL_IDS) {
     if (tools.some((t) => t.id === id)) continue;
     // Overview is the start page, so put it first for existing installs.
@@ -347,7 +351,8 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, ...s }: Setti
     lang: s.lang === "system" || isLanguage(s.lang) ? s.lang : "system",
     fullscreenClick: s.fullscreenClick === true,
     tools,
-    trading: { ...defaults.trading, ...s.trading },
+    // Until it moved here, the base currency was the Depot's.
+    currency: { base: normalizeBase(s.currency ? s.currency.base : trading?.base) },
     usage: { ...defaults.usage, ...s.usage },
     aiUsage: normalizeCards(s.aiUsage),
     // A saved y that is not a finite number (null, a string) would place the capsule nowhere; a Mac has no Follow or All modes (an older build offered them).
@@ -419,10 +424,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, ...s }: Setti
     taskbar: normalizeTaskbar(s.taskbar),
     // Only an explicit true records: the switch is the consent.
     screenTime: { on: s.screenTime?.on === true },
-    wallpapers: normalizeWallpapers(s.wallpapers),
-    files: { outDir: typeof s.files?.outDir === "string" ? s.files.outDir : "" },
-    // Only an explicit true starts a process.
-    pomelo: { wheel: s.pomelo?.wheel === true },
   });
 }
 

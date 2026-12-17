@@ -16,8 +16,8 @@ const drag = (e: React.MouseEvent) => {
 
 /**
  * The settings window: a title row to drag the window by and to close it, then the settings as the notch shows them. Where the
- * Taskbar's or Pomelo's settings show, the title gives way to the switch between the Notch's pages, the Taskbar's and Pomelo's,
- * which opens the last page used on that side. Under Material the settings draw that row's actions in their own page header.
+ * Taskbar's settings show, the title gives way to the switch between the Notch's pages and the Taskbar's, which opens the last
+ * page used on that side. Under Material the settings draw that row's actions in their own page header.
  * No data-tauri-drag-region: its double click asks for a maximize the window cannot do.
  */
 export function SettingsWindow({ onClose = close }: { onClose?: () => void }) {
@@ -39,7 +39,7 @@ export function SettingsWindow({ onClose = close }: { onClose?: () => void }) {
         </div>
       </div>
     );
-  // Only with more than the notch's scope: the Taskbar's where the bar can run, Pomelo's on Windows outside the Store.
+  // Only with more than the notch's scope: the Taskbar's where the bar can run.
   const taskbarShown = scopes.length > 1;
   const scopeSwitch = taskbarShown && <ScopeSwitch scopes={scopes} />;
   if (material)

@@ -1,5 +1,5 @@
 /*
- * Exchange rates for the Converter, the Calculator and the bar's Search (and, until it goes, the Depot): their shape, the base
+ * Exchange rates for the Converter, the Calculator and the bar's Search: their shape, the base
  * currencies offered and conversion into the base. Rust fetches them (src-tauri/src/rates.rs, platform/rates.ts).
  *
  * Base currency: until one is stored, the region of the WebView's language (navigator.language, e.g. "en-GB" → GBP) decides.

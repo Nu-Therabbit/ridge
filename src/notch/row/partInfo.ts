@@ -1,6 +1,6 @@
 import {
-  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChartLineUp, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, CurrencyDollar, DownloadSimple, Gauge,
-  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, ImageSquare, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
+  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, CurrencyDollar, DownloadSimple, Gauge,
+  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
   type Icon,
 } from "../../ui/iconset";
 import type { Hue } from "../../features/themes/hues";
@@ -33,14 +33,12 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   date: { label: "Datum", icon: NumberSquareOne, hue: "orange" },
   world: { label: "Weltzeit", icon: GlobeHemisphereWest, hue: "indigo" },
   currency: { label: "Wechselkurs", icon: ArrowsLeftRight, hue: "cyan" },
-  crypto: { label: "Krypto", icon: ChartLineUp, hue: "emerald" },
   temps: { label: "Temperaturen", icon: Thermometer, hue: "orange" },
   bluetooth: { label: "Geräteakkus", icon: Bluetooth, hue: "blue" },
   keepawake: { label: "Wach halten", icon: Coffee, hue: "amber" },
   unread: { label: "Ungelesen", icon: ChatCircle, hue: "red" },
   screentime: { label: "Bildschirmzeit", icon: Hourglass, hue: "purple" },
   timeline: { label: "Tagesverlauf", icon: SunHorizon, hue: "amber" },
-  wallpaper: { label: "Hintergrundbild", icon: ImageSquare, hue: "sky" },
   revenue: { label: "Umsatz", icon: CurrencyDollar, hue: "green" },
   cloudflare: { label: "Cloudflare", icon: Cloud, hue: "orange" },
 };

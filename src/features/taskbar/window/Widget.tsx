@@ -22,7 +22,6 @@ import { LiveLyric } from "../../now-playing/LiveLyric";
 import { clocks } from "../../clocks/store";
 import { normalizeZones } from "../../clocks/zones";
 import type { NowPlaying } from "../../../platform/media/types";
-import type { WallNow } from "../../../platform/services";
 import { timer } from "../../timer/store";
 import { t } from "../../../i18n";
 import { EMPTY_FEED, barFeed, noticeCount, type BarFeed } from "../barStores";
@@ -46,7 +45,6 @@ import { bluetoothPart, netPart, systemPart } from "./SystemFaces";
 import { clockPart, timePart } from "./TimeFaces";
 import { RING_FACE, TimerRing } from "./TimerRing";
 import { unreadPart } from "./UnreadFaces";
-import { useWall, wallpaperPart } from "./WallpaperFace";
 import { WEATHER_ICON, WeatherCondition, WeatherHours, WeatherIcon, conditionWidth, hoursWidth, weatherPart } from "./WeatherFaces";
 
 /**
@@ -66,8 +64,6 @@ export interface WidgetContext {
   variants: TaskbarSettings["variants"];
   /** The battery's percentage beside the Classic battery (TaskbarSettings `batteryPercent`); absent counts as on. */
   batteryPercent?: boolean;
-  /** What the crypto widget's line and change span (TaskbarSettings `marketRange`); absent counts as today. */
-  marketRange?: TaskbarSettings["marketRange"];
   /** The Clocks tool's zones the engine knows, in its order (normalizeZones). */
   zones: readonly string[];
   /** The song the bar's window follows itself, read by the song title's versions only. */
@@ -76,8 +72,6 @@ export interface WidgetContext {
   own?: Own;
   /** What the Day timeline reads in the bar's own window (DayFaces.tsx). */
   day?: DayOwn;
-  /** The wallpaper the Wallpaper widget follows in the bar's own window (WallpaperFace.tsx). */
-  wall?: WallNow | null;
   at?: number;
   sample?: boolean;
 }
@@ -206,8 +200,7 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
     case "world":
       return timePart(id, ctx);
     case "currency":
-    case "crypto":
-      return marketPart(id, ctx);
+      return marketPart(ctx);
     case "revenue":
     case "cloudflare":
       return servicePart(id, ctx);
@@ -216,8 +209,6 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
     case "screentime":
     case "timeline":
       return dayPart(id, ctx);
-    case "wallpaper":
-      return wallpaperPart(ctx);
   }
 }
 
@@ -272,14 +263,12 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   date: [],
   world: [],
   currency: ["currency"],
-  crypto: ["crypto"],
   temps: ["temps"],
   bluetooth: ["btDevices"],
   keepawake: [],
   unread: ["unread"],
   screentime: ["screenTime"],
   timeline: ["timeline"],
-  wallpaper: [],
   revenue: ["revenue"],
   cloudflare: ["cloudflare"],
 };
@@ -320,7 +309,6 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   const track = useTrack(id);
   const own = useOwn(id, paused);
   const day = useDay(id, paused);
-  const wall = useWall(id);
   const desc = useId();
   const k = widgetScale(taskbar.height, taskbar.iconSize, taskbar.widgetSize);
   const { node, width, drawn, tip, weatherFrom } = widgetBody(id, {
@@ -334,12 +322,10 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
     timerDuration: duration,
     variants: taskbar.variants,
     batteryPercent: taskbar.batteryPercent,
-    marketRange: taskbar.marketRange,
     zones,
     track,
     own,
     day,
-    wall,
   });
   // By the bar's shape, not by this cell's tile: a hidden widget drawn without one in the hidden items' panel keeps its width on the bar.
   const pill = pillWidget(id, taskbar.shape === "tiles") ? statusPill(taskbar.height) : null;
