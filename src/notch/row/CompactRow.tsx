@@ -23,8 +23,6 @@ import { READING_GAP, ReadingView, readingWidth, useReadings } from "./parts/Rea
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
 import { DISCORD_WIDTH, DiscordPart } from "./parts/DiscordPart";
-import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
-import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { NextEventPart, nextEventWidth, useNextEvent } from "./parts/NextEventPart";
 import { ScriptParts, scriptPartsWidth } from "./parts/ScriptPart";
@@ -87,8 +85,6 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const readings = useReadings(closed, gaming);
   const dots = usePrivacyDots();
   const awakeOn = !!awake.use();
-  const gh = useGithubToday();
-  const lc = useLeetcodeToday();
   const weather = useWeatherNow(closed.parts.weather);
   const next = useNextEvent();
   const scripted = scriptParts.use();
@@ -125,8 +121,6 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     if (id === "timer" && running) fixed(id, timerWidth(timer.get().duration), () => <TimerPart paused={covered} />);
     else if (id === "discord" && call) fixed(id, DISCORD_WIDTH, () => <DiscordPart call={call} paused={covered} />);
     else if (id === "equalizer" && np && playing) fixed(id, 16, () => <Equalizer playing={np.isPlaying && !covered} />);
-    else if (id === "github" && gh) fixed(id, githubWidth(gh.count), () => <GithubPart count={gh.count} level={gh.level} />);
-    else if (id === "leetcode" && lc) fixed(id, leetcodeWidth(lc.count), () => <LeetcodePart count={lc.count} level={lc.level} />);
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
     else if (id === "calendar" && next) fixed(id, nextEventWidth(next.text), () => <NextEventPart text={next.text} color={next.color} />);
     else if (id === "script" && scripted.length) fixed(id, scriptPartsWidth(scripted), () => <ScriptParts parts={scripted} />);

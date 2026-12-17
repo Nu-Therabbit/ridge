@@ -6,8 +6,6 @@ import type { Reading } from "../../notch/row/parts/Readings";
 import type { ClosedSettings } from "../../notch/row/parts";
 import type { NowPlaying } from "../../platform/media/types";
 import type { BarFeed } from "./barStores";
-import type { Revenue } from "../revenue/revenue";
-import type { CloudflareNow } from "../cloudflare/cloudflare";
 import { WHATSAPP } from "./unread";
 
 /** 14:30 today: the time the sample's clocks show, which never tick. */
@@ -91,9 +89,6 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
     ],
     readings,
     spark: SPARK,
-    github: { count: 7, level: 2 },
-    githubOverview: { stars: 1240, prs: 3, issues: 18 },
-    leetcode: { count: 2, level: 1 },
     next: { text: `14:30 ${t("Besprechung")}`, color: "var(--color-link)" },
     call: {
       channelId: "1",
@@ -128,8 +123,6 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
       ],
     },
     currency: { from: "GBP", to: "EUR", rate: 1.1835 },
-    revenue: SAMPLE_REVENUE.today,
-    cloudflare: SAMPLE_CLOUDFLARE.visits,
     // The same three apps as the Top apps.
     screenTime: {
       total: 11100,
@@ -163,16 +156,3 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
   };
 }
 
-/** The Revenue widget's versions: a day of six sales, a month a little ahead of the last, and the subscriptions' MRR. */
-export const SAMPLE_REVENUE: Record<Revenue["version"], Revenue> = {
-  today: { version: "today", currency: "eur", amount: 84, sales: 6, change: null, hidden: false },
-  month: { version: "month", currency: "eur", amount: 1240, sales: 71, change: 12, hidden: false },
-  mrr: { version: "mrr", currency: "eur", amount: 625, sales: 73, change: null, hidden: false },
-};
-
-/** The Cloudflare widget's versions for a small site's day. */
-export const SAMPLE_CLOUDFLARE: { [V in CloudflareNow["version"]]: Extract<CloudflareNow, { version: V }> } = {
-  visits: { version: "visits", uniques: 1240, pageViews: 3400 },
-  traffic: { version: "traffic", requests: 48_200, bytes: 1_380_000_000 },
-  workers: { version: "workers", requests: 12_600, errors: 3 },
-};

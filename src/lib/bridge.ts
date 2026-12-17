@@ -104,7 +104,7 @@ export function followStores(
   return off;
 }
 
-const REFRESH = ["usage", "github", "leetcode", "calendar", "discord", "offline", "notices"] as const;
+const REFRESH = ["usage", "calendar", "discord", "offline", "notices"] as const;
 type Refresh = (typeof REFRESH)[number];
 
 /**

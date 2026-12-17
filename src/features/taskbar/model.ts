@@ -226,7 +226,6 @@ function statusIcons(v: unknown, legacy: unknown): StatusIcons {
 /** The versions a widget offers on the bar, today's first; the id stays bare in the zones, so the fit, the sources and `barParts` do not change. */
 export type WidgetVariants = {
   weather: "temp" | "icon" | "condition" | "hours" | "details" | "forecast" | "sun";
-  github: "today" | "overview";
   clock: "digital" | "analog" | "zones" | "flip" | "segment" | "weather";
   readings: "dials" | "bars" | "line" | "net";
   timer: "countdown" | "ring";
@@ -244,12 +243,9 @@ export type WidgetVariants = {
   unread: "badge" | "each";
   screentime: "total" | "apps" | "hourly";
   timeline: "fullday" | "ahead";
-  revenue: "today" | "month" | "mrr";
-  cloudflare: "visits" | "traffic" | "workers";
 };
 export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVariants[K][] } = {
   weather: ["temp", "icon", "condition", "hours", "details", "forecast", "sun"],
-  github: ["today", "overview"],
   clock: ["digital", "analog", "zones", "flip", "segment", "weather"],
   readings: ["dials", "bars", "line", "net"],
   timer: ["countdown", "ring"],
@@ -267,8 +263,6 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   unread: ["badge", "each"],
   screentime: ["total", "apps", "hourly"],
   timeline: ["fullday", "ahead"],
-  revenue: ["today", "month", "mrr"],
-  cloudflare: ["visits", "traffic", "workers"],
 };
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

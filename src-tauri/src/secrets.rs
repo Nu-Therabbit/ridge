@@ -12,7 +12,7 @@ use windows::Win32::Security::Credentials::{
 };
 
 /// Allowed names, so the frontend can't create arbitrary entries.
-const ALLOWED: &[&str] = &["ai.openrouter", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web", "github.token", "stripe.key", "cloudflare.token"];
+const ALLOWED: &[&str] = &["ai.openrouter", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web"];
 
 const PREFIX: &str = "Ridge/";
 

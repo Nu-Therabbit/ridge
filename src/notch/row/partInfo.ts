@@ -1,10 +1,10 @@
 import {
-  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, CurrencyDollar, Gauge,
-  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
+  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cpu, Gauge,
+  GlobeHemisphereWest, HardDrives, Hourglass, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
   type Icon,
 } from "../../ui/iconset";
 import type { Hue } from "../../features/themes/hues";
-import { DiscordLogo, LeetcodeLogo } from "../../ui/brands";
+import { DiscordLogo } from "../../ui/brands";
 import type { PartId } from "./parts";
 
 /** Each part's name (a key for t()), icon and hue, as the settings list them; Ridge's bar shows a resting widget as its icon. */
@@ -16,8 +16,6 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   readings: { label: "Auslastung", icon: Cpu, hue: "red" },
   equalizer: { label: "Equalizer", icon: Waveform, hue: "pink" },
   clock: { label: "Uhrzeit", icon: Clock, hue: "blue" },
-  github: { label: "GitHub heute", icon: GithubLogo, hue: "violet" },
-  leetcode: { label: "LeetCode heute", icon: LeetcodeLogo, hue: "amber" },
   calendar: { label: "Nächster Termin", icon: CalendarBlank, hue: "red" },
   script: { label: "Skript-Anzeigen (ridge-notify)", icon: TerminalWindow, hue: "slate" },
   weather: { label: "Wetter", icon: CloudSun, hue: "sky" },
@@ -38,6 +36,4 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   unread: { label: "Ungelesen", icon: ChatCircle, hue: "red" },
   screentime: { label: "Bildschirmzeit", icon: Hourglass, hue: "purple" },
   timeline: { label: "Tagesverlauf", icon: SunHorizon, hue: "amber" },
-  revenue: { label: "Umsatz", icon: CurrencyDollar, hue: "green" },
-  cloudflare: { label: "Cloudflare", icon: Cloud, hue: "orange" },
 };

@@ -54,8 +54,6 @@ import { diagnosticsText } from "./diagnostics";
 import { cascades, scopeOptions, shellLayout, showsHeaderTitle } from "./shell";
 import { cascadeDelay } from "../../ui/cascade";
 import { searchSettings, type SearchEntry } from "./search";
-import { github } from "../github/store";
-import { leetcode } from "../leetcode/store";
 import { settings, updateSettings } from "../../settings/store";
 import { coexistencePaused } from "../coexistence/store";
 import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
@@ -75,10 +73,6 @@ import { setMusic } from "../now-playing/music";
 import { UsageSettings } from "../usage/UsageSettings";
 import { SystemSettings } from "../system/SystemSettings";
 import { LauncherSettings } from "../launcher/LauncherSettings";
-import { GithubSettings } from "../github/GithubSettings";
-import { RevenueSettings } from "../revenue/RevenueSettings";
-import { CloudflareSettings } from "../cloudflare/CloudflareSettings";
-import { LeetcodeSettings } from "../leetcode/LeetcodeSettings";
 import { CalendarSettings } from "../calendar/CalendarSettings";
 import { NoticesSettings } from "../notices/NoticesSettings";
 import { WindowSettings, keyText } from "../window/WindowSettings";
@@ -194,10 +188,6 @@ const sectionPage: Record<string, PageId> = {
   launcher: "tools",
   translate: "tools",
   convert: "tools",
-  github: "accounts",
-  stripe: "accounts",
-  cloudflare: "accounts",
-  leetcode: "accounts",
   calendar: "accounts",
   notices: "notices",
   resources: "resources",
@@ -741,11 +731,6 @@ function PageContent({ page }: { page: PageId }) {
       {page === "accounts" && (
         <>
           {findTab("discord") && <Discord />}
-          <GithubSettings />
-          {/* Their widgets are the Windows bar's alone. */}
-          {!noWinApis && <RevenueSettings />}
-          {!noWinApis && <CloudflareSettings />}
-          <LeetcodeSettings />
           <CalendarSettings />
           <KeysNote />
         </>
@@ -867,8 +852,6 @@ function DiagnosticsRow() {
         anchor: s.dock.anchor,
         errors: [
           ["update", u.phase === "error" ? "check-failed" : null],
-          ["github", github.get().error],
-          ["leetcode", leetcode.get().error],
           ["fps", fps.get().error],
           ["discord", discordState.get().error],
         ],
@@ -1352,7 +1335,7 @@ const NO_LINUX_PARTS = new Set<PartId>(["discord"]);
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {
-  const { closed: c, music, tools, notices, github, leetcode: lcSettings, dock, screenTime } = settings.use();
+  const { closed: c, music, tools, notices, dock, screenTime } = settings.use();
   const [dragging, setDragging] = useState<PartId | null>(null);
   const setClosed = (patch: (cur: ClosedSettings) => Partial<ClosedSettings>) => updateSettings((cur) => ({ closed: { ...cur.closed, ...patch(cur.closed) } }));
   // Only these always show; battery, power and temperature can be missing, so they cannot keep the part alone. The network
@@ -1365,8 +1348,6 @@ function ClosedParts() {
   const needs: Partial<Record<PartId, string | false>> = {
     calendar: !tools.some((x) => x.id === "calendar" && x.enabled) && t("Braucht das Tool Kalender"),
     script: !(notices.enabled && notices.cli) && t("Braucht Live-Mitteilungen und ridge-notify"),
-    github: !github.user.trim() && t("Braucht deinen GitHub-Namen"),
-    leetcode: !lcSettings.user.trim() && t("Braucht deinen LeetCode-Namen"),
     screentime: !screenTime.on && t("Bildschirmzeit ist aus"),
   };
 

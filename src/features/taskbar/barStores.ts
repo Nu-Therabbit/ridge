@@ -4,12 +4,8 @@ import type { PowerState } from "../../notch/row/status";
 import type { DiscordCall, UsageId } from "../../platform/services";
 import { calendar } from "../calendar/store";
 import { discordState } from "../discord/store";
-import { github } from "../github/store";
 import { hotkeysResting, shortcutResult } from "../launcher/store";
-import { leetcode } from "../leetcode/store";
 import type { ScriptPart } from "../notices/scriptParts";
-import type { Revenue } from "../revenue/revenue";
-import type { CloudflareNow } from "../cloudflare/cloudflare";
 import { history } from "../notices/store";
 import { awake } from "../overview/store";
 import { privacy, snoozed } from "../privacy/store";
@@ -39,10 +35,6 @@ export interface BarFeed {
   readings: Reading[];
   /** CPU % over the last 30 s, one a second, sent only while the hardware's version is "line"; null for a gap, since the feed crosses the windows as JSON and NaN arrives as null. */
   spark: (number | null)[];
-  github: { count: number; level: number } | null;
-  /** The GitHub widget's Overview: stars, open PRs and open issues of the repo picked or all the user's own (github/overview.ts). */
-  githubOverview: { stars: number; prs: number; issues: number } | null;
-  leetcode: { count: number; level: number } | null;
   next: { text: string; color: string } | null;
   call: DiscordCall | null;
   script: ScriptPart[];
@@ -58,10 +50,6 @@ export interface BarFeed {
   weatherDays: Pick<Forecast, "daily" | "offset"> | null;
   /** The Converter's pair and one unit's rate, read hourly (marketSources.tsx). */
   currency: { from: string; to: string; rate: number } | null;
-  /** The Revenue widget's version as read from Stripe and added up by the PC's day and month (serviceSources.tsx). */
-  revenue: Revenue | null;
-  /** The Cloudflare widget's version for the zone picked, today (serviceSources.tsx). */
-  cloudflare: CloudflareNow | null;
   /** Today's Screen Time: the total and the first three apps in seconds, and the seconds per hour, 24 of them; null while it does not record. */
   screenTime: { total: number; apps: { key: string; name: string; path: string | null; secs: number }[]; hours: number[] } | null;
   /** The Day timeline's timed events from midnight to tomorrow noon, without titles, and Screen Time per hour while it records. */
@@ -82,9 +70,6 @@ export const EMPTY_FEED: BarFeed = {
   rings: [],
   readings: [],
   spark: [],
-  github: null,
-  githubOverview: null,
-  leetcode: null,
   next: null,
   call: null,
   script: [],
@@ -94,8 +79,6 @@ export const EMPTY_FEED: BarFeed = {
   power: null,
   weatherDays: null,
   currency: null,
-  revenue: null,
-  cloudflare: null,
   screenTime: null,
   timeline: { events: [], hours: null },
   unread: null,
@@ -119,4 +102,4 @@ export const noticeCount = createStore<number | null>(null);
 export const feedStores = { barFeed, privacy, noticeCount, shortcutResult, hotkeysResting, awake };
 
 /** Sent only while `panelOpen`: `system` changes every few seconds and would wake the bar with nobody looking. */
-export const panelStores = { calendar, github, leetcode, usage, discordState, system, history, ringing, focusMuted, snoozed };
+export const panelStores = { calendar, usage, discordState, system, history, ringing, focusMuted, snoozed };

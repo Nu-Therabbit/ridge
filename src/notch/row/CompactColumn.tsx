@@ -41,8 +41,6 @@ import { ReadingView, readingWidth, useReadings } from "./parts/Readings";
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
 import { DISCORD_WIDTH, DiscordPart } from "./parts/DiscordPart";
-import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
-import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { useBtPart } from "./parts/BtPart";
 import { isMac } from "../../platform/native";
@@ -179,8 +177,6 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   useRowVisible(parts);
   fontEpoch.use();
   const notice = useNoticeLine();
-  const gh = useGithubToday();
-  const lc = useLeetcodeToday();
   const s = settings.use(), closed = s.closed;
   const weather = useWeatherNow(parts && closed.parts.weather);
   // Screen Time and the Day timeline stay out of the column: a 144 px strip would widen all of it.
@@ -204,8 +200,6 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
     if (id === "timer" && running) fixed.push({ id, w: timerWidth(timer.get().duration), h: 20, draw: () => <TimerPart paused={false} /> });
     else if (id === "discord" && call) fixed.push({ id, w: DISCORD_WIDTH, h: 20, draw: () => <DiscordPart call={call} paused={false} /> });
     else if (id === "equalizer" && np && playing) fixed.push({ id, w: 16, h: 16, draw: () => <Equalizer playing={np.isPlaying} /> });
-    else if (id === "github" && gh) fixed.push({ id, w: githubWidth(gh.count), h: 16, draw: () => <GithubPart count={gh.count} level={gh.level} /> });
-    else if (id === "leetcode" && lc) fixed.push({ id, w: leetcodeWidth(lc.count), h: 16, draw: () => <LeetcodePart count={lc.count} level={lc.level} /> });
     else if (id === "weather" && weather) fixed.push({ id, w: weatherWidth(), h: 16, draw: () => <WeatherPart now={weather} /> });
     else if (id === "bluetooth" && bt) fixed.push({ id, w: bt.width, h: 16, draw: bt.draw });
     else if (id === "clock") fixed.push({ id, w: clockWidth(closed.clockSeconds, h12), h: 16, draw: () => <Clock seconds={closed.clockSeconds} h12={h12} paused={false} /> });

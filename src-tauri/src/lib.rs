@@ -32,11 +32,7 @@ mod drop;
 mod file_search;
 #[cfg(windows)]
 mod fps;
-mod github;
 mod map_tiles;
-mod leetcode;
-mod stripe;
-mod cloudflare;
 mod hit_test;
 #[cfg(windows)]
 mod resources;
@@ -202,8 +198,8 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
-    "calendar_open_link", "github_open_profile", "leetcode_open_profile", "discord_action", "usage_tokens", "usage_renew_claude",
-    "stripe_open_dashboard", "cloudflare_open_dashboard", "map_tile",
+    "calendar_open_link", "discord_action", "usage_tokens", "usage_renew_claude",
+    "map_tile",
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
     "convert_probe", "file_preview", "open_path", "copy_files", "shelf_drag_out", "clipboard_paste_files", "shelf_clipboard_text",
@@ -379,13 +375,6 @@ pub fn run() {
         .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
         .manage(display::DisplayState::default())
-        .manage(github::GithubState::default())
-        .manage(github::OverviewState::default())
-        .manage(stripe::SalesState::default())
-        .manage(stripe::PlansState::default())
-        .manage(cloudflare::ZoneStatsState::default())
-        .manage(cloudflare::WorkerStatsState::default())
-        .manage(leetcode::LeetcodeState::default())
         .manage(calendar::CalendarState::default())
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
@@ -792,19 +781,7 @@ pub fn run() {
             taskbar::tasks::taskbar_app_volume,
             #[cfg(windows)]
             taskbar::screens::taskbar_spread,
-            github::github_contributions,
-            github::github_overview,
             map_tiles::map_tile,
-            github::github_open_profile,
-            stripe::stripe_sales,
-            stripe::stripe_plans,
-            stripe::stripe_open_dashboard,
-            cloudflare::cloudflare_zones,
-            cloudflare::cloudflare_zone_stats,
-            cloudflare::cloudflare_workers,
-            cloudflare::cloudflare_open_dashboard,
-            leetcode::leetcode_stats,
-            leetcode::leetcode_open_profile,
             calendar::calendar_fetch,
             calendar::calendar_open_link,
             lyrics::lyrics_fetch,
@@ -1447,19 +1424,16 @@ mod tests {
         assert!(!ok("settings", "taskbar_panel") && !ok("settings", "taskbar_ask") && !ok("timer", "taskbar_ask"));
         // The tools' code reads the installed translation pairs as it loads in the bar (offlineEngine.ts).
         assert!(ok("taskbar", "translate_status"));
-        // A click in the bar's Calendar, GitHub, LeetCode or Discord (join, the two profiles, mute, deafen, leave), and the tokens
+        // A click in the bar's Calendar or Discord (join, mute, deafen, leave), and the tokens
         // Usage reads from the local logs while a card that shows them is on screen.
-        assert!(ok("taskbar", "calendar_open_link") && ok("taskbar", "github_open_profile") && ok("taskbar", "leetcode_open_profile"));
+        assert!(ok("taskbar", "calendar_open_link"));
         assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
         // Usage's "Renew in the terminal" opens a terminal of Windows' own, from the notch or the bar's panel.
         assert!(ok("notch", "usage_renew_claude") && ok("taskbar", "usage_renew_claude") && !ok("timer", "usage_renew_claude"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
-        assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "github_overview") && !ok("taskbar", "leetcode_stats"));
-        // The Revenue and Cloudflare widgets: the bar opens their dashboards, the notch alone reads the accounts.
-        assert!(ok("taskbar", "stripe_open_dashboard") && ok("taskbar", "cloudflare_open_dashboard"));
+        assert!(!ok("taskbar", "usage_fetch"));
         // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
-        assert!(["stripe_sales", "stripe_plans", "cloudflare_zones", "cloudflare_zone_stats", "cloudflare_workers"].iter().all(|c| !ok("taskbar", c) && !ok("taskbar-1", c) && ok("notch", c)));
         assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "discord_state"));
         // The Terminal and Genie are gone: the taskbar's allow-list no longer names their commands (the settings window's deny-list
         // passes any name, and with no handler left an invoke of one fails anyway).

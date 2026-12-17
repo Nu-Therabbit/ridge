@@ -12,12 +12,12 @@ test("a widget's preview wears the bar's ink: the closed notch's on Notch, the t
   assert.equal(previewInk("theme", closed), undefined);
 });
 
-test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
+test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake and Unread have none", () => {
   // The clock's panel, the drives and the Bluetooth page are the bar's own panels; the microphone's click mutes, the
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
-  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
-  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
+  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread"];
+  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread">, string> = {
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", weather: "weather", calendar: "calendar", discord: "discord",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
     temps: "system", screentime: "screentime", timeline: "screentime",
   };
@@ -219,8 +219,6 @@ test("the clock's versions: time and date, time alone, analog, flip, segments, t
   assert.deepEqual(versions("unread"), ["badge", "each"]);
   assert.deepEqual(versions("screentime"), ["total", "apps", "hourly"]);
   assert.deepEqual(versions("timeline"), ["fullday", "ahead"]);
-  assert.deepEqual(versions("revenue"), ["today", "month", "mrr"]);
-  assert.deepEqual(versions("cloudflare"), ["visits", "traffic", "workers"]);
   assert.deepEqual(widgetChoices("equalizer", true), [{ variant: null }]);
 });
 

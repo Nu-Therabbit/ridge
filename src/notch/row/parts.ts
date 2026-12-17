@@ -1,9 +1,9 @@
 // Settings model of the closed notch's row: which parts show and in what order. Pure, so the saved shape can be repaired (and tested) without the app around it.
 
-export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "github", "leetcode", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", "revenue", "cloudflare"] as const;
+export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "calendar", "script", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", ] as const;
 export type PartId = (typeof PART_IDS)[number];
 /** Widgets of Ridge's bar alone: the closed row draws nothing for them, and its settings do not list them. */
-export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "keepawake", "unread", "revenue", "cloudflare"];
+export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "temps", "keepawake", "unread"];
 /** Readings of the closed row; net, power, battery and temp are opt-in. */
 export const READING_KEYS = ["cpu", "ram", "gpu", "net", "power", "battery", "temp"] as const;
 export type ReadingKey = (typeof READING_KEYS)[number];
@@ -25,7 +25,7 @@ export interface StatusAlerts {
 
 export const CLOSED_DEFAULTS: ClosedSettings = {
   order: [...PART_IDS],
-  parts: { timer: true, discord: true, rings: true, title: false, readings: false, equalizer: true, clock: false, github: false, leetcode: false, calendar: false, script: false, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, temps: false, bluetooth: false, keepawake: false, unread: false, screentime: false, timeline: false, revenue: false, cloudflare: false },
+  parts: { timer: true, discord: true, rings: true, title: false, readings: false, equalizer: true, clock: false, calendar: false, script: false, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, temps: false, bluetooth: false, keepawake: false, unread: false, screentime: false, timeline: false },
   readings: { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false },
   clockSeconds: false, clockDate: false, lineProgress: true, quotaAlerts: true,
   statusAlerts: {
@@ -99,8 +99,6 @@ export function partTool(part: string): string | null {
     case "weather":
       return "weather";
     case "discord":
-    case "github":
-    case "leetcode":
     case "calendar":
       return part;
     default:

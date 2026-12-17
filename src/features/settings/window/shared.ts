@@ -15,9 +15,7 @@ import { backupFiles } from "../../../platform/services";
 import { calendar, refreshCalendar } from "../../calendar/store";
 import { coexistencePaused } from "../../coexistence/store";
 import { discordState, reconnectDiscord } from "../../discord/store";
-import { github, refreshGithub } from "../../github/store";
 import { hotkeysResting, shortcutResult } from "../../launcher/store";
-import { leetcode, refreshLeetcode } from "../../leetcode/store";
 import { clearHistory, deleteNotice, refreshStatus, sourceStatus } from "../../notices/store";
 import { syncOfflineStatus } from "../../now-playing/offlineEngine";
 import { startAwake, stopAwake } from "../../overview/store";
@@ -45,8 +43,6 @@ export const sharedStores: Record<string, Shared> = {
   hotkeysResting,
   privacy,
   snoozed,
-  github,
-  leetcode,
   calendar,
   system,
   discordState,
@@ -92,8 +88,6 @@ function run(action: BridgeAction) {
 
 const refreshers: Record<Extract<BridgeAction, { kind: "refresh" }>["what"], (force?: boolean) => unknown> = {
   usage: refreshUsage,
-  github: refreshGithub,
-  leetcode: refreshLeetcode,
   calendar: refreshCalendar,
   discord: reconnectDiscord,
   offline: syncOfflineStatus,

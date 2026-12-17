@@ -31,9 +31,6 @@ const FILES = [
   "features/usage/UsageSettings.tsx",
   "features/portable/PortableNote.tsx",
   "features/meeting/HideFromSharingRow.tsx",
-  "features/leetcode/LeetcodeSettings.tsx",
-  "features/github/GithubSettings.tsx",
-  "features/cloudflare/CloudflareSettings.tsx",
   "features/taskbar/TaskbarSettings.tsx",
   "features/taskbar/WidgetsPage.tsx",
   "features/convert/ConvertSettings.tsx",
@@ -107,5 +104,5 @@ test("the Widgets page gives each widget the Material name of the icon the notch
   // The brand logos have no Material glyph; their rows keep a symbol of their own.
   const drift = Object.keys(icon).filter((id) => MATERIAL_NAMES[icon[id]] && symbol[id] !== MATERIAL_NAMES[icon[id]]).map((id) => `${id}: ${symbol[id]}, not ${MATERIAL_NAMES[icon[id]]}`);
   assert.deepEqual(drift, []);
-  assert.deepEqual(Object.keys(icon).filter((id) => !MATERIAL_NAMES[icon[id]]).sort(), ["discord", "github", "leetcode"]);
+  assert.deepEqual(Object.keys(icon).filter((id) => !MATERIAL_NAMES[icon[id]]).sort(), ["discord"]);
 });
