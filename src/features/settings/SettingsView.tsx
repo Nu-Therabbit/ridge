@@ -60,10 +60,8 @@ import { settings, updateSettings } from "../../settings/store";
 import { coexistencePaused } from "../coexistence/store";
 import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
-import { BAR_ONLY, PET_IDS, PET_SIZE, closedLyrics, closedLyricsPatch, type ClosedSettings, type PartId, type PetId } from "../../notch/row/parts";
+import { BAR_ONLY, closedLyrics, closedLyricsPatch, type ClosedSettings, type PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
-import { PetArt } from "../../notch/pet/Nest";
-import { PET_NAMES } from "../../notch/pet/art";
 import { discordState, reconnectDiscord } from "../discord/store";
 import { fps, useFpsPolling } from "../system/gaming";
 import { PlaceSearch } from "../weather/WeatherView";
@@ -1176,7 +1174,6 @@ function Display() {
       <OpenRows />
       <SizeSettings />
       <ClosedParts />
-      <PetSettingsRows />
       {/* Inside the closed row (src/notch/eyes): the line and the side column have no room for them. */}
       <Row
         icon="visibility"
@@ -1197,12 +1194,6 @@ function Display() {
       <Row icon="data_usage" label={t("Hinweis bei Kontingent 70 und 90 %")} hint={t("Braucht den Teil AI-Nutzung")}>
         <Switch label={t("Hinweis bei Kontingent 70 und 90 %")} checked={s.closed.quotaAlerts} onChange={(quotaAlerts) => updateSettings((cur) => ({ closed: { ...cur.closed, quotaAlerts } }))} />
       </Row>
-      {/* The download watcher is Windows' only. */}
-      {!noWinApis && (
-        <Row icon="download_done" label={t("Hinweis bei fertigem Download")} hint={t("Mit Im Ordner zeigen und Zur Ablage, nicht in den Ruhezeiten")}>
-          <Switch label={t("Hinweis bei fertigem Download")} checked={s.closed.downloadAlerts} onChange={(downloadAlerts) => updateSettings((cur) => ({ closed: { ...cur.closed, downloadAlerts } }))} />
-        </Row>
-      )}
       {/* The status events (power, network, Bluetooth, volume, brightness, lock keys) have no Mac backend; hiding Windows' own flyout is Windows' only. */}
       {!isMac && (
         <>
@@ -1354,57 +1345,10 @@ function ShapePreview({ d }: { d: string }) {
   );
 }
 
-/** The nest beside the closed notch: which pet (or none), its size, independent of the notch's, and the side it sits on. */
-function PetSettingsRows() {
-  const { closed: { pet }, dock, display } = settings.use();
-  const setPet = (patch: Partial<ClosedSettings["pet"]>) => updateSettings((cur) => ({ closed: { ...cur.closed, pet: { ...cur.closed.pet, ...patch } } }));
-  // The line has no nest beside it (Notch.tsx), so the row stays, switched off, to say why (issue #80); the chosen pet
-  // is kept and comes back with the notch or the capsule.
-  const line = display.idleStyle === "line";
-  return (
-    <>
-      <Row icon="pets"
-        label={t("Haustier")}
-        hint={
-          line
-            ? t("Braucht Notch oder Kapsel: neben der Linie ist kein Platz für das Nest")
-            : noWinApis
-              ? t("Neben der Notch: tanzt zur Musik, freut sich über Erledigtes und schläft, wenn nichts los ist")
-              : t("Neben der Notch: tanzt zur Musik, rennt mit der CPU, freut sich über Erledigtes und schläft, wenn nichts los ist")
-        }
-      >
-        <div className="flex items-center gap-2">
-          {pet.id && !line && <PetArt id={pet.id} mood="idle" pace=".5s" size={30} />}
-          <Select
-            value={pet.id ?? "none"}
-            width="w-48"
-            disabled={line}
-            options={[{ value: "none", label: t("Aus") }, ...PET_IDS.map((p) => ({ value: p, label: t(PET_NAMES[p]) }))]}
-            onChange={(v) => setPet({ id: v === "none" ? null : (v as PetId) })}
-          />
-        </div>
-      </Row>
-      {pet.id && !line && (
-        <>
-          <Row icon="aspect_ratio" label={t("Größe des Haustiers")} hint={t("Unabhängig von der Größe der Notch")}>
-            <div className="flex w-52 items-center gap-2">
-              <Slider label={t("Größe des Haustiers")} value={pet.size} min={PET_SIZE.min} max={PET_SIZE.max} step={2} onChange={(size) => setPet({ size })} />
-              <span className="tabular w-8 text-end text-caption text-label-2">{pet.size}</span>
-            </div>
-          </Row>
-          <Row icon="swap_horiz" label={t("Seite")}>
-            <Segmented label={t("Seite")} id="pet-side" size="sm" value={pet.side} options={across(dock.edge) ? [{ value: "left", label: t("Oben") }, { value: "right", label: t("Unten") }] : [{ value: "left", label: t("Linke Seite") }, { value: "right", label: t("Rechte Seite") }]} onChange={(side) => setPet({ side })} />
-          </Row>
-        </>
-      )}
-    </>
-  );
-}
-
-/** Closed-row parts fed by Windows-only code (hardware readings, the Discord tool, the download watcher, the Bluetooth batteries). */
-const NO_MAC_PARTS = new Set<PartId>(["readings", "discord", "downloads", "bluetooth"]);
-/** On Linux the hardware readings and the Bluetooth batteries have a backend; the Discord tool and the download watcher do not. */
-const NO_LINUX_PARTS = new Set<PartId>(["discord", "downloads"]);
+/** Closed-row parts fed by Windows-only code (hardware readings, the Discord tool, the Bluetooth batteries). */
+const NO_MAC_PARTS = new Set<PartId>(["readings", "discord", "bluetooth"]);
+/** On Linux the hardware readings and the Bluetooth batteries have a backend; the Discord tool does not. */
+const NO_LINUX_PARTS = new Set<PartId>(["discord"]);
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {

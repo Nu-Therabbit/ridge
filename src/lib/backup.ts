@@ -260,7 +260,7 @@ function sanitizeSettings(raw: Record<string, unknown>): Record<string, unknown>
 
   const closed: Record<string, unknown> = isRecord(s.closed) ? { ...s.closed } : {};
   delete closed.pet;
-  closed.downloadAlerts = false;
+  delete closed.downloadAlerts;
   if (Array.isArray(closed.order)) {
     closed.order = closed.order.filter((id) => !(typeof id === "string" && isRemovedPartId(id)));
   }

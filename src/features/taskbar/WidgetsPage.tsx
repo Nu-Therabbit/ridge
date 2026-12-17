@@ -113,7 +113,6 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   leetcode: "data_object",
   calendar: "calendar_today",
   script: "terminal",
-  downloads: "download",
   weather: "partly_cloudy_day",
   disk: "storage",
   processes: "web_asset",
@@ -264,26 +263,14 @@ function AddRemove({ id, on }: { id: Removable; on: boolean }) {
   );
 }
 
-/**
- * A widget's previews: one alone, or its versions as a radio group, the saved one checked; the arrows move and pick. Downloads shows
- * itself during a download and with none, captioned (issue 72): between downloads the bar draws only its dimmed icon.
- */
+/** A widget's previews: one alone, or its versions as a radio group, the saved one checked; the arrows move and pick. */
 function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly string[] }) {
   const choices = widgetChoices(id, zones.length > 0);
   const chosen = chosenChoice(id, s.taskbar.variants, s.taskbar.clock.date, zones.length > 0);
   if (choices.length === 1)
     return (
       <div className="flex flex-wrap gap-3 px-3 pb-3">
-        {id === "downloads" ? (
-          [false, true].map((idle) => (
-            <div key={String(idle)} className="flex flex-col items-center gap-1">
-              <Preview id={id} choice={choices[0]} s={s} zones={zones} idle={idle} />
-              <span className="px-1.5 pb-1 text-caption text-label-2">{t(idle ? "Kein Download" : "Während eines Downloads")}</span>
-            </div>
-          ))
-        ) : (
-          <Preview id={id} choice={choices[0]} s={s} zones={zones} />
-        )}
+        <Preview id={id} choice={choices[0]} s={s} zones={zones} />
       </div>
     );
   // Decision 17: a pick that changes nothing saved writes nothing; the version shown may differ from the saved one (applyChoice).
@@ -391,7 +378,6 @@ function KeyGuide({ service }: { service: keyof typeof KEY_GUIDES }) {
  * One version on the bar's surface, as the bar draws it (decision 16): the bar's ink (previewInk: the
  * closed notch's with Background Notch, the theme's otherwise) on the surface's colour; 44 px tall, at scale 1, on the pill where the bar has one. Sample data only: the equalizer rests (paused),
  * the timer is SAMPLE_TIMER and the clocks show SAMPLE_AT, so the page never starts the audio capture, reads the real timer or ticks.
- * `idle` takes the downloads out of the sample, so Downloads draws its dimmed icon as the bar does with none.
  */
 /** A preview's ground: the bar's colour read through the ink's own tokens. */
 function usePreviewSurface({ taskbar }: Settings): CSSProperties {
@@ -400,13 +386,13 @@ function usePreviewSurface({ taskbar }: Settings): CSSProperties {
   return { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
 }
 
-function Preview({ id, choice, s, zones, idle }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[]; idle?: boolean }) {
+function Preview({ id, choice, s, zones }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[] }) {
   const { taskbar, units, music } = s;
   const surface = usePreviewSurface(s);
   // The network's line draws download and upload, so its sample has them with NET off for the notch too.
   const feed = sampleFeed(choice.variant === "net" ? { ...s.closed.readings, net: true } : s.closed.readings);
   const { node, width } = widgetBody(id, {
-    feed: idle ? { ...feed, downloads: [] } : feed,
+    feed,
     paused: true,
     hovered: false,
     clock: { ...taskbar.clock, date: choice.date ?? taskbar.clock.date },

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
+import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
@@ -16,7 +16,6 @@ import { CompactRow } from "./row/CompactRow";
 import { CompactColumn } from "./row/CompactColumn";
 import { NoticeLayer } from "./row/NoticeLayer";
 import { CARD_H, CARD_INSET } from "./row/NoticeCard";
-import { Nest } from "./pet/Nest";
 import { breakShown } from "../features/breaks/store";
 import { powerState, statusAlert } from "../features/status/store";
 import { effectiveIdleStyle, screen } from "../features/window/store";
@@ -91,7 +90,7 @@ const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: numb
 export function Notch() {
   const { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
   const focus = focusMode.use();
-  const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes, closed: closedSettings } = settings.use();
+  const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
   const editing = closedEdit.use();
   const liveSize = closedLive.use();
@@ -352,10 +351,6 @@ export function Notch() {
   const bare = bareNotch(windowHidden, status, notice !== null);
   const transition = useTransitionFor(status, shape, exact, bare);
   const topValue = useSpringTop(top, transition, drag.dragging);
-  // The pet's nest stands beside the closed shape, its top a little below the shape's (topValue: as padding or margin, the shape's top).
-  const pet = closedSettings.pet;
-  const nestShown = !!pet.id && status !== "open" && !lineShape && !hiddenForFullscreen && !editing && !focus;
-  const nestTop = useTransform(topValue, (v) => v + 4);
 
   // "Follow the cursor" and "All monitors" (monitor.ts) move the notch only while it is closed, not dragged and not recording.
   const busy = status !== "closed" || drag.dragging || recordingOn;
@@ -744,10 +739,6 @@ export function Notch() {
 
         {editing && status !== "open" && <ClosedResizeBar style={style} edge={edge} />}
       </motion.div>
-      {/* The pet's nest, beside the shape and outside its hit zone. */}
-      <AnimatePresence>
-        {nestShown && pet.id && <Nest key="nest" pet={{ ...pet, id: pet.id }} edge={edge} top={nestTop} shapeWidth={shape.w} shapeTransition={transition} notice={notice !== null || (showColumn && column.notice)} hovered={status === "peek"} />}
-      </AnimatePresence>
     </div>
   );
 }

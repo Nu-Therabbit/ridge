@@ -7,7 +7,6 @@ import { fontEpoch, measureText } from "../../../notch/row/measure";
 import { partInfo } from "../../../notch/row/partInfo";
 import type { PartId } from "../../../notch/row/parts";
 import { DISCORD_WIDTH, DiscordPart } from "../../../notch/row/parts/DiscordPart";
-import { DownloadsPart, downloadsCaption, downloadsWidth } from "../../../notch/row/parts/DownloadsPart";
 import { GithubOverviewPart, GithubPart, githubOverviewWidth, githubWidth } from "../../../notch/row/parts/GithubPart";
 import { LeetcodePart, leetcodeWidth } from "../../../notch/row/parts/LeetcodePart";
 import { NextEventPart, nextEventWidth } from "../../../notch/row/parts/NextEventPart";
@@ -160,11 +159,6 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
     }
     case "calendar":
       return f.next && { node: <NextEventPart text={f.next.text} color={f.next.color} />, width: nextEventWidth(f.next.text) };
-    case "downloads": {
-      if (!f.downloads.length) return null;
-      const caption = downloadsCaption(f.downloads);
-      return { node: <DownloadsPart list={f.downloads} caption={caption} />, width: downloadsWidth(caption) };
-    }
     case "discord":
       return f.call && { node: <DiscordPart call={f.call} paused={paused} />, width: DISCORD_WIDTH };
     case "github":
@@ -247,7 +241,6 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   rings: ["rings"],
   readings: ["readings", "spark", "netSpark"],
   calendar: ["next"],
-  downloads: ["downloads"],
   discord: ["call"],
   github: ["github", "githubOverview"],
   leetcode: ["leetcode"],

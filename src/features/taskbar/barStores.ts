@@ -1,7 +1,7 @@
 import { createStore } from "../../lib/store";
 import type { Reading } from "../../notch/row/parts/Readings";
 import type { PowerState } from "../../notch/row/status";
-import type { DiscordCall, DownloadProgress, UsageId } from "../../platform/services";
+import type { DiscordCall, UsageId } from "../../platform/services";
 import { calendar } from "../calendar/store";
 import { discordState } from "../discord/store";
 import { github } from "../github/store";
@@ -44,7 +44,6 @@ export interface BarFeed {
   githubOverview: { stars: number; prs: number; issues: number } | null;
   leetcode: { count: number; level: number } | null;
   next: { text: string; color: string } | null;
-  downloads: DownloadProgress[];
   call: DiscordCall | null;
   script: ScriptPart[];
   /** The drives, read every few minutes (feed.tsx DiskSource). */
@@ -87,7 +86,6 @@ export const EMPTY_FEED: BarFeed = {
   githubOverview: null,
   leetcode: null,
   next: null,
-  downloads: [],
   call: null,
   script: [],
   disks: [],

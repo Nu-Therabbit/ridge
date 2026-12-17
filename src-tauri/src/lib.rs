@@ -18,7 +18,6 @@ mod clipboard;
 mod coexistence;
 #[cfg(windows)]
 mod controls;
-mod count;
 #[cfg(windows)]
 mod quick;
 pub mod convert;
@@ -27,9 +26,6 @@ mod discord;
 // On a Mac these keep parts only Windows reads yet (screen rules, mirrors, the launcher keys).
 #[cfg_attr(not(windows), allow(dead_code))]
 mod display;
-// Only Windows watches the folder yet; the Mac keeps the command as a no-op.
-#[cfg_attr(not(windows), allow(dead_code))]
-mod downloads;
 #[cfg(windows)]
 mod drop;
 #[cfg(windows)]
@@ -167,9 +163,9 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
-    "notices_banners", "notices_sounds", "discord_configure", "downloads_configure", "sharing_hide", "keep_awake_set",
+    "notices_banners", "notices_sounds", "discord_configure", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
@@ -394,7 +390,6 @@ pub fn run() {
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             hit_test::set_hit_rect,
-            hit_test::set_pet_rect,
             hit_test::set_pinned,
             hit_test::set_passthrough,
             hit_test::notch_pointer,
@@ -456,7 +451,6 @@ pub fn run() {
             file_search::search_files,
             #[cfg(windows)]
             file_search::search_file_thumb,
-            downloads::downloads_configure,
             display::display_monitors,
             display::display_apply,
             display::display_rescale,
@@ -583,7 +577,6 @@ pub fn run() {
             autostart_set,
             app_quit,
             build_info,
-            count::daily_count,
             diagnostics_info,
             web_search,
             browser_search::web_search_browser,
@@ -1132,7 +1125,7 @@ pub(crate) fn forget_focus(app: &AppHandle) {
     *app.state::<FocusState>().0.lock().unwrap() = 0;
 }
 
-/// The pointer came onto the notch or the pet: a click there activates the window, so note the app it takes the keyboard
+/// The pointer came onto the notch: a click there activates the window, so note the app it takes the keyboard
 /// from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process: `hwnd()` waits for the main
 /// thread, which the poll in hit_test.rs must not do. Ridge's own settings window counts as an app here; the notch itself
 /// keeps the app noted before it.

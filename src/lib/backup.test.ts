@@ -356,7 +356,7 @@ test("importing a Crest backup drops removed modules/plugins, turns off Windows-
     cloudflare: false,
   });
   assert.equal(settings.closed.pet, undefined);
-  assert.equal(settings.closed.downloadAlerts, false);
+  assert.equal(settings.closed.downloadAlerts, undefined);
   assert.deepEqual(settings.taskbar.zones, {
     left: ["start", "apps"],
     center: ["tool:notes"],
@@ -458,13 +458,11 @@ test("the features that change Windows load off from any imported settings, what
 test("a removed module's parts and download alerts load off from an import, even where their defaults are on", () => {
   // The defaults this guards against: a deleted value would load as these.
   assert.equal(CLOSED_DEFAULTS.parts.discord, true);
-  assert.equal(CLOSED_DEFAULTS.parts.downloads, true);
-  assert.equal(CLOSED_DEFAULTS.downloadAlerts, true);
   for (const shape of [{}, { closed: { parts: { discord: true, downloads: true, timer: false }, downloadAlerts: true } }]) {
     const { closed } = loaded(importedSettings(shape));
     assert.equal(closed.parts.discord, false);
-    assert.equal(closed.parts.downloads, false);
-    assert.equal(closed.downloadAlerts, false);
+    assert.equal("downloads" in closed.parts, false);
+    assert.equal("downloadAlerts" in closed, false);
   }
   assert.equal(loaded(importedSettings({ closed: { parts: { timer: false } } })).closed.parts.timer, false);
   // Ask is on by default: an import that never mentions it still lists it off.

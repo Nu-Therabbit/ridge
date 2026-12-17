@@ -18,7 +18,6 @@ import { isNative, noWinApis } from "../../platform/native";
 import { taskbar } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { useDiscordCall } from "../discord/store";
-import { downloads } from "../downloads/store";
 import { useGithubOverview, useGithubViewer } from "../github/store";
 import { useLeetcodeViewer } from "../leetcode/store";
 import { history, scriptParts } from "../notices/store";
@@ -174,10 +173,7 @@ function CalendarSource() {
   return null;
 }
 
-function DownloadsSource() {
-  useSlice("downloads", downloads.use());
-  return null;
-}
+
 
 function DiscordSource() {
   useSlice("call", useDiscordCall());
@@ -248,7 +244,6 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   rings: RingsSource,
   readings: ReadingsSource,
   calendar: CalendarSource,
-  downloads: DownloadsSource,
   discord: DiscordSource,
   github: GithubSource,
   leetcode: LeetcodeSource,

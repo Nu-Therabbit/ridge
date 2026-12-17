@@ -41,8 +41,6 @@ import { askNotice } from "../../features/notices/AskNotice";
 import { noticePop } from "../../features/notices/NoticePop";
 import { presentingNow, usePresenting } from "../../features/privacy/store";
 import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/usage/reset";
-import { finishedDownload } from "../../features/downloads/store";
-import { downloadNotice } from "../../features/downloads/DownloadNotice";
 import { noticeCard } from "./NoticeCard";
 import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 
@@ -150,8 +148,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
   const shot = useSaved();
-  const download = finishedDownload.use();
-  // The thumbnail can show anything that was on screen, and a file name can be private: not while presenting.
+  // The thumbnail can show anything that was on screen: not while presenting.
   const presenting = usePresenting();
   // On the idle line and in focus mode only what cannot wait: a recording, the finished timer, a status alert (its store skips focus mode), an app's notice and a due reminder.
   const kind = topNotice({
@@ -160,7 +157,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
     saved: !urgentOnly && !!shot && !presenting,
-    download: !urgentOnly && !!download && !presenting,
     status: !!status,
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
@@ -223,8 +219,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
       },
       max,
     ));
-  } else if (kind === "download" && download) {
-    ({ width, height, key, body } = downloadNotice(download, max));
   } else if (kind === "timer") {
     const label = t("Abgelaufen");
     width = ICON + GAP + measureText(label);

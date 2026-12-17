@@ -54,8 +54,7 @@ export function windowY(y = pageCss(settings.get().display.y)): number {
 /** The window's length along its edge for the closed sizes (collapsed.ts) on the notch's monitor, in CSS px; `stale` as in applyDisplay. */
 export function windowLength(dock = settings.get().dock, stale = 1): number {
   const s = settings.get(), m = monitorMetrics(), style = shownStyle(s), side = across(edgeOf(style, dock));
-  const pet = s.closed.pet;
-  return windowAlong({ ...s.closedSize, ...closedLive.get() }, style, side, sharedSpan(side ? m.height : m.width, side) / stale, pet.id ? pet.size : 0);
+  return windowAlong({ ...s.closedSize, ...closedLive.get() }, style, side, sharedSpan(side ? m.height : m.width, side) / stale);
 }
 
 /** What Rust places the window by, beyond the saved display settings; for noticing changes. With "all" every monitor counts. */

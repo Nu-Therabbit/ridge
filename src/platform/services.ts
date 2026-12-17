@@ -673,50 +673,6 @@ export const status = {
   barOn: (on: boolean, mic = false): Promise<void> => (isNative ? invoke("status_bar", { on, mic }) : Promise.resolve()),
 };
 
-// ---------- Downloads in progress (downloads.rs) ----------
-
-/** A partial file in the Downloads folder: `name` is "" until Chrome names it, `speed` in bytes per second. */
-export interface DownloadProgress { name: string; size: number; speed: number }
-export interface DownloadFinished { name: string; path: string }
-
-export const downloadWatch = {
-  /** Rust watches the Downloads folder only while `on`. */
-  configure: (on: boolean) => {
-    if (isNative) void invoke("downloads_configure", { on });
-  },
-  on: (progress: (list: DownloadProgress[]) => void, finished: (d: DownloadFinished) => void): (() => void) => {
-    if (!isNative) {
-      const h = { progress, finished };
-      mockDownloadHandlers.add(h);
-      return () => void mockDownloadHandlers.delete(h);
-    }
-    const offs = [listen<DownloadProgress[]>("downloads://progress", (e) => progress(e.payload)), listen<DownloadFinished>("downloads://finished", (e) => finished(e.payload))];
-    return () => offs.forEach((off) => void off.then((f) => f()));
-  },
-};
-
-const mockDownloadHandlers = new Set<{ progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }>();
-
-/** Browser: a download that runs for three seconds, then finishes (the demo's "download" notice). Returns a way to call it off. */
-export function mockDownload(name = "Ridge-report.pdf") {
-  const each = (f: (h: { progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }) => void) => mockDownloadHandlers.forEach(f);
-  let size = 0;
-  const id = window.setInterval(() => {
-    size += 9_000_000 + Math.random() * 3_000_000;
-    each((h) => h.progress([{ name: `${name}.crdownload`, size, speed: 9_500_000 + Math.random() * 1_500_000 }]));
-  }, 500);
-  const end = window.setTimeout(() => {
-    window.clearInterval(id);
-    each((h) => h.progress([]));
-    each((h) => h.finished({ name, path: `C:/Users/demo/Downloads/${name}` }));
-  }, 3200);
-  return () => {
-    window.clearInterval(id);
-    window.clearTimeout(end);
-    each((h) => h.progress([]));
-  };
-}
-
 const MOCK_BT = ["Audio.Headphone", "Input.Mouse", "Input.Keyboard", "Input.Gaming.Gamepad", "Audio.Speaker", "Communication.Phone", "Wearable.Watch", "Other"];
 
 /** Browser: each dev button toggles one source. Unplugging drops the mock percent by 9, so the low tones show too. */

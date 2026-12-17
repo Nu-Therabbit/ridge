@@ -1,7 +1,7 @@
 import { demoOpen } from "../platform/native";
 import { bare, sampleAvatar } from "./showcase-data";
 import { media } from "../platform/media";
-import { mockAsk, mockDiscord, mockDownload, mockNotice, mockPrivacy, mockStatus, demoOffer } from "../platform/services";
+import { mockAsk, mockDiscord, mockNotice, mockPrivacy, mockStatus, demoOffer } from "../platform/services";
 import { settings, updateSettings, type Settings } from "../settings/store";
 import { nav, navigate } from "../notch/nav";
 import { pinned } from "../notch/useNotchState";
@@ -9,7 +9,6 @@ import { findTab, pageTabs, tabs, type NotchTab } from "../notch/tabs";
 import { isLanguage, type Language } from "../i18n/core";
 import { language, t } from "../i18n";
 import { answerAsk, asks, dismissPop, history } from "../features/notices/store";
-import { dismissDownload } from "../features/downloads/store";
 import { saved } from "../features/capture/store";
 import { dueTasks } from "../features/todos/store";
 import { statusAlert } from "../features/status/store";
@@ -23,7 +22,7 @@ import { recording, startRecording, stopRecording, takeShot } from "../features/
 import { checkForUpdate, update } from "../lib/update";
 import { setFocusMode } from "../notch/focus";
 import { QUOTA } from "../notch/row/notices";
-import { PART_IDS, PET_IDS } from "../notch/row/parts";
+import { PART_IDS } from "../notch/row/parts";
 import { viewZoom } from "../notch/viewZoom";
 import { PANEL_SCALES } from "../features/window/panelSize";
 import { normalizeSearch } from "../features/overview/search";
@@ -46,11 +45,11 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  * Host -> demo (postMessage on the iframe's window):
  *   { cmd: "navigate", tool }   open the notch on a tool (a tool id, or settings | setup | whatsnew | find)
  *   { cmd: "open" } { cmd: "close" }
- *   { cmd: "notice", kind }     timer ask download capture status-unplug status-bt volume brightness capslock mic call todo
+ *   { cmd: "notice", kind }     timer ask capture status-unplug status-bt volume brightness capslock mic call todo
  *                               water calendar quota live song whatsnew recording
  *   { cmd: "play" } { cmd: "pause" }
  *   { cmd: "lang", code } { cmd: "style", style: notch | capsule | line } { cmd: "edge", edge: top | bottom | left | right }
- *   { cmd: "theme", id } { cmd: "pet", on, kind? }   kind: cat cocker monkey sloth samurai robot flame zombie (omitted: keep, else cat)
+ *   { cmd: "theme", id }
  *   { cmd: "scale", value }      panel scale in %, one of PANEL_SCALES
  *   { cmd: "cover", on }         the Music tool's cover behind the whole panel
  *   { cmd: "search", engine }    Overview's web search line: google | bing | duckduckgo | brave | off
@@ -62,7 +61,7 @@ import { TIMER_LOOKS } from "../features/timer/looks";
  *   { event: "tool", tool }    the visible tool changed
  *   { event: "open", open }    the notch opened or closed
  *   { event: "size", w, h }    the notch's outer size in CSS px (follows its spring)
- *   { event: "state", lang, theme, style, edge, pet, scale, cover, search }   after "ready" and on every change, from any source (pet: kind id or null)
+ *   { event: "state", lang, theme, style, edge, scale, cover, search }   after "ready" and on every change, from any source
  */
 
 const params = new URLSearchParams(location.search);
@@ -131,7 +130,7 @@ export function startDemo() {
       ...s.closed,
       // The equalizer right after the cover, so the song reads as one group.
       order: ["equalizer", ...PART_IDS.filter((id) => id !== "equalizer")],
-      parts: { ...s.closed.parts, timer: true, discord: true, rings: true, title: false, readings: true, equalizer: true, clock: true, github: false, calendar: false, script: true, downloads: true, weather: true },
+      parts: { ...s.closed.parts, timer: true, discord: true, rings: true, title: false, readings: true, equalizer: true, clock: true, github: false, calendar: false, script: true, weather: true },
       readings: { ...s.closed.readings, cpu: true, ram: true, gpu: true },
       // ?eyes shows the eyes (#91), following the pointer over the page; the site's stage keeps its row as it is.
       eyes: params.has("eyes"),
@@ -215,13 +214,13 @@ function sendReadyOnChange() {
   };
 }
 
-/** Language, theme, closed style, edge, pet and the 1.1 settings the page shows, so the page's chips follow what the visitor changes in Settings. */
+/** Language, theme, closed style, edge and the 1.1 settings the page shows, so the page's chips follow what the visitor changes in Settings. */
 function sendStateOnChange() {
   let last = "";
   return (force?: boolean) => {
     const s = settings.get();
     const state = {
-      lang: language.get(), theme: s.themes.id, style: s.display.idleStyle, edge: s.dock.edge, pet: s.closed.pet.id,
+      lang: language.get(), theme: s.themes.id, style: s.display.idleStyle, edge: s.dock.edge,
       scale: s.behavior.scale, cover: s.music.coverBackground, search: s.productivity.search,
     };
     const key = JSON.stringify(state);
@@ -283,10 +282,6 @@ function onMessage(e: MessageEvent) {
       return void ((EDGES as readonly unknown[]).includes(m.edge) && updateSettings((s) => ({ dock: { ...s.dock, edge: m.edge as (typeof EDGES)[number] } })));
     case "theme":
       return void (BUILT_IN_THEMES.some((x) => x.id === m.id) && updateSettings((s) => ({ themes: { ...s.themes, id: String(m.id) } })));
-    case "pet": {
-      const kind = PET_IDS.find((x) => x === m.kind);
-      return void updateSettings((s) => ({ closed: { ...s.closed, pet: { ...s.closed.pet, id: m.on ? (kind ?? s.closed.pet.id ?? "cat") : null } } }));
-    }
     case "scale":
       return void ((PANEL_SCALES as readonly unknown[]).includes(m.value) && updateSettings((s) => ({ behavior: { ...s.behavior, scale: m.value as (typeof PANEL_SCALES)[number] } })));
     case "cover":
@@ -300,8 +295,7 @@ function onMessage(e: MessageEvent) {
 
 let step = 0;
 let notchOpen = false;
-/** What a notice still has pending: the download that has not finished, the title part that is off for the song notice, the quota card. */
-let stopDownload = () => {};
+/** What a notice still has pending: the title part that is off for the song notice, the quota card. */
 let titleBack: { timer: number; was: boolean } | null = null;
 let quotaBack: number | undefined;
 
@@ -313,8 +307,6 @@ function notice(kind: string) {
       return timer.set((s) => ({ ...s, endsAt: null, remaining: 0, finished: true }));
     case "ask":
       return void mockAsk({ title: "Run command?", body: "npm test", appName: "Agent" });
-    case "download":
-      return void (stopDownload = mockDownload(pick(["Ridge-report.pdf", "holiday-photos.zip", "installer.exe"], step)));
     case "capture":
       return void takeShot("all", null);
     case "status-unplug":
@@ -390,8 +382,6 @@ function clearNotices(kind: string) {
   demoOffer.on = false;
   update.set((s) => (s.phase === "available" ? { ...s, phase: "current", version: null } : s));
   dismissPop();
-  stopDownload();
-  dismissDownload();
   saved.set(null);
   statusAlert.set(null);
   restoreTitle();

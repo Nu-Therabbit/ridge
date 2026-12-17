@@ -95,7 +95,6 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
     githubOverview: { stars: 1240, prs: 3, issues: 18 },
     leetcode: { count: 2, level: 1 },
     next: { text: `14:30 ${t("Besprechung")}`, color: "var(--color-link)" },
-    downloads: [{ name: "ubuntu-24.04-desktop-amd64.iso", size: 1_240_000_000, speed: 8_400_000 }],
     call: {
       channelId: "1",
       channelName: "Launch Prep",

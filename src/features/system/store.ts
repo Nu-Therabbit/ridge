@@ -206,8 +206,7 @@ function wantedBesidesTemps(): boolean {
   // A bar's panel can show Hardware while the tool is off here.
   if (shown.get() > 0) return true;
   const s = settings.get();
-  // The nest's pet runs with the CPU load, so it reads the background rhythm too.
-  return s.tools.some((x) => x.id === "system" && x.enabled) || s.gaming.mode !== "off" || ((s.closed.parts.readings || s.closed.pet.id !== null) && rowVisible.get()) || barParts.get().includes("readings") || barParts.get().includes("processes");
+  return s.tools.some((x) => x.id === "system" && x.enabled) || s.gaming.mode !== "off" || (s.closed.parts.readings && rowVisible.get()) || barParts.get().includes("readings") || barParts.get().includes("processes");
 }
 
 // system_stats has no Mac backend.

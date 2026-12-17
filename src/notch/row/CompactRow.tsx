@@ -32,11 +32,9 @@ import { scriptParts } from "../../features/notices/store";
 import { Coffee } from "../../ui/iconset";
 import { t } from "../../i18n";
 import { awake } from "../../features/overview/store";
-import { DownloadsPart, downloadsCaption, downloadsWidth } from "./parts/DownloadsPart";
 import { useBtPart } from "./parts/BtPart";
 import { useDayPart, useScreenTimePart } from "./parts/ScreenTimePart";
 import { isMac } from "../../platform/native";
-import { downloads } from "../../features/downloads/store";
 import { Eyes } from "../eyes/Eyes";
 import { EYES_WIDTH } from "../eyes/gaze";
 
@@ -94,7 +92,6 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const weather = useWeatherNow(closed.parts.weather);
   const next = useNextEvent();
   const scripted = scriptParts.use();
-  const dl = downloads.use();
   const screen = useScreenTimePart(closed.parts.screentime);
   const day = useDayPart(closed.parts.timeline);
   const bt = useBtPart(closed.parts.bluetooth && !isMac);
@@ -136,10 +133,6 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "screentime" && screen) fixed(id, screen.width, screen.draw);
     else if (id === "timeline" && day) fixed(id, day.width, day.draw);
     else if (id === "bluetooth" && bt) fixed(id, bt.width, bt.draw);
-    else if (id === "downloads" && dl.length) {
-      const caption = downloadsCaption(dl);
-      fixed(id, downloadsWidth(caption), () => <DownloadsPart list={dl} caption={caption} />);
-    }
     else if (id === "clock") fixed(id, clockWidth(closed.clockSeconds, s.units.clock === "12", closed.clockDate), () => <Clock seconds={closed.clockSeconds} h12={s.units.clock === "12"} date={closed.clockDate} paused={covered} />);
     else if (id === "title" && caption) {
       const text = measureText(caption);

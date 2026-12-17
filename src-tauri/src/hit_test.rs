@@ -6,9 +6,6 @@
 //! The `notch://hover` event replaces pointerenter/leave, because a click-through
 //! WebView no longer gets mouse events.
 //!
-//! The pet's nest beside the notch has a zone of its own: the window takes the pointer there too, without the
-//! notch's hover, and `notch://pet-hover` says when the pointer comes onto it and leaves.
-//!
 //! Focus mode (`passthrough`): the window stays click-through even over the notch,
 //! so clicks reach the app below (e.g. browser tabs). Three quick clicks on the notch
 //! emit `notch://focus-exit`; only the mouse button is watched for that.
@@ -95,8 +92,6 @@ struct Zoned {
 #[derive(Default)]
 pub struct HitState {
     rect: Mutex<HitRect>,
-    /// The pet's nest, while it shows.
-    pet: Mutex<Option<HitRect>>,
     /// While true (e.g. typing), the window stays clickable.
     pinned: Mutex<bool>,
     /// Set after show(): reapply click-through on the next poll.
@@ -139,9 +134,7 @@ impl HitState {
             return None;
         }
         let zoom = self.zoom();
-        let mut zones = vec![self.rect.lock().unwrap().logical(zoom)];
-        zones.extend(self.pet.lock().unwrap().map(|p| p.logical(zoom)));
-        Some(zones)
+        Some(vec![self.rect.lock().unwrap().logical(zoom)])
     }
 
     fn zoom(&self) -> f64 {
@@ -162,12 +155,6 @@ fn apply_zones(_: &WebviewWindow, _: &HitState) {}
 #[tauri::command]
 pub fn set_hit_rect(rect: HitRect, window: WebviewWindow, state: State<'_, HitState>) {
     *state.rect.lock().unwrap() = rect;
-    apply_zones(&window, &state);
-}
-
-#[tauri::command]
-pub fn set_pet_rect(rect: Option<HitRect>, window: WebviewWindow, state: State<'_, HitState>) {
-    *state.pet.lock().unwrap() = rect;
     apply_zones(&window, &state);
 }
 
@@ -453,7 +440,6 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
     thread::spawn(move || {
         // `None` forces a defined state on the first pass.
         let mut last_inside: Option<bool> = None;
-        let mut last_on_pet = false;
         let mut last_ignore: Option<bool> = None;
         let mut was_down = false;
         // Where the current press started; None = button up or the press began near the notch.
@@ -506,8 +492,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             let passthrough = state.passthrough.load(Ordering::Relaxed);
             // Edge distance to the nearest hit zone, the other windows' too; a held button keeps the fast poll (drags,
             // triple click in focus mode).
-            let pet = *state.pet.lock().unwrap();
-            let near = rect.distance(x, y).min(pet.map_or(f64::INFINITY, |p| p.distance(x, y))).min(zoned_near);
+            let near = rect.distance(x, y).min(zoned_near);
             far = !dragging && !was_down && near > FAR;
 
             if passthrough {
@@ -544,26 +529,20 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             was_down = dragging;
 
             let inside = if drag_active { rect.grown(state.edge.load(Ordering::Relaxed)) } else { rect }.contains(x, y);
-            let on_pet = !inside && pet.is_some_and(|p| p.contains(x, y));
             // Resting under the other windows (Behind), a window over the notch takes the pointer: no hover opens it beneath.
             // Nor does a window being dragged or sized, which counts as a drag from away and would grow the zone (#143).
             // shortcut: Windows only; on a Mac a notch under a window, or under one being dragged, can still open, as it has no such check yet.
             #[cfg(windows)]
-            let (inside, on_pet) =
-                if (inside || on_pet) && (crate::display::covered(hwnd) || (dragging && window_moving())) { (false, false) } else { (inside, on_pet) };
-            let ignore = !inside && !on_pet && !*state.pinned.lock().unwrap();
-            if (on_pet && !last_on_pet) || (inside && last_inside != Some(true)) {
+            let inside = inside && !(crate::display::covered(hwnd) || (dragging && window_moving()));
+            let ignore = !inside && !*state.pinned.lock().unwrap();
+            if inside && last_inside != Some(true) {
                 crate::remember_foreground(&window);
-            }
-            if on_pet != last_on_pet {
-                let _ = window.emit("notch://pet-hover", on_pet);
-                last_on_pet = on_pet;
             }
 
             // Only call on change: every call goes through the event loop.
             if last_ignore != Some(ignore) {
                 #[cfg(windows)]
-                let_through(&window, hwnd, ignore, last_ignore, inside || on_pet);
+                let_through(&window, hwnd, ignore, last_ignore, inside);
                 #[cfg(not(windows))]
                 let _ = window.set_ignore_cursor_events(ignore);
                 last_ignore = Some(ignore);
