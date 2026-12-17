@@ -103,8 +103,6 @@ mod sysevents;
 mod taskbar;
 mod text_scale;
 mod timer_window;
-#[cfg(windows)]
-mod terminal;
 mod themes;
 mod trading;
 pub mod usage;
@@ -182,7 +180,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
     "taskbar_settings", "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel",
-    "taskbar_bt_devices", "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_own_pins_keep",
+    "taskbar_bt_devices", "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_own_pins_keep",
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
     "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
@@ -226,7 +224,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "audio_outputs", "audio_set_output", "brightness_get", "brightness_set", "focus_get", "focus_set", "quick_get", "quick_radio",
     "quick_dark", "quick_night_light", "mic_mute", "quick_power", "web_search", "web_search_browser",
     "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel", "taskbar_bt_devices",
-    "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_app_volume",
+    "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_app_volume",
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
@@ -241,7 +239,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
 
 /// The notch window may call every command; the settings, timer, mirror and bar windows only what they need. Tauri lets every
 /// local window call every app command (the capabilities only cover plugins and core), so a bug in one of them would
-/// otherwise reach the terminal or the stored keys.
+/// otherwise reach the stored keys or the shell's commands.
 fn command_allowed(window: &str, command: &str) -> bool {
     match window {
         "notch" => true,
@@ -383,7 +381,6 @@ pub fn run() {
         .manage(resources::ResourcesState::default())
         .manage(mirror::MirrorState::default())
         .manage(discord::DiscordState::default())
-        .manage(terminal::TerminalState::default())
         .manage(launcher::LauncherState::default())
         .manage(notices::NoticesState::default())
         .manage(capture::CaptureState::default());
@@ -717,18 +714,6 @@ pub fn run() {
             shelf::shelf_drag_out,
             #[cfg(windows)]
             shelf::shelf_clipboard_text,
-            #[cfg(windows)]
-            terminal::terminal_info,
-            #[cfg(windows)]
-            terminal::terminal_start,
-            #[cfg(windows)]
-            terminal::terminal_write,
-            #[cfg(windows)]
-            terminal::terminal_resize,
-            #[cfg(windows)]
-            terminal::terminal_kill,
-            #[cfg(windows)]
-            terminal::terminal_clipboard_text,
             themes::themes_folder,
             themes::themes_read,
             themes::themes_write,
@@ -811,10 +796,6 @@ pub fn run() {
             taskbar::start::taskbar_shell,
             #[cfg(windows)]
             taskbar::preview::taskbar_preview,
-            #[cfg(windows)]
-            taskbar::genie::buttons::taskbar_buttons,
-            #[cfg(windows)]
-            taskbar::genie::taskbar_window_animation,
             #[cfg(windows)]
             taskbar::panel::taskbar_panel,
             #[cfg(windows)]
@@ -1540,8 +1521,8 @@ mod tests {
     #[test]
     fn only_the_notch_reaches_every_command() {
         use super::command_allowed as ok;
-        assert!(ok("notch", "secret_set") && ok("notch", "terminal_write"));
-        assert!(ok("timer", "timer_window_close") && !ok("timer", "terminal_write") && !ok("timer", "open_path"));
+        assert!(ok("notch", "secret_set") && ok("notch", "open_path"));
+        assert!(ok("timer", "timer_window_close") && !ok("timer", "secret_set") && !ok("timer", "open_path"));
         assert!(ok("mirror-1", "mirror_picture") && !ok("mirror-1", "secret_set"));
         assert!(!ok("plugin", "secret_set") && !ok("", "mirror_picture"));
         assert!(ok("settings", "secret_set") && ok("settings", "settings_window_section") && ok("settings", "notch_open"));
@@ -1577,8 +1558,9 @@ mod tests {
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
         assert!(["stripe_sales", "stripe_plans", "cloudflare_zones", "cloudflare_zone_stats", "cloudflare_workers"].iter().all(|c| !ok("taskbar", c) && !ok("taskbar-1", c) && ok("notch", c)));
         assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "discord_state"));
-        // Usage's renew runs in the notch's terminal: the bar never starts or types into a shell.
-        assert!(!ok("taskbar", "terminal_info") && !ok("taskbar", "terminal_start") && !ok("taskbar", "terminal_write") && !ok("taskbar", "terminal_kill"));
+        // The Terminal and Genie are gone: the taskbar's allow-list no longer names their commands (the settings window's deny-list
+        // passes any name, and with no handler left an invoke of one fails anyway).
+        assert!(["terminal_start", "terminal_write", "taskbar_buttons", "taskbar_window_animation"].iter().all(|c| !ok("taskbar", c)));
         // A click on a row of the bar's Notices opens its app or copies its code. Deleting one or all asks the notch (taskbar_ask),
         // which holds the history and takes the notices out of Windows' notification centre too.
         assert!(ok("taskbar", "notices_open_app") && ok("taskbar", "notices_copy_code") && !ok("taskbar", "notices_remove_windows"));
@@ -1624,7 +1606,6 @@ mod tests {
         // never stores, reads or forgets a key: that is the settings' (secret_set, portfolio_forget).
         assert!(ok("taskbar", "secret_has") && ok("taskbar", "portfolio_fetch") && ok("taskbar", "portfolio_record") && ok("taskbar-1", "portfolio_fetch"));
         assert!(!ok("taskbar", "secret_set") && !ok("taskbar", "portfolio_forget") && !ok("taskbar", "secret_get"));
-        assert!(super::TASKBAR_ALLOWED.iter().all(|c| !c.starts_with("terminal_")));
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
@@ -1737,15 +1718,5 @@ mod tests {
         // A plugin page or a website dropped as a link.
         assert!(!ok("http://crestplugin.localhost/hello/index.html"));
         assert!(!ok("https://example.com/") && !ok("file:///C:/Windows/") && !ok("http://tauri.localhost.example.com/"));
-    }
-
-    #[test]
-    fn the_window_animation_commands_exist_only_on_windows() {
-        // `mod taskbar` is Windows only: a handler entry without its cfg breaks the Mac and Linux builds.
-        let src = include_str!("lib.rs");
-        let lines: Vec<&str> = src.lines().map(str::trim).collect();
-        for (i, line) in lines.iter().enumerate().filter(|(_, l)| l.starts_with("taskbar::genie::")) {
-            assert_eq!(lines[i - 1], "#[cfg(windows)]", "{line}");
-        }
     }
 }

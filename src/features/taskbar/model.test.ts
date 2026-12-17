@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buttonBoxes,
   stockSymbol,
   jumpHeading,
   GROUP_MENU,
@@ -127,11 +126,11 @@ test("narrow apps keep five sixths of the icon and 10 px round it", () => {
 
 test("the look's settings are repaired and default to today's bar", () => {
   const d = normalizeTaskbar(undefined);
-  assert.deepEqual([d.shape, d.transparency, d.glass, d.glassLook], ["floating", 0, false, "crest"]);
-  const s = normalizeTaskbar({ shape: "tiles", transparency: 37.6, glass: true, glassLook: "plus" });
-  assert.deepEqual([s.shape, s.transparency, s.glass, s.glassLook], ["tiles", 38, true, "plus"]);
-  const bad = normalizeTaskbar({ shape: "dock", transparency: 400, glass: "yes", glassLook: "Plus" });
-  assert.deepEqual([bad.shape, bad.transparency, bad.glass, bad.glassLook], ["floating", 100, false, "crest"]);
+  assert.deepEqual([d.shape, d.transparency, d.glass], ["floating", 0, false]);
+  const s = normalizeTaskbar({ shape: "tiles", transparency: 37.6, glass: true });
+  assert.deepEqual([s.shape, s.transparency, s.glass], ["tiles", 38, true]);
+  const bad = normalizeTaskbar({ shape: "dock", transparency: 400, glass: "yes" });
+  assert.deepEqual([bad.shape, bad.transparency, bad.glass], ["floating", 100, false]);
   assert.equal(normalizeTaskbar({ transparency: -5 }).transparency, 0);
   // The widgets' size against the icons', percent: 100, today's, unless set.
   assert.equal(d.widgetSize, 100);
@@ -139,12 +138,10 @@ test("the look's settings are repaired and default to today's bar", () => {
   assert.equal(normalizeTaskbar({ widgetSize: 200 }).widgetSize, 125);
   assert.equal(normalizeTaskbar({ widgetSize: 10 }).widgetSize, 75);
   assert.equal(normalizeTaskbar({ widgetSize: "90" }).widgetSize, 100);
-  // The look outlives Glass switched off, so switching it back on brings the same look.
-  assert.equal(normalizeTaskbar({ glass: false, glassLook: "plus" }).glassLook, "plus");
-  // The notch's tool bar keeps its own glass unless asked to take Liquid Glass + too (#195).
-  assert.equal(d.plusDock, false);
-  assert.equal(normalizeTaskbar({ plusDock: true }).plusDock, true);
-  assert.equal(normalizeTaskbar({ plusDock: "yes" }).plusDock, false);
+  // Liquid Glass + and the window animation are gone: a bar saved with them keeps Glass, and the old fields are dropped.
+  const old = normalizeTaskbar({ glass: true, glassLook: "plus", plusDock: true, windowAnimation: "genie" }) as unknown as Record<string, unknown>;
+  assert.equal(old.glass, true);
+  assert.deepEqual(["glassLook", "plusDock", "windowAnimation"].filter((k) => k in old), []);
 });
 
 test("every fixed item sits in exactly one zone", () => {
@@ -602,7 +599,7 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
 });
 
 test("the bar offers every tool but the seven whose widget opens the same panel, and Find on screen last", () => {
-  assert.equal(TOOL_BUTTONS.length, 28);
+  assert.equal(TOOL_BUTTONS.length, 27);
   for (const id of ["timer", "discord", "github", "leetcode", "calendar", "weather", "screentime"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
   for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "wallpapers", "translate", "files"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");
@@ -948,30 +945,4 @@ test("the bin's warning counts its items, one in the singular", () => {
   assert.deepEqual(emptyWarning(0), ["Der Papierkorb ist leer"]);
   assert.deepEqual(emptyWarning(1), ["1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."]);
   assert.deepEqual(emptyWarning(7), ["{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", { n: 7 }]);
-});
-
-test("the bar reports each app button's box with the windows it lists, never a folder's or a hidden one's", () => {
-  const win = (id: number) => ({ id }) as unknown as Win;
-  const buttons = [
-    { key: "pin:edge", windows: [] },
-    { key: "chrome", windows: [win(7), win(9)] },
-    { key: "folder:1", windows: [], folder: { id: "1", apps: [] } },
-    { key: "matlab", windows: [win(11)] },
-  ] as unknown as BarButton[];
-  const rects: Record<string, { x: number; y: number; width: number; height: number }> = {
-    "pin:edge": { x: 10, y: 4, width: 40, height: 40 },
-    chrome: { x: 60, y: 4, width: 40, height: 40 },
-    "folder:1": { x: 110, y: 4, width: 40, height: 40 },
-  };
-  assert.deepEqual(buttonBoxes(buttons, (key) => rects[key] ?? null), [
-    { key: "pin:edge", ids: [], x: 10, y: 4, w: 40, h: 40 },
-    { key: "chrome", ids: [7, 9], x: 60, y: 4, w: 40, h: 40 },
-  ]);
-});
-
-test("the window animation is off unless it is Scale or Genie", () => {
-  assert.equal(normalizeTaskbar({}).windowAnimation, "off");
-  assert.equal(normalizeTaskbar({ windowAnimation: "scale" }).windowAnimation, "genie");
-  assert.equal(normalizeTaskbar({ windowAnimation: "genie" }).windowAnimation, "genie");
-  assert.equal(normalizeTaskbar({ windowAnimation: "wobble" }).windowAnimation, "off");
 });

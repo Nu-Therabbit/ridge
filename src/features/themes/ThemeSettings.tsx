@@ -309,7 +309,7 @@ function ThemeChoice() {
           </Button>
         </Row>
       )}
-      <Row icon="font_download" label={t("Schrift")} hint={t("Für die ganze App. Terminal und Timer behalten ihre Schrift")}>
+      <Row icon="font_download" label={t("Schrift")} hint={t("Für die ganze App. Der Timer behält seine Schrift")}>
         <Select
           // Wide enough for "Automatic (Google Sans Flex)" in Russian, the longest.
           width="w-60"

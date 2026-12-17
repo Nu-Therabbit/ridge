@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { BarShape } from "./model.ts";
-import { LOOK, barGap, barLook, cornerButtons, dockLook, barNeed, barRadius, barVeil, glassArea, glassShapes, groupBoxes, hitBoxes, itemGap, labelRise, magnify, plusShapes, themeVeils, tilePlaces } from "./look.ts";
+import { LOOK, barGap, barLook, cornerButtons, barNeed, barRadius, barVeil, glassArea, glassShapes, groupBoxes, hitBoxes, itemGap, labelRise, magnify, themeVeils, tilePlaces } from "./look.ts";
 import { GLASS, liveZone } from "../../notch/glass/params.ts";
 
 test("the surface's veil", () => {
@@ -40,43 +40,19 @@ test("gaps by shape, and corners by shape and look", () => {
   assert.deepEqual(shapes.map((s) => barRadius(s, 44, "material")), [0, 22, 22, 16]);
   assert.deepEqual(shapes.map((s) => barRadius(s, 32, "material")), [0, 16, 16, 16]);
   assert.deepEqual(shapes.map((s) => barRadius(s, 64, "material")), [0, 32, 32, 16]);
-  // Liquid Glass +: the widgets' pills and their tiles' 0.9 of half the height; they have no docked shape, so it stays square.
-  assert.deepEqual(shapes.map((s) => barRadius(s, 44, "plus")), [0, 22, 22, 19.8]);
-  assert.deepEqual(shapes.map((s) => barRadius(s, 32, "plus")), [0, 16, 16, 14.4]);
 });
 
-test("Liquid Glass + is the bar's look where it is chosen under Glass and the live copy can run", () => {
-  assert.equal(barLook({ glass: true, glassLook: "plus" }, true), "plus");
-  // ARM64, the Store build, Windows before 24H2, a Mac, or Rust not answered yet.
-  assert.equal(barLook({ glass: true, glassLook: "plus" }, false), "crest");
-  assert.equal(barLook({ glass: false, glassLook: "plus" }, true), "crest");
-  assert.equal(barLook({ glass: true, glassLook: "crest" }, true), "crest");
-  // Under Material, Liquid Glass + still wins where it runs; elsewhere the bar wears Material's look.
-  assert.equal(barLook({ glass: true, glassLook: "plus" }, true, "material"), "plus");
-  assert.equal(barLook({ glass: true, glassLook: "plus" }, false, "material"), "material");
-  assert.equal(barLook({ glass: false, glassLook: "plus" }, true, "material"), "material");
-  assert.equal(barLook({ glass: true, glassLook: "crest" }, true, "material"), "material");
-  assert.equal(barLook({ glass: true, glassLook: "crest" }, true, "crest"), "crest");
-  assert.equal(barLook({ glass: true, glassLook: "plus" }, false), "crest");
-});
-
-test("the open notch's tool bar takes Liquid Glass + only with its switch on (#195)", () => {
-  const bar = { enabled: true, glass: true, glassLook: "plus" as const, plusDock: true };
-  assert.equal(dockLook(bar, true, true), true);
-  // Off by default: the tool bar keeps the notch's own glass, with its drop and lens.
-  assert.equal(dockLook({ ...bar, plusDock: false }, true, true), false);
-  // No bar, the notch's Glass off, Ridge's glass on the bar, or where Liquid Glass + cannot run.
-  assert.equal(dockLook({ ...bar, enabled: false }, true, true), false);
-  assert.equal(dockLook(bar, false, true), false);
-  assert.equal(dockLook({ ...bar, glassLook: "crest" }, true, true), false);
-  assert.equal(dockLook(bar, true, false), false);
+test("the bar's look is the app's style", () => {
+  assert.equal(barLook(), "crest");
+  assert.equal(barLook("crest"), "crest");
+  assert.equal(barLook("material"), "material");
 });
 
 test("the bar's corners and ink come from the chosen look, never from whether the glass shows this instant", () => {
   const src = readFileSync(new URL("./window/BarGlass.tsx", import.meta.url), "utf8");
   assert.match(src, /const appDesign = design\.use\(\);/);
-  assert.match(src, /const look = barLook\(taskbar, supported, appDesign\);/);
-  assert.match(src, /const ink = look === "plus" \?/);
+  assert.match(src, /const look = barLook\(appDesign\);/);
+  assert.match(src, /const ink = surface === "notch" \? closed : undefined;/);
   assert.match(src, /const radius = barRadius\(shape, height, look\);/);
 });
 
@@ -103,16 +79,6 @@ test("a tile's place, glass or plain, holds however often its part draws again",
   for (let i = 0; i < 30; i++) assert.equal(status(0), true);
   const rest = take(3);
   assert.deepEqual([rest(0), rest(1), rest(2)], [true, false, false]);
-});
-
-test("Liquid Glass +'s shapes: a docked bar as its real box with only its inner edge bending, the others as Glass draws them", () => {
-  const box = { x: 0, y: 8, w: 1440, h: 44 }, empty = { x: 0, y: 0, w: 0, h: 0 };
-  assert.deepEqual(plusShapes("docked", [box, empty]), { rects: [box], dock: 1 });
-  assert.deepEqual(plusShapes("docked", [box], "top"), { rects: [box], dock: -1 });
-  assert.deepEqual(plusShapes("docked", []), { rects: [], dock: 1 });
-  assert.deepEqual(plusShapes("floating", [box], "top"), { rects: [box], dock: 0 });
-  const tiles = Array.from({ length: 30 }, (_, i) => ({ x: i * 46, y: 8, w: 40, h: 44 }));
-  assert.deepEqual(plusShapes("tiles", tiles), { rects: tiles.slice(0, LOOK.maxTiles), dock: 0 });
 });
 
 test("a top bar's glass bleeds up past the screen's edge and its canvas runs from the window's top", () => {

@@ -6,12 +6,10 @@ import { TASKBAR_DEFAULTS, TOOL_BUTTONS, type BarItem, type Zone } from "./model
 import { statusPill } from "./statusModel.ts";
 import { SLIDE_KEEP_MS, addWidget, addableSys, addableTools, applyChoice, chosenChoice, privacyOnBar, privacyParts, clockHasSeconds, barPartsFor, barSources, barWidgets, hasWidgetMenu, isSys, isTool, isWidget, methodShort, pillWidget, previewInk, removeWidget, shownZones, sourcesAfter, sysPrimaryOnly, todoOnBar, toolOf, toolShown, trashable, variantKey, weatherWanted, widgetChoices, widgetPanel, widgetScale, widgetTool, widgetWidth } from "./widgets.ts";
 
-test("a widget's preview wears the bar's ink: Dark's under Liquid Glass + whatever the surface, the closed notch's on Notch, the theme's otherwise", () => {
-  const dark = { "--color-label": "white", "--theme-accent": "blue" }, closed = { "--color-label": "white", "--accent": "red" };
-  assert.deepEqual(previewInk("plus", "theme", closed, dark), { ...dark, "--accent": "blue" });
-  assert.deepEqual(previewInk("plus", "notch", undefined, dark), { ...dark, "--accent": "blue" });
-  assert.equal(previewInk("crest", "notch", closed, dark), closed);
-  assert.equal(previewInk("crest", "theme", closed, dark), undefined);
+test("a widget's preview wears the bar's ink: the closed notch's on Notch, the theme's otherwise", () => {
+  const closed = { "--color-label": "white", "--accent": "red" };
+  assert.equal(previewInk("notch", closed), closed);
+  assert.equal(previewInk("theme", closed), undefined);
 });
 
 test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the crypto widget, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
@@ -171,7 +169,7 @@ test("a tool button shows while its tool can open, and the bar draws only those"
   assert.equal(toolShown("notes", switches), true); // the panel's, off in the notch
   assert.equal(toolShown("clipboard", switches), false); // the notch would open another tool
   assert.equal(toolShown("clipboard", [{ id: "clipboard", enabled: true }]), true); // the notch records the clipboard only while it is on
-  assert.equal(toolShown("terminal", switches), false); // missing from the list counts as off
+  assert.equal(toolShown("capture", switches), false); // missing from the list counts as off
   assert.equal(toolShown("trading", switches), true); // the panel's too, missing from the list
   assert.equal(toolShown("find", switches), true); // a page, no switch
   assert.equal(toolShown("xyz", switches), false); // an id that skipped normalizeZones (storeCore.ts:51-57 hands over raw JSON)

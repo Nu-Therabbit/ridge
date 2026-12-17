@@ -1,5 +1,5 @@
 // The bar's live glass (docs/themes.md, Glass): its shapes drawn over a live copy of the screen behind them (src/notch/glass/live.ts),
-// with the closed notch's thin glass (Glass) or the widgets' (Liquid Glass +, glassPlusShader.ts), under the veil of the bar's surface.
+// with the closed notch's thin glass, under the veil of the bar's surface.
 // Nothing runs at rest: the canvas draws for a frame from Rust, new props, a change of the glass's look or of the theme, never in a loop.
 
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -15,14 +15,11 @@ import { viewMetrics } from "../../../notch/viewZoom";
 import type { GlassZone } from "../../../platform/native";
 import { status } from "../../../platform/services";
 import { settings } from "../../../settings/store";
-import { activeTheme, darkInk, forcedColors, useClosedInk } from "../../themes/store";
-import { GLASS_PLUS, plusPanelRim, plusSliders, plusTarget } from "../glassPlus";
-import { barLook, barNeed, barRadius, barVeil, glassArea, glassShapes, plusShapes, themeVeils, type BarLook, type Box } from "../look";
+import { activeTheme, forcedColors, useClosedInk } from "../../themes/store";
+import { barLook, barNeed, barRadius, barVeil, glassArea, glassShapes, themeVeils, type BarLook, type Box } from "../look";
 import { useBarEdge } from "./barEdge";
 import type { BarEdge, BarShape } from "../model";
 import { barShown } from "../store";
-import type { PanelSurface } from "./BarPanel";
-import { BAR_PLUS_FS } from "./glassPlusShader";
 import { BAR_FS, MAX_RECTS } from "./glassShader";
 
 const ATTRS: WebGLContextAttributes = {
@@ -51,11 +48,9 @@ interface Props { shape: BarShape; boxes: Box[]; radius: number; veil: number; d
  * The bar's surface (design 6.2, 6.3) for the shape's boxes (the bar, the capsule or the tiles): the CSS background to draw, the veil
  * alone for a tile the glass does not draw (`plain`), and the glass's props while the glass may show (null otherwise). The veil is the
  * same with the glass showing or not, so the bar keeps its tone when the glass comes and goes; reduced transparency, more contrast or
- * forced colours make it opaque. `ink` is the tokens the bar and its menus wear (Dark's under Liquid Glass +, and on the Notch surface
- * unless the theme colours the closed notch, useClosedInk), `radius` the corners for the shape and its look; both follow the look
- * (barLook: the choice and whether the live copy can run), never whether the glass shows. A bar `slid` off the screen (useAutoHide)
- * runs no glass, as a hidden one. `panel` is what the panels above the bar wear: under Liquid Glass + (the look, not whether it shows)
- * the bar's ink, fill included, and a CSS rim light; otherwise nothing, and they keep the theme's colours. `look` is barLook's.
+ * forced colours make it opaque. `ink` is the tokens the bar and its menus wear (on the Notch surface unless the theme colours the
+ * closed notch, useClosedInk), `radius` the corners for the shape and its look (barLook), never whether the glass shows. A bar `slid`
+ * off the screen (useAutoHide) runs no glass, as a hidden one.
  */
 /** The browser demo's bar (src/dev/demoBar.tsx) clears its glass past the theme's clearest veil, to show the wallpaper; null in the app. */
 export const demoClearest = createStore<number | null>(null);
@@ -63,8 +58,8 @@ export const demoClearest = createStore<number | null>(null);
 export function useBarSurface(
   boxes: Box[],
   slid: boolean,
-): { look: BarLook; background: string; plain: string; ink: Record<string, string> | undefined; radius: number; panel: PanelSurface | undefined; glass: Props | null } {
-  const { taskbar, themes, behavior } = settings.use();
+): { look: BarLook; background: string; plain: string; ink: Record<string, string> | undefined; radius: number; glass: Props | null } {
+  const { taskbar } = settings.use();
   const { shape, surface, transparency, glass, height } = taskbar;
   const theme = activeTheme.use();
   const closed = useClosedInk(undefined);
@@ -74,9 +69,8 @@ export function useBarSurface(
   const page = pageShown.use(), bar = barShown.use(), saving = saver.use(), live = liveFrame.use();
   const { dpr } = viewMetrics.use();
   const appDesign = design.use();
-  const look = barLook(taskbar, supported, appDesign);
-  // Liquid Glass +: the closed notch's ink whatever the theme and the background, white content as on the widgets, over the glass and over its fallback veil.
-  const ink = look === "plus" ? { ...darkInk(), "--accent": darkInk()["--theme-accent"] } : surface === "notch" ? closed : undefined;
+  const look = barLook(appDesign);
+  const ink = surface === "notch" ? closed : undefined;
   const radius = barRadius(shape, height, look);
   const dark = ink ? true : theme.dark;
   const veils = themeVeils(ink ?? theme.vars), floor = demoClearest.use();
@@ -94,8 +88,6 @@ export function useBarSurface(
     plain,
     ink,
     radius,
-    // One device px inside the panel's zoom (Ridge's Scale); no white ring over forced colours' own.
-    panel: look === "plus" ? { ink, rim: (!forced && plusPanelRim(themes.glassRim, 1 / (dpr * (behavior.scale / 100)))) || undefined } : undefined,
     glass: on && boxes.length ? { shape, boxes, radius, veil, dark, look } : null,
   };
 }
@@ -113,8 +105,6 @@ export function BarGlass({ style, ...props }: Props & { style?: MotionStyle }) {
   const now = useRef({ ...props, reduced, edge });
   now.current = { ...props, reduced, edge };
   const redraw = useRef(() => {});
-  // Liquid Glass + links its own program, so turning it on or off sets the canvas up again, as for a slide (the same canvas gives back
-  // the same context, and `stop` loses it only once the canvas is gone). Ridge's and Material's Glass share one, and keep it.
   useLayoutEffect(() => {
     const g = startBarGlass(canvas.current!, now);
     redraw.current = g.redraw;
@@ -122,7 +112,7 @@ export function BarGlass({ style, ...props }: Props & { style?: MotionStyle }) {
       redraw.current = () => {};
       g.stop();
     };
-  }, [props.look === "plus"]);
+  }, []);
   const { shape, boxes, radius, veil, dark, look } = props;
   // A new look's first paint finds no copy and clears, so the old look's last frame goes at once.
   useLayoutEffect(() => redraw.current(), [shape, boxes, radius, veil, dark, reduced, dpr, look, edge]);
@@ -131,8 +121,8 @@ export function BarGlass({ style, ...props }: Props & { style?: MotionStyle }) {
 
 type Tint = NonNullable<ReturnType<typeof parseTint>>;
 
-function setup(gl: WebGL2RenderingContext, look: BarLook) {
-  const down = program(gl, DOWN_FS), main = program(gl, look === "plus" ? BAR_PLUS_FS : BAR_FS);
+function setup(gl: WebGL2RenderingContext) {
+  const down = program(gl, DOWN_FS), main = program(gl, BAR_FS);
   if (!down || !main) return null;
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -143,7 +133,7 @@ function startBarGlass(canvas: HTMLCanvasElement, now: { current: Props & { redu
   // One context per element: StrictMode's second mount of the same canvas gets the same one back. Without one no renderer is set, no
   // copy runs and the bar keeps its CSS surface.
   const gl = canvas.getContext("webgl2", ATTRS);
-  let gpu = gl && setup(gl, now.current.look);
+  let gpu = gl && setup(gl);
   if (!gl || !gpu) return { redraw() {}, stop() {} };
 
   const copy: Copy = { tex: null, w: 0, h: 0, levels: 0, meta: null };
@@ -165,10 +155,8 @@ function startBarGlass(canvas: HTMLCanvasElement, now: { current: Props & { redu
       tokens = tint && rim ? { tint, rim } : null;
       stale = false;
     }
-    const { shape, boxes, radius, veil, dark, reduced, look, edge } = now.current;
-    const plus = look === "plus";
-    const drawn = plus ? plusShapes(shape, boxes, edge) : { rects: glassShapes(shape, boxes, edge).rects, dock: 0 };
-    const shapes = drawn.rects.slice(0, MAX_RECTS);
+    const { shape, boxes, radius, veil, dark, reduced, edge } = now.current;
+    const shapes = glassShapes(shape, boxes, edge).rects.slice(0, MAX_RECTS);
     // No shapes (every box zero-sized) would put the top at Infinity.
     if (!shapes.length) return clear();
     // Sized here, when the shapes change: never per frame.
@@ -197,25 +185,14 @@ function startBarGlass(canvas: HTMLCanvasElement, now: { current: Props & { redu
     gl.uniform4fv(u["uRects[0]"], rects);
     gl.uniform1i(u.uCount, shapes.length);
     gl.uniform1f(u.uRadius, radius);
-    if (plus) {
-      const s = plusSliders(sliders, dpr);
-      gl.uniform1f(u.uDocked, drawn.dock);
-      gl.uniform2f(u.uLens, s.strength, reduced ? GLASS.maxShiftReduced : 1e4);
-      gl.uniform2f(u.uLod, ...s.lod);
-      gl.uniform1f(u.uVeilLod, Math.log2(dpr) + GLASS_PLUS.veilLevel);
-      gl.uniform3f(u.uTint, tokens.tint[0], tokens.tint[1], tokens.tint[2]);
-      gl.uniform1f(u.uTarget, plusTarget(tokens.tint, veil));
-      gl.uniform1f(u.uSpec, s.spec);
-    } else {
-      gl.uniform1f(u.uBand, GLASS.closedBand);
-      gl.uniform1f(u.uThick, GLASS.closedThick);
-      gl.uniform1f(u.uMaxShift, ((reduced ? GLASS.maxShiftReduced : GLASS.maxShift) * sliders.glassRefraction) / 100);
-      gl.uniform2f(u.uLod, ...lodFor(dpr, sliders.glassFrost));
-      gl.uniform4f(u.uVeil, tokens.tint[0], tokens.tint[1], tokens.tint[2], veil);
-      gl.uniform4f(u.uRim, tokens.rim[0], tokens.rim[1], tokens.rim[2], (tokens.rim[3] * sliders.glassRim) / 100);
-      gl.uniform1f(u.uHair, dark ? GLASS.hairDark : GLASS.hairLight);
-      gl.uniform1f(u.uEdgeFade, 1);
-    }
+    gl.uniform1f(u.uBand, GLASS.closedBand);
+    gl.uniform1f(u.uThick, GLASS.closedThick);
+    gl.uniform1f(u.uMaxShift, ((reduced ? GLASS.maxShiftReduced : GLASS.maxShift) * sliders.glassRefraction) / 100);
+    gl.uniform2f(u.uLod, ...lodFor(dpr, sliders.glassFrost));
+    gl.uniform4f(u.uVeil, tokens.tint[0], tokens.tint[1], tokens.tint[2], veil);
+    gl.uniform4f(u.uRim, tokens.rim[0], tokens.rim[1], tokens.rim[2], (tokens.rim[3] * sliders.glassRim) / 100);
+    gl.uniform1f(u.uHair, dark ? GLASS.hairDark : GLASS.hairLight);
+    gl.uniform1f(u.uEdgeFade, 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   // A throw in a frame's callback stops Motion's whole frame loop: the glass gives up instead, and the bar keeps its CSS surface.
@@ -254,7 +231,7 @@ function startBarGlass(canvas: HTMLCanvasElement, now: { current: Props & { redu
   };
   const onRestored = () => {
     freeLive();
-    gpu = setup(gl, now.current.look);
+    gpu = setup(gl);
     if (gpu) setLiveRenderer(renderer);
   };
   const redraw = () => {

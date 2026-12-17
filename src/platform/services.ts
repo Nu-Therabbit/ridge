@@ -10,7 +10,6 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { noWinApis, isNative } from "./native";
 import { settings } from "../settings/store";
 import type { BluetoothEvent, DisplayEvent, FocusEvent, LevelEvent, LockEvent, MicEvent, ModeEvent, OutputEvent, PowerState } from "../notch/row/status";
-import type { LaunchPlan, ShellInfo } from "../features/terminal/shell";
 import type { TokenReport } from "../features/usage/tokens";
 import type { BatteryRaw } from "../features/system/battery";
 import type { DrivesRaw } from "../features/system/storage";
@@ -18,7 +17,7 @@ import type { RulesPayload } from "../features/window/model";
 import type { PartMessage } from "../features/notices/scriptParts";
 import type { Ask } from "../features/notices/asks";
 import type { PluginManifest } from "../features/plugins/model";
-import type { BarKey, ButtonBox, JumpList, TrayState, WindowList, WindowState } from "../features/taskbar/model";
+import type { BarKey, JumpList, TrayState, WindowList, WindowState } from "../features/taskbar/model";
 import type { AppBadge, Decor } from "../features/taskbar/decorModel";
 import type { DiskDrive, DiskScan } from "../features/taskbar/disks";
 import type { BarStatus, NetworkState, SoundState } from "../features/taskbar/statusModel";
@@ -1289,69 +1288,6 @@ export function clipboardText(): Promise<string> {
   }
   return navigator.clipboard.readText().catch(() => "");
 }
-// ---------- Terminal ----------
-
-/** Shell output as raw bytes; the last message of a session is its exit code. */
-export type TerminalMessage = ArrayBuffer | { exit: number };
-
-export const terminal = {
-  info: (): Promise<ShellInfo> =>
-    isNative
-      ? invoke<ShellInfo>("terminal_info")
-      : Promise.resolve({ pwsh: null, powershell: "powershell.exe", cmd: "cmd.exe", home: "C:\\Users\\you", buildNumber: 0 }),
-  start: (plan: LaunchPlan, cols: number, rows: number, onOutput: (m: TerminalMessage) => void): Promise<void> => {
-    if (demo) return import("../dev/demo-shell").then((m) => void (demoShell = m.createShell(onOutput)).start());
-    if (!isNative) return Promise.resolve(mockShell.start(onOutput));
-    const channel = new Channel<TerminalMessage>();
-    channel.onmessage = onOutput;
-    return invoke("terminal_start", { ...plan, cols, rows, onOutput: channel });
-  },
-  write: (data: string): Promise<void> => (isNative ? invoke<void>("terminal_write", { data }).catch(() => {}) : Promise.resolve(demoShell ? demoShell.write(data) : mockShell.write(data))),
-  resize: (cols: number, rows: number) => {
-    if (isNative) void invoke("terminal_resize", { cols, rows });
-  },
-  kill: () => (isNative ? void invoke("terminal_kill") : (demoShell?.stop(), (demoShell = null), mockShell.kill())),
-  clipboardText: (): Promise<string | null> =>
-    isNative ? invoke<string | null>("terminal_clipboard_text") : navigator.clipboard.readText().catch(() => null),
-};
-
-let demoShell: { write(data: string): void; stop(): void } | null = null;
-
-/** Browser: a fake prompt that echoes what you type, so the tool can be designed without the app. */
-const mockShell = (() => {
-  let out: ((m: TerminalMessage) => void) | null = null;
-  let line = "";
-  const prompt = "\x1b[32mPS\x1b[0m C:\\Users\\you> ";
-  const say = (s: string) => out?.(new TextEncoder().encode(s).buffer as ArrayBuffer);
-  return {
-    start(onOutput: (m: TerminalMessage) => void) {
-      out = onOutput;
-      line = "";
-      say(`Browser preview, no real shell.\r\n\r\n${prompt}`);
-    },
-    write(data: string) {
-      for (const ch of data) {
-        if (ch === "\r") {
-          if (line.trim() === "exit") return void (out?.({ exit: 0 }), (out = null));
-          say(`\r\n${prompt}`);
-          line = "";
-        } else if (ch === "\x7f") {
-          if (line) say("\b \b");
-          line = line.slice(0, -1);
-        } else if (ch === "\x03") {
-          say(`^C\r\n${prompt}`);
-          line = "";
-        } else if (ch >= " ") {
-          line += ch;
-          say(ch);
-        }
-      }
-    },
-    kill() {
-      out = null;
-    },
-  };
-})();
 // ---------- Theme files (themes.rs) ----------
 
 export interface ThemeFileText {
@@ -1509,8 +1445,6 @@ export type Hotspot = { state: "on" | "off" | "turning" | "offline" | "policy" |
  */
 export const taskbar = {
   /** On or off, `height` CSS px tall, docked to the screen's edge (no gaps) or not, on the bottom or the top edge. The notch only. */
-  /** How windows animate into and out of the bar (src-tauri taskbar/genie); "off" also while the bar is off. Windows only. */
-  windowAnimation: (kind: "off" | "genie"): Promise<void> => (isNative ? invoke("taskbar_window_animation", { kind }) : Promise.resolve()),
   apply: (enabled: boolean, height: number, docked: boolean, edge: "bottom" | "top", keepClear = false): Promise<void> =>
     isNative ? invoke("taskbar_apply", { enabled, height, docked, edge, keepClear }) : Promise.resolve(),
   /** The Start entries pinned on Windows' taskbar, in Windows' order; empty when none is pinned or none can be read, an error only when the Start list cannot be read. The notch and the settings only. */
@@ -1561,8 +1495,6 @@ export const taskbar = {
   /** The notch, once per start: Rust forgets its own pins that are not in `ids`. */
   keepPins: (ids: string[]): Promise<void> => (isNative ? invoke("taskbar_own_pins_keep", { ids }) : Promise.resolve()),
   /** The preview card's live thumbnails in its slots (CSS px of this page), each call the whole set: `[]` takes them all away. Each answer is where that thumbnail shows, or null where none does (in the browser, always). */
-  /** The bar's app buttons for the window animation (src-tauri genie/buttons.rs), the whole set each time. The bar only. */
-  buttons: (boxes: ButtonBox[]): Promise<void> => (isNative ? invoke("taskbar_buttons", { boxes }) : Promise.resolve()),
   preview: (slots: { id: number; x: number; y: number; w: number; h: number }[]): Promise<({ x: number; y: number; w: number; h: number } | null)[]> => (isNative ? invoke("taskbar_preview", { slots }) : Promise.resolve(slots.map(() => null))),
   /** The bar's Windows keys wanted or not (keysWanted), `start` for the saved state Ridge starts with; Rust writes Explorer's value, restarts Explorer when needed (never at a start) and answers the status. The notch only. */
   keys: (on: boolean, start: boolean): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys", { on, start }) : Promise.resolve("off")),

@@ -160,7 +160,7 @@ test("the tray's drag matches the bar's under Material: the same tonal disc, the
   assert.ok(list(src, "pointer-events-none", "fixed", "flex").includes("material:z-10"), "the disc over the line under Material only");
 });
 
-test("the tray's drag is drawn in the bar's ink as the widgets' drag is, so Liquid Glass +'s dark ink reaches its disc and line, and still after the panel it may leave", () => {
+test("the tray's drag is drawn in the bar's ink as the widgets' drag is, so the bar's ink reaches its disc and line, and still after the panel it may leave", () => {
   const src = window("TaskbarWindow.tsx");
   // Under Material only: in Ridge the Notch surface's ink would give its line the closed notch's accent, which it never had.
   assert.match(src, /appDesign === "material" \? \(\s*<div data-theme-ink dir="ltr" className="contents" style=\{look\.ink\}>\s*\{drop\}\s*<\/div>\s*\) : \(\s*drop\s*\)/);

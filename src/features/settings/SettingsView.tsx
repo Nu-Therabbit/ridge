@@ -82,7 +82,6 @@ import { focusSounds, type FocusSound } from "../timer/focusSound";
 import { ProductivitySettings } from "../water/WaterSettings";
 import { ScreenTimeSettings } from "../screentime/ScreenTimeSettings";
 import { BreaksSettings } from "../breaks/BreaksSettings";
-import { TerminalSettings } from "../terminal/TerminalSettings";
 import { MusicSettings } from "../now-playing/MusicSettings";
 import { setMusic } from "../now-playing/music";
 import { UsageSettings } from "../usage/UsageSettings";
@@ -238,7 +237,6 @@ const sectionPage: Record<string, PageId> = {
   trading: "accounts",
   todos: "tools",
   water: "tools",
-  terminal: "tools",
   themes: "themes",
   design: "themes",
   system: "tools",
@@ -782,7 +780,6 @@ function PageContent({ page }: { page: PageId }) {
           {!isMac && <SystemSettings />}
           <ProductivitySettings />
           <ScreenTimeSettings />
-          {findTab("terminal") && <TerminalSettings />}
           {findTab("launcher") && <LauncherSettings />}
           {findTab("files") && <FilesSettings />}
           <ClipboardSettings />

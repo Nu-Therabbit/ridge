@@ -6,7 +6,7 @@ const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
 test("the thirteen widget tools open in the bar, and Wallpapers with the tools that run whole there", () => {
   for (const id of BAR_TOOLS) assert.equal(opensInBar(tool(id)), true, id);
-  for (const id of ["terminal", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
+  for (const id of ["capture", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
   assert.equal(BAR_TOOLS.length, 13);
   assert.equal(BAR_TOOLS.at(-1), "screentime");
   assert.ok(PANEL_TOOLS.includes("wallpapers") && opensInBar(tool("wallpapers")));
@@ -176,8 +176,8 @@ test("the six tools on saved stores and the Converter open in the panel too, the
   for (const id of saved) assert.equal(opensInBar(tool(id)), true, id);
   // The notch runs nothing for them: barPanels.ts reads BAR_TOOLS.
   for (const id of saved) assert.equal(BAR_TOOLS.includes(id), false, id);
-  // The shell, the full-screen tools and Find on screen, a page, stay in the notch.
-  for (const id of ["terminal", "capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
+  // The full-screen tools and Find on screen, a page, stay in the notch.
+  for (const id of ["capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
   assert.equal(PANEL_TOOLS.length, 29);
 });
 

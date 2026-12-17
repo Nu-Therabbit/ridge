@@ -73,7 +73,7 @@ Titles are cut to 256 characters, texts to 4000, a message to 64 KB. A question 
 
 ```text
 # set (the same id updates it)
-crest-notify part build "Compiling" -i build -p 40 -o terminal
+crest-notify part build "Compiling" -i build -p 40 -o notices
 crest-notify part build "Tests" -i check -p 90
 # remove it
 crest-notify part build --clear
@@ -87,7 +87,7 @@ crest-notify part deploy "Deploying v2" -i rocket -t 600
 | `[text]` | Up to 48 characters; the words after the id |
 | `-i`, `--icon <name>` | One of Crest's icons (the list is in [plugins.md](plugins.md#icons)); nothing is loaded from outside |
 | `-p`, `--progress <0-100>` | A small bar after the text |
-| `-o`, `--open <tool>` | The tool a click opens: a tool id such as `timer`, `terminal`, `notices`, or `plugin:<id>` for a plugin; it only works while that tool is on |
+| `-o`, `--open <tool>` | The tool a click opens: a tool id such as `timer`, `notices`, or `plugin:<id>` for a plugin; it only works while that tool is on |
 | `-t`, `--ttl <seconds>` | Removes the part after that many seconds, at most a day |
 | `-c`, `--clear` | Removes the part |
 | `-s`, `--source <name>` | Shown as the tooltip |

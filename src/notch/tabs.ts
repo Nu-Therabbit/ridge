@@ -24,7 +24,6 @@ import {
   NotePencil,
   Timer,
   Tray,
-  TerminalWindow,
   type Icon,
 } from "../ui/iconset";
 import { DepotIcon } from "../ui/icons";
@@ -53,7 +52,6 @@ import { overviewHeight } from "../features/overview/parts";
 import { settings } from "../settings/store";
 import { NoticesView } from "../features/notices/NoticesView";
 import { SettingsView } from "../features/settings/SettingsView";
-import { TerminalView } from "../features/terminal/TerminalView";
 import { LauncherView } from "../features/launcher/LauncherView";
 import { GithubView } from "../features/github/GithubView";
 import { LeetcodeView } from "../features/leetcode/LeetcodeView";
@@ -88,7 +86,7 @@ import { isMac, isLinux, noWinApis } from "../platform/native";
 /** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
 /** Tools whose backend has no Linux version yet (wallpapers and screen time answer "unsupported" there). */
 const NOT_ON_LINUX = new Set(["wallpapers", "screentime"]);
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "terminal", "launcher", "notices", "capture", "recorder", "camera", "files"]);
+const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "launcher", "notices", "capture", "recorder", "camera", "files"]);
 
 /** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
 const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
@@ -140,7 +138,6 @@ export const tabs: NotchTab[] = ([
   { id: "discord", hue: "indigo", label: "Discord", icon: DiscordLogo, size: { w: 520, h: 210 }, View: DiscordView },
   { id: "water", hue: "cyan", label: "Wasser", icon: Drop, size: { w: 520, h: 236 }, View: WaterView },
   { id: "scratchpad", hue: "lime", label: "Code-Notizblock", icon: Code, size: { w: 600, h: 320 }, View: ScratchpadView },
-  { id: "terminal", hue: "slate", label: "Terminal", icon: TerminalWindow, size: { w: 720, h: 460 }, View: TerminalView },
   { id: "launcher", hue: "orange", label: "Launcher", icon: RocketLaunch, size: { w: 520, h: 210 }, View: LauncherView },
   { id: "github", hue: "violet", label: "GitHub", icon: GithubLogo, size: { w: 520, h: 236 }, View: GithubView },
   { id: "leetcode", hue: "amber", label: "LeetCode", icon: LeetcodeLogo, size: { w: 520, h: 248 }, View: LeetcodeView },

@@ -65,8 +65,6 @@ export interface TaskbarSettings {
   hideAlways: boolean;
   /** How the auto-hidden bar goes and comes back: it slides, or it slides and fades (#110). */
   hideMotion: "slide" | "fade";
-  /** Windows minimized and restored from the bar go into their button and come out of it with macOS's Genie (src-tauri taskbar/genie); Windows' own animation stays on for the rest (#146). */
-  windowAnimation: "off" | "genie";
   /** Start, the apps and Windows' buttons grow as a dock's icons under the pointer; off, they only lift, as with reduced motion (#110). */
   magnify: boolean;
   zones: Record<Zone, BarItem[]>;
@@ -80,10 +78,6 @@ export interface TaskbarSettings {
   shape: BarShape;
   transparency: number;
   glass: boolean;
-  /** Under `glass`, the look of the bar's glass, Ridge's or Liquid Glass + (look.ts `barLook`); `glass` alone gates the live copy and its exclusion from captures (contract point 1). */
-  glassLook: "crest" | "plus";
-  /** Under Liquid Glass +, the open notch's tool bar takes it too (look.ts dockLook); off, it keeps the notch's glass, drop and lens (#195). */
-  plusDock: boolean;
   clock: { date: boolean; seconds: boolean };
   /** The version of each widget that has more than one, by widget; the clock's date stays in `clock`, the only source for the notch and older copies. */
   variants: Partial<WidgetVariants>;
@@ -171,7 +165,6 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   activeScreenOnly: false,
   hideAlways: false,
   hideMotion: "slide",
-  windowAnimation: "off",
   magnify: true,
   zones: { left: [], center: ["start", "apps"], right: ["weather", "tray", "status", "clock", "crest"] },
   height: 44,
@@ -183,8 +176,6 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   shape: "floating",
   transparency: 0,
   glass: false,
-  glassLook: "crest",
-  plusDock: false,
   clock: { date: true, seconds: false },
   variants: {},
   widgetsSeeded: true,
@@ -335,8 +326,6 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     activeScreenOnly: s.activeScreenOnly === true,
     hideAlways: s.hideAlways === true,
     hideMotion: s.hideMotion === "fade" ? "fade" : "slide",
-    // Scale was tried and dropped (1/12): a saved Scale is Genie.
-    windowAnimation: s.windowAnimation === "genie" || s.windowAnimation === "scale" ? "genie" : "off",
     magnify: s.magnify !== false,
     zones,
     height: within(s.height, HEIGHT, d.height),
@@ -347,9 +336,9 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     windowsPins: Array.isArray(s.windowsPins) ? [...new Set(s.windowsPins.filter((id): id is string => typeof id === "string"))] : null,
     shape: SHAPES.includes(s.shape as BarShape) ? (s.shape as BarShape) : d.shape,
     transparency: within(s.transparency, TRANSPARENCY, d.transparency),
+    // A saved Genie (`windowAnimation`) and Liquid Glass + (`glassLook`, `plusDock`) are dropped: windows minimize as Windows' own
+    // taskbar does, and Glass takes Ridge's look.
     glass: s.glass === true,
-    glassLook: s.glassLook === "plus" ? "plus" : "crest",
-    plusDock: s.plusDock === true,
     clock: { date: clock.date !== false, seconds: clock.seconds === true },
     // A copy older than this rebuilds the settings field by field and drops `variants` at its first save (design 6D): accepted.
     variants: Object.fromEntries(
@@ -658,17 +647,6 @@ export interface BarButton {
  * empty. Then the groups no pinned app owns, in Rust's order, and at its first group's place an app of a folder that has windows, with
  * all of them (option A: the folder only starts apps). `spawnable` and `pinnable` are set only when true.
  */
-/** One app button's box for the window animation (Rust genie/buttons.rs): its key, the windows it lists, CSS px of the page. */
-export type ButtonBox = { key: string; ids: number[]; x: number; y: number; w: number; h: number };
-
-/** The boxes of the bar's app buttons that are drawn (`rect` null: not drawn), folders left out: a window never goes into one. Pure. */
-export function buttonBoxes(buttons: BarButton[], rect: (key: string) => { x: number; y: number; width: number; height: number } | null): ButtonBox[] {
-  return buttons.flatMap((b) => {
-    const r = b.folder ? null : rect(b.key);
-    return r ? [{ key: b.key, ids: b.windows.map((w) => w.id), x: r.x, y: r.y, w: r.width, h: r.height }] : [];
-  });
-}
-
 export function barButtons(pinned: Favorite[] | null, groups: Group[], folders: Folder[] = []): BarButton[] {
   const pins = pinned ?? [];
   const ids = new Set(pins.map((f) => f.id));

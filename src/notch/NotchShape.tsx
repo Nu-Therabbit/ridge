@@ -26,8 +26,6 @@ interface Props {
   hangs: boolean;
   /** A status alert fills the closed shape: its glass is the tool bar's clear one, without frost. */
   hud?: boolean;
-  /** The open panel's tool bar is drawn as the taskbar's Liquid Glass + (Notch.tsx plusDock). */
-  plus?: boolean;
   /** The closed fill instead of the closed notch's: the line's own colour (collapsed.ts lineFill). */
   fill?: string;
   children?: ReactNode;
@@ -42,7 +40,7 @@ interface Props {
  * re-render per frame. Animations are interruptible and keep their velocity
  * (important when hovering in and out quickly).
  */
-export function NotchShape({ geometry, transition, elevated, edge = "top", thin = false, glass = "off", look = "panel", top, hangs, hud = false, plus = false, fill, children }: Props) {
+export function NotchShape({ geometry, transition, elevated, edge = "top", thin = false, glass = "off", look = "panel", top, hangs, hud = false, fill, children }: Props) {
   const w = useMotionValue(geometry.w);
   const h = useMotionValue(geometry.h);
   const r = useMotionValue(geometry.r);
@@ -89,7 +87,7 @@ export function NotchShape({ geometry, transition, elevated, edge = "top", thin 
       }}
     >
       {/* Under the ears and the shadow like the shape's own colour, so its ears crossfade with --shape too. */}
-      {glass !== "off" && <GlassLayer mode={glass} look={look} w={wPx} h={hPx} r={r} ear={ear} rt={rt} top={top} target={geometry} hangs={hangs} hud={hud} plus={plus} />}
+      {glass !== "off" && <GlassLayer mode={glass} look={look} w={wPx} h={hPx} r={r} ear={ear} rt={rt} top={top} target={geometry} hangs={hangs} hud={hud} />}
       <motion.span
         aria-hidden
         className="absolute top-0"

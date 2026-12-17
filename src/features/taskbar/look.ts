@@ -1,7 +1,7 @@
 // The rules of the bar's look: gaps, corners, the surface's veil, the pointer's zones, the shapes the glass draws and the zone its
 // live copy needs. Pure, so node --test runs them.
 
-import type { BarEdge, BarShape, TaskbarSettings } from "./model.ts";
+import type { BarEdge, BarShape } from "./model.ts";
 import { toEdge } from "./position.ts";
 import type { Design } from "../../design/design.ts";
 import type { GlassZone } from "../../platform/native";
@@ -33,20 +33,14 @@ export function cornerButtons<T>(shape: BarShape, left: readonly T[], right: rea
   return shape === "docked" ? { left: left[0], right: right.at(-1) } : {};
 }
 
-/**
- * Whose look the bar's surface, corners and ink wear: Ridge's, Material's (`themes.design`, with its own corners) or Liquid
- * Glass + (`taskbar.glassLook`), which outranks Material on the bar's surface, its corners and its ink (the closed notch's ink,
- * `darkInk()`) only; marks, names, menus and panels keep `themes.design`'s style whatever it is.
- */
-export type BarLook = "crest" | "material" | "plus";
+/** Whose look the bar's surface and corners wear: Ridge's or Material's (`themes.design`, with its own corners). */
+export type BarLook = "crest" | "material";
 
 /** The corners by look and shape, for a bar `height` tall: one row per look, each owned by its look's session. */
 const CORNERS: Record<BarLook, Record<BarShape, (height: number) => number>> = {
   crest: { docked: () => 0, floating: () => LOOK.radius, capsule: (h) => h / 2, tiles: () => LOOK.radius },
   // M3's floating toolbar is fully round; tiles take M3's large shape, since a full round would make 40 px tiles circles.
   material: { docked: () => 0, floating: (h) => h / 2, capsule: (h) => h / 2, tiles: (h) => Math.min(16, h / 2) },
-  // The widgets' pills and tiles (LiquidGlassWindows tiles.rs and battery.rs); they have no docked shape, so it stays square.
-  plus: { docked: () => 0, floating: (h) => h / 2, capsule: (h) => h / 2, tiles: (h) => (0.9 * h) / 2 },
 };
 
 /** The radius of the bar's corners, or of each tile's, for a bar `height` tall in the given look. */
@@ -54,19 +48,9 @@ export function barRadius(shape: BarShape, height: number, look: BarLook): numbe
   return CORNERS[look][shape](height);
 }
 
-/**
- * The bar's look: Liquid Glass + where it is chosen under Glass and the live copy can run here (`supported`: liveSupport), else
- * the app's style (`appDesign`), Material with its own row; never whether the glass shows this instant (a slide, energy saver, the
- * first frame, the lock, a WebGL failure), which changes only the surface.
- */
-export function barLook(t: Pick<TaskbarSettings, "glass" | "glassLook">, supported: boolean, appDesign: Design = "crest"): BarLook {
-  if (t.glass && t.glassLook === "plus" && supported) return "plus";
+/** The bar's look: the app's style (`appDesign`), Material with its own row. */
+export function barLook(appDesign: Design = "crest"): BarLook {
   return appDesign === "material" ? "material" : "crest";
-}
-
-/** The open notch's tool bar drawn as the taskbar's Liquid Glass + (Notch.tsx plusDock): with the bar on, its look +, its switch on and the notch's Glass on. */
-export function dockLook(t: Pick<TaskbarSettings, "enabled" | "glass" | "glassLook" | "plusDock">, notchGlass: boolean, supported: boolean): boolean {
-  return t.enabled && t.plusDock && notchGlass && barLook(t, supported) === "plus";
 }
 
 /**
@@ -128,16 +112,6 @@ export function tilePlaces(): (n: number) => (i: number) => boolean {
   };
 }
 
-/**
- * The rectangles Liquid Glass + draws: as `glassShapes`, but a docked bar is its real box with only its inner edge bending (`dock`: 1
- * its top, on a bottom bar; -1 its bottom, on a top bar; 0 every edge): the lens reaches across the shape, and the BLEED box's centre
- * would sit 2000 px off.
- */
-export function plusShapes(shape: BarShape, all: Box[], edge: BarEdge = "bottom"): { rects: Box[]; dock: number } {
-  if (shape !== "docked") return { rects: glassShapes(shape, all).rects, dock: 0 };
-  const u = union(all);
-  return { rects: u ? [u] : [], dock: edge === "top" ? -1 : 1 };
-}
 
 /**
  * The canvas's top and height, CSS px, for the glass's `shapes` in a window `height` tall: from the shapes' top less `margin` down to

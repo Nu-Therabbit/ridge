@@ -196,10 +196,10 @@ const QUICK: Quick[] = [
   { name: "Bar shape", choices: [["Docked", "docked"], ["Floating", "floating"], ["Capsule", "capsule"], ["Tiles", "tiles"]], now: (s) => s.taskbar.shape, set: (v) => (s) => ({ taskbar: { ...s.taskbar, shape: v as Settings["taskbar"]["shape"] } }) },
   {
     name: "Bar glass",
-    choices: [["Off", "off"], ["Glass", "crest"], ["Liquid Glass +", "plus"]],
-    now: (s) => (s.taskbar.glass ? s.taskbar.glassLook : "off"),
-    // Liquid Glass + as clear as it goes and Glass nearly so, to show the wallpaper; without glass the plain bar nearly opaque.
-    set: (v) => (s) => ({ taskbar: { ...s.taskbar, glass: v !== "off", transparency: v === "off" ? 20 : v === "plus" ? 100 : 85, glassLook: v === "off" ? s.taskbar.glassLook : (v as Settings["taskbar"]["glassLook"]) } }),
+    choices: [["Off", "off"], ["Glass", "on"]],
+    now: (s) => (s.taskbar.glass ? "on" : "off"),
+    // Glass nearly clear, to show the wallpaper; without glass the plain bar nearly opaque.
+    set: (v) => (s) => ({ taskbar: { ...s.taskbar, glass: v === "on", transparency: v === "on" ? 85 : 20 } }),
   },
   { name: "Pet", choices: [["None", ""], ["Cat", "cat"]], now: (s) => s.closed.pet.id ?? "", set: (v) => (s) => ({ closed: { ...s.closed, pet: { ...s.closed.pet, id: (v || null) as Settings["closed"]["pet"]["id"] } } }) },
 ];

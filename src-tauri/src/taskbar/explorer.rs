@@ -267,7 +267,6 @@ pub(crate) fn try_locked<T>(f: impl FnOnce(bool) -> T) -> Option<T> {
 pub(crate) fn restore() {
     let _scan = lock();
     restore_locked(HID_HERE.load(Ordering::SeqCst));
-    super::genie::sysanim::give_back();
 }
 
 /// The restore at start, of what a run that ended without one left: once, and before any hide reads the record. When the bar
@@ -279,10 +278,6 @@ pub(crate) fn restore_at_start() {
 fn clean_locked(scan: &mut Scan) {
     if !std::mem::replace(&mut scan.cleaned, true) {
         restore_locked(HID_HERE.load(Ordering::SeqCst));
-        // Windows' window animation an earlier run left off (genie/sysanim.rs); this run's own hold stays. And any window it left
-        // transparent mid-animation (genie/triggers.rs).
-        super::genie::sysanim::give_back_left();
-        super::genie::triggers::show_left();
     }
 }
 
@@ -367,8 +362,6 @@ fn set_mode_locked(scan: &mut Scan, wanted: Mode) {
     match mode {
         Mode::Off => {
             restore_locked(HID_HERE.load(Ordering::SeqCst));
-            // No bar, no window animation of Ridge's: Windows' own comes back.
-            super::genie::sysanim::give_back();
             // Kept while anything is left to give back (no Explorer, the appbar calls answered by another program): it
             // restores when Ridge ends.
             let exists = |p: Option<PathBuf>| p.is_some_and(|p| p.exists());
@@ -539,11 +532,8 @@ pub(crate) fn guard(pid: &str) -> i32 {
     if let Ok(pid) = pid.parse() {
         portable::wait_for_exit(pid);
     }
-    // Windows Ridge left transparent mid-animation first: a restore below may wait on a stalled Explorer.
-    super::genie::triggers::show_left();
     let scan = lock();
     restore_locked(true);
-    super::genie::sysanim::give_back();
     // The notch's strips too, at once rather than at Ridge's next start.
     give_back_notch_locked();
     drop(scan);
@@ -796,12 +786,5 @@ mod tests {
     fn own_app_is_the_bundle_identifier() {
         let conf = include_str!("../../tauri.conf.json");
         assert!(conf.contains(&format!("\"identifier\": \"{}\"", crate::notices::OWN_APP)));
-    }
-
-    #[test]
-    fn the_guard_shows_hidden_windows_before_it_waits_on_explorer() {
-        let src = include_str!("explorer.rs");
-        let body = &src[src.find("pub(crate) fn guard(pid").unwrap()..src.find("pub(crate) fn guard_alive").unwrap()];
-        assert!(body.find("show_left()").unwrap() < body.find("restore_locked(true)").unwrap());
     }
 }
