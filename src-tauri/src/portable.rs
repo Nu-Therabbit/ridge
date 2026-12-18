@@ -1,5 +1,5 @@
 //! Portable copy: a `Ridge.portable` file next to the executable keeps every file the app writes
-//! (the WebView2 profile with settings and notes, the vault, caches) in a `ridge-data` folder beside it.
+//! (the WebView2 profile with settings and notes, caches) in a `ridge-data` folder beside it.
 //! Secrets stay in Windows Credential Manager on purpose. The installer never ships the marker, so
 //! an installed copy or a build output is never portable.
 //!

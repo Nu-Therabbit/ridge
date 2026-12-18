@@ -26,7 +26,7 @@ pub fn taskbar_ask(action: Value, app: AppHandle) -> Result<(), String> {
     app.emit_to("notch", "bridge://action", action).map_err(|e| e.to_string())
 }
 
-/// None, or an id of 1 to 64 ASCII letters, digits, `-`, `_` and `:` ("media", "plugin:x").
+/// None, or an id of 1 to 64 ASCII letters, digits, `-`, `_` and `:` ("media", "todos").
 pub(crate) fn panel_open(open: Option<&str>) -> bool {
     open.is_none_or(|id| (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_:".contains(&b)))
 }
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn a_panel_names_a_tool() {
-        assert!(panel_open(None) && panel_open(Some("media")) && panel_open(Some("plugin:x_y-1")));
+        assert!(panel_open(None) && panel_open(Some("media")) && panel_open(Some("a:x_y-1")));
         assert!(panel_open(Some(&"a".repeat(64))));
         assert!(!panel_open(Some("")) && !panel_open(Some(&"a".repeat(65))) && !panel_open(Some("a b")) && !panel_open(Some("../x")));
     }

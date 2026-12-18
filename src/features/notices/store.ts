@@ -91,9 +91,6 @@ export function answerAsk(id: number, choice: string | null) {
   noticeSource.answer(id, choice);
 }
 
-/** A notice from a plugin that may show them; it goes through the same rules, quiet hours and history. */
-export const receivePluginNotice = (input: IncomingNotice) => receive(input);
-
 function receive(input: IncomingNotice) {
   if (!settings.get().notices.enabled) return;
   // Read when a notice arrives instead of polling; a failed read counts as focus off.

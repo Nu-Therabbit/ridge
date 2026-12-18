@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { content } from "../../../design/motion";
 import { t } from "../../../i18n";
@@ -93,7 +93,9 @@ export function ToolPanel({ tool, resizable }: { tool: string; resizable?: boole
             exit={{ opacity: 0, transition: content.exit }}
           >
             <ToolScope.Provider value={tab.id}>
-              <tab.View />
+              <Suspense fallback={null}>
+                <tab.View />
+              </Suspense>
             </ToolScope.Provider>
           </motion.div>
         </AnimatePresence>
@@ -139,7 +141,9 @@ function Half({ tab, id, className, height, scrolls }: { tab: NotchTab; id: stri
       <div className={`relative min-h-0 flex-1 ${scrolls ? "overflow-y-auto [scrollbar-width:none]" : "overflow-clip"}`}>
         <div className="absolute inset-0">
           <SlotScope.Provider value={slot}>
-            <tab.View />
+            <Suspense fallback={null}>
+              <tab.View />
+            </Suspense>
           </SlotScope.Provider>
         </div>
       </div>

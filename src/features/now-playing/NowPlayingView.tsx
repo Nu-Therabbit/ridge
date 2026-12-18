@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { ARTWORK_LAYOUT_ID, PlayPauseIcon } from "./shared";
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { ArrowUpRight, ImageSquare, MicrophoneStage, MusicNoteSimple, MusicNotesSimple, Pause, Play, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward } from "../../ui/iconset";
+import { ArrowUpRight, ImageSquare, MicrophoneStage, MusicNoteSimple, MusicNotesSimple, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward } from "../../ui/iconset";
 import { artwork as artworkSwap, content, springs } from "../../design/motion";
 import { useSmoothArtwork, useTinyArtwork } from "./artwork";
 import { coverBackdrop } from "./CoverBackdrop";
@@ -134,9 +135,6 @@ export function NowPlayingView() {
     </div>
   );
 }
-
-/** Shared with the overview: clicking the activity flies the cover here. */
-export const ARTWORK_LAYOUT_ID = "now-playing-artwork";
 
 function Artwork({ np, size }: { np: NowPlaying; size: number }) {
   const artwork = useSmoothArtwork(np.artwork);
@@ -414,24 +412,6 @@ function Controls({ np }: { np: NowPlaying }) {
         </ModeButton>
       )}
     </div>
-  );
-}
-
-/** Pause while playing, play while paused, swapped with a quick scale (here and in the Overview's row). */
-export function PlayPauseIcon({ playing, size }: { playing: boolean; size: number }) {
-  return (
-    <AnimatePresence mode="popLayout" initial={false}>
-      <motion.span
-        key={playing ? "pause" : "play"}
-        className="flex"
-        initial={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
-        animate={{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }}
-        exit={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
-        transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-      >
-        {playing ? <Pause size={size} weight="fill" /> : <Play size={size} weight="fill" />}
-      </motion.span>
-    </AnimatePresence>
   );
 }
 

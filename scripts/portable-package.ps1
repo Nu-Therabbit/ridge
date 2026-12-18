@@ -13,14 +13,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
-$marker = "Portable copy of Ridge: settings, notes and the vault are kept in the ridge-data folder next to Ridge.exe.`r`nDelete this file to use the data of an installed Ridge instead.`r`n"
+$marker = "Portable copy of Ridge: settings and notes are kept in the ridge-data folder next to Ridge.exe.`r`nDelete this file to use the data of an installed Ridge instead.`r`n"
 $readme = @"
 Ridge portable
 
 Unzip the folder anywhere you can write to and run Ridge.exe. Nothing is installed.
 Settings, notes and caches stay in the ridge-data folder next to Ridge.exe and travel with the
-folder to another PC or a USB drive. The vault file travels too, but it is locked to the
-Windows user and PC that created it (DPAPI): elsewhere it does not open. API keys stay in
+folder to another PC or a USB drive. API keys stay in
 Windows Credential Manager of each PC and have to be entered again there.
 
 In a folder Ridge cannot write to (a locked share, Program Files) it still starts, keeps its
