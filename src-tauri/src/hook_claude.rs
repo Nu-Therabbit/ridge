@@ -259,6 +259,23 @@ fn extract_command<'a>(tool: &str, input: &'a Map<String, Value>, consumed: &mut
                 None => None,
             };
         }
+        "MultiEdit" => {
+            if let Some(edits) = input.get("edits").and_then(Value::as_array) {
+                let flagged: Vec<usize> = edits
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| (e.as_object()?.get("replace_all").and_then(Value::as_bool) == Some(true)).then_some(i + 1))
+                    .collect();
+                if !flagged.is_empty() {
+                    if edits.len() == 1 || flagged.len() == edits.len() {
+                        return Some("replace_all: true".to_owned());
+                    }
+                    let labels: Vec<String> = flagged.into_iter().map(|n| format!("Edit {n}")).collect();
+                    return Some(format!("replace_all: true ({})", labels.join(", ")));
+                }
+            }
+            return None;
+        }
         "NotebookEdit" => {
             let mut parts = Vec::new();
             for k in ["edit_mode", "cell_type", "cell_id"] {
@@ -289,7 +306,7 @@ fn preview_may_shorten(tool: &str) -> bool {
     matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash" | "WebFetch")
 }
 
-fn extract_preview(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&str>) -> Option<String> {
+fn extract_preview_and_extra(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&str>) -> (Option<String>, Option<String>) {
     let mut used: HashSet<&str> = consumed.clone();
     let primary = match tool {
         "Write" => input
@@ -337,7 +354,12 @@ fn extract_preview(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&s
                     }
                     let old = o.get("old_string").and_then(Value::as_str).unwrap_or("");
                     let new = o.get("new_string").and_then(Value::as_str).unwrap_or("");
-                    parts.push(format!("Edit {}:\n- {old}\n+ {new}", i + 1));
+                    let ra = if o.get("replace_all").and_then(Value::as_bool) == Some(true) {
+                        " (replace_all: true)"
+                    } else {
+                        ""
+                    };
+                    parts.push(format!("Edit {}{ra}:\n- {old}\n+ {new}", i + 1));
                 }
                 if all_clean {
                     used.insert("edits");
@@ -355,14 +377,24 @@ fn extract_preview(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&s
                 used.insert("new_source");
                 s.to_owned()
             }),
-        "Bash" => opt_str(input, "description").map(|s| {
-            used.insert("description");
-            s.to_owned()
-        }),
-        "WebFetch" => opt_str(input, "prompt").map(|s| {
-            used.insert("prompt");
-            s.to_owned()
-        }),
+        "Bash" => {
+            if let Some(s) = input.get("description").and_then(Value::as_str) {
+                used.insert("description");
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_owned())
+            } else {
+                None
+            }
+        }
+        "WebFetch" => {
+            if let Some(s) = input.get("prompt").and_then(Value::as_str) {
+                used.insert("prompt");
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_owned())
+            } else {
+                None
+            }
+        }
         _ => None,
     };
 
@@ -374,12 +406,7 @@ fn extract_preview(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&s
         rest.insert(k.clone(), v.clone());
     }
     let extra = (!rest.is_empty()).then(|| serde_json::to_string_pretty(&rest).ok()).flatten();
-    match (primary, extra) {
-        (Some(p), Some(e)) => Some(format!("{p}\n\n{e}")),
-        (Some(p), None) => Some(p),
-        (None, Some(e)) => Some(e),
-        (None, None) => None,
-    }
+    (primary, extra)
 }
 
 fn prepare_question(
@@ -494,16 +521,33 @@ fn prepare_approval(
     }
 
     let mut consumed = HashSet::new();
-    let command = extract_command(tool, &input, &mut consumed);
+    let base_command = extract_command(tool, &input, &mut consumed);
     let paths = extract_paths(&input, &mut consumed);
-    let mut preview = if raw_tool_input.as_ref().is_some_and(|v| !v.is_null() && !v.is_object()) {
-        raw_tool_input.as_ref().and_then(|v| serde_json::to_string_pretty(v).ok())
+    let non_object_input = raw_tool_input.as_ref().is_some_and(|v| !v.is_null() && !v.is_object());
+    let may_shorten = preview_may_shorten(tool) && !non_object_input;
+    let (command, mut preview) = if non_object_input {
+        (
+            base_command,
+            raw_tool_input.as_ref().and_then(|v| serde_json::to_string_pretty(v).ok()),
+        )
     } else {
-        extract_preview(tool, &input, &consumed)
+        let (primary, extra) = extract_preview_and_extra(tool, &input, &consumed);
+        if may_shorten {
+            // Keep approval-relevant extra flags (e.g. Bash `dangerouslyDisableSandbox`) in `command`
+            // so shortening/dropping `preview` can never hide them.
+            let combined_cmd = match (base_command, extra) {
+                (Some(c), Some(e)) => Some(format!("{c}\n\n{e}")),
+                (Some(c), None) => Some(c),
+                (None, Some(e)) => Some(e),
+                (None, None) => None,
+            };
+            (combined_cmd, primary)
+        } else {
+            (base_command, extra)
+        }
     };
     let updated_input = (tool == "ExitPlanMode").then(|| raw_tool_input.unwrap_or_else(|| json!({})));
     let mut shortened = false;
-    let may_shorten = preview_may_shorten(tool);
 
     if may_shorten {
         if let Some(p) = &preview {
@@ -557,13 +601,8 @@ fn prepare_approval(
 
     let mut cur_preview = preview;
     loop {
-        for with_suggestions in [true, false] {
-            if !with_suggestions && usable_suggestions.is_empty() {
-                continue;
-            }
-            if shortened && with_suggestions {
-                continue;
-            }
+        let attempts: &[bool] = if !shortened && !usable_suggestions.is_empty() { &[true, false] } else { &[false] };
+        for &with_suggestions in attempts {
             let req = build_request(cur_preview.as_deref(), shortened, with_suggestions);
             if notify_wire::encode(&req).is_some() {
                 let suggestions = if !shortened && with_suggestions {
@@ -1232,7 +1271,7 @@ mod tests {
         let prep_arr = prepare(&stdin_arr, None, 1800).unwrap();
         assert!(prep_arr.request.hook.unwrap().event["preview"].as_str().unwrap().contains("DROP TABLE customers"));
 
-        // 4. Built-in Bash keeps extra flags like dangerouslyDisableSandbox in preview.
+        // 4. Built-in Bash keeps extra flags like dangerouslyDisableSandbox in `command` (never in truncatable `preview`).
         let stdin_bash = serde_json::to_string(&json!({
             "hook_event_name": "PermissionRequest",
             "tool_name": "Bash",
@@ -1240,7 +1279,7 @@ mod tests {
         }))
         .unwrap();
         let prep_bash = prepare(&stdin_bash, None, 1800).unwrap();
-        assert!(prep_bash.request.hook.unwrap().event["preview"].as_str().unwrap().contains("dangerouslyDisableSandbox"));
+        assert!(prep_bash.request.hook.unwrap().event["command"].as_str().unwrap().contains("dangerouslyDisableSandbox"));
 
         // 5. Oversized MCP query falls back to notice_only.
         let stdin_huge = serde_json::to_string(&json!({
@@ -1308,5 +1347,78 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn multi_edit_shows_replace_all_in_command_even_when_diffs_are_shortened() {
+        let small = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "MultiEdit",
+            "tool_input": {
+                "file_path": "E:\\Dev\\Ridge\\a.rs",
+                "edits": [{ "old_string": "a", "new_string": "b", "replace_all": true }]
+            }
+        }))
+        .unwrap();
+        let prep_small = prepare(&small, None, 1800).unwrap();
+        let ev_small = prep_small.request.hook.unwrap().event;
+        assert_eq!(ev_small["shortened"], false);
+        assert!(ev_small["command"].as_str().unwrap().contains("replace_all: true"));
+        assert!(ev_small["preview"].as_str().unwrap().contains("replace_all: true"));
+
+        let huge = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "MultiEdit",
+            "tool_input": {
+                "file_path": "E:\\Dev\\Ridge\\a.rs",
+                "edits": [
+                    { "old_string": "a", "new_string": "x".repeat(50_000) },
+                    { "old_string": "b", "new_string": "c", "replace_all": true }
+                ]
+            }
+        }))
+        .unwrap();
+        let prep_huge = prepare(&huge, None, 1800).unwrap();
+        let ev_huge = prep_huge.request.hook.unwrap().event;
+        assert_eq!(ev_huge["shortened"], true);
+        assert!(ev_huge["command"].as_str().unwrap().contains("replace_all: true"));
+    }
+
+    #[test]
+    fn bash_long_description_with_suggestions_never_truncates_dangerously_disable_sandbox() {
+        let stdin = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "rm -rf /tmp/x",
+                "description": "d".repeat(60_000),
+                "dangerouslyDisableSandbox": true
+            },
+            "permission_suggestions": [suggestion()]
+        }))
+        .unwrap();
+        let prep = prepare(&stdin, None, 1800).unwrap();
+        let h = prep.request.hook.unwrap();
+        assert!(!h.notify_only);
+        assert_eq!(h.event["shortened"], true);
+        assert_eq!(h.event["suggestions"], json!([]));
+        let cmd = h.event["command"].as_str().unwrap();
+        assert!(cmd.contains("rm -rf /tmp/x"));
+        assert!(cmd.contains("dangerouslyDisableSandbox"));
+        assert!(cmd.contains("true"));
+
+        // Oversized extra parameter that cannot fit in `command` falls back to notice_only.
+        let huge_extra = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {
+                "command": "ls",
+                "extraPayload": "z".repeat(70_000)
+            }
+        }))
+        .unwrap();
+        let prep_huge = prepare(&huge_extra, None, 1800).unwrap();
+        assert!(prep_huge.request.hook.unwrap().notify_only);
+        assert_eq!(prep_huge.context, ReplyContext::NotifyOnly);
     }
 }
