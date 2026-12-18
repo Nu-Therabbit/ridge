@@ -31,7 +31,7 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "ai.openrouter" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret;
+export type SecretName = "ai.openrouter" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret | `usage.custom.${string}`;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
@@ -60,6 +60,46 @@ export function utcDate(d: Date = new Date()): string {
 // ---------- AI usage ----------
 
 export type UsageId = "claude" | "codex" | "gemini" | "cursor" | "openrouter" | "deepseek" | "zai";
+/** A provider the user wrote a script for (features/usage/custom). */
+export type CustomUsageId = `custom:${string}`;
+export type ProviderId = UsageId | CustomUsageId;
+
+/** One line a Custom provider's script returned. */
+export interface CustomItem {
+  label: string;
+  percent: number | null;
+  value: string;
+  suffix: string;
+  note: string;
+  /** The reset as the script worded it, when it is not a time. */
+  reset: string;
+  resetsAt: number | null;
+  windowSecs: number | null;
+}
+
+export interface CustomReading {
+  plan: string | null;
+  items: CustomItem[];
+  /** unconfirmed | failed; with failed, the items are the last good ones. */
+  error: string | null;
+  message: string | null;
+  updatedAt: number;
+}
+
+type CustomConfig = { id: string; script: string; site: string; hosts: string[]; allowLocal: boolean };
+const noReading: CustomReading = { plan: null, items: [], error: "unconfirmed", message: null, updatedAt: 0 };
+
+/** Custom providers run in Rust, and only a script the user confirmed on this PC runs at all. */
+export const customUsage = {
+  fetch: (config: CustomConfig): Promise<CustomReading> => (isNative ? invoke<CustomReading>("custom_fetch", { config }) : Promise.resolve(noReading)),
+  test: (config: CustomConfig): Promise<CustomReading & { log: string[] }> => (isNative ? invoke("custom_test", { config }) : Promise.resolve({ ...noReading, log: [] })),
+  confirm: (config: CustomConfig): Promise<void> => (isNative ? invoke("custom_confirm", { config }) : Promise.resolve()),
+  /** Whether the user allowed this exact script, and the hosts it may connect to as Rust reads them. */
+  confirmed: (config: CustomConfig): Promise<{ confirmed: boolean; hosts: string[] }> => (isNative ? invoke("custom_confirmed", { config }) : Promise.resolve({ confirmed: false, hosts: [] })),
+  remove: (id: string): Promise<void> => (isNative ? invoke("custom_remove", { id }) : Promise.resolve()),
+  /** Takes back the permission to run, keys untouched: for providers a backup is about to bring. */
+  revoke: (ids: string[]): Promise<void> => (isNative && ids.length ? invoke("custom_revoke", { ids }) : Promise.resolve()),
+};
 
 /** Money on an API-key account: kind is account | key | budget | granted | today | month. */
 export interface UsageBalance {
@@ -80,7 +120,7 @@ export interface UsageWindow {
 }
 
 export interface UsageProvider {
-  id: UsageId;
+  id: ProviderId;
   plan: string | null;
   windows: UsageWindow[];
   /** Missing in answers saved by older versions. */
@@ -90,6 +130,9 @@ export interface UsageProvider {
   updatedAt: number;
   /** While a 429 pause runs: when the next request goes out. */
   retryAt?: number | null;
+  /** A Custom provider's lines, as its script returned them, and what went wrong in words. */
+  items?: CustomItem[];
+  message?: string | null;
 }
 
 export function fetchUsage(providers: string[]): Promise<UsageProvider[]> {

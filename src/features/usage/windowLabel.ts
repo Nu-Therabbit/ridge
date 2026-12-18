@@ -15,5 +15,6 @@ const windowLabels: Record<string, string> = {
 
 /** The limit window's name, translated ("model:Opus" is just "Opus"). */
 export function windowLabel(kind: string): string {
-  return kind.startsWith("model:") ? kind.slice(6) : t(windowLabels[kind] ?? kind);
+  if (kind.startsWith("model:") || kind.startsWith("item:")) return kind.slice(kind.indexOf(":") + 1);
+  return t(windowLabels[kind] ?? kind);
 }

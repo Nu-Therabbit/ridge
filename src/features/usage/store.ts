@@ -3,7 +3,8 @@ import { isNotchWindow } from "../../lib/windowKind";
 import { useEffect } from "react";
 import { createStore } from "../../lib/store";
 import { rowVisible } from "../../notch/row/visibility";
-import { fetchUsage, fetchUsageTokens, type UsageId, type UsageProvider } from "../../platform/services";
+import { customUsage, fetchUsage, fetchUsageTokens, type UsageId, type UsageProvider } from "../../platform/services";
+import { asProvider } from "./custom/model";
 import { settings } from "../../settings/store";
 import { onBarShows } from "../taskbar/barPanels";
 import { shownIds } from "./cards";
@@ -30,6 +31,12 @@ function enabledIds(): UsageId[] {
   return shownIds(s.aiUsage.order, s.usage);
 }
 
+/** What the answer depends on: the built-in providers shown, and each Custom provider as it is saved. */
+function askedFor(): string {
+  const custom = settings.get().customProviders;
+  return [...enabledIds(), ...custom.map((p) => JSON.stringify([p.id, p.script, p.site, p.hosts, p.allowLocal]))].join(",");
+}
+
 /** The providers the data in `usage` was asked for. */
 let fetchedKey = "";
 
@@ -40,16 +47,25 @@ export function refreshUsage(): Promise<void> {
     return Promise.resolve();
   }
   const call = ++latest, ids = enabledIds();
-  fetchedKey = ids.join(",");
+  fetchedKey = askedFor();
   usage.set((u) => ({ ...u, loading: true }));
-  return fetchUsage(ids).then((providers) => {
+  const custom = settings.get().customProviders.map((p) =>
+    customUsage.fetch(p).then(
+      (reading) => asProvider(p.id, reading),
+      () => asProvider(p.id, { plan: null, items: [], error: "failed", message: null, updatedAt: Date.now() }),
+    ),
+  );
+  // A failed read of the built-in providers keeps what they showed and does not throw the scripts' answers away.
+  const builtIns = fetchUsage(ids).catch(() => usage.get().providers.filter((p) => ids.some((id) => id === p.id)));
+  return Promise.all([builtIns, Promise.all(custom)]).then(([builtIn, own]) => {
+    const providers = [...builtIn, ...own];
     // An older answer (providers changed meanwhile) must not overwrite a newer one.
     if (call === latest) usage.set({ providers, loading: false, updatedAt: Date.now() });
   });
 }
 
 function apply() {
-  const s = settings.get(), key = enabledIds().join(",");
+  const s = settings.get(), key = askedFor();
   // No provider chosen: nothing to ask and nothing left to draw. Forget what was fetched, so the same set chosen again reads at once,
   // and drop an answer still in flight, so it cannot paint rings for providers just turned off.
   if (!key && fetchedKey) {

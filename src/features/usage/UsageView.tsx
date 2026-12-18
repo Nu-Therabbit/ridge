@@ -7,10 +7,11 @@ import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
 import { requestSize } from "../../notch/size";
 import { findTab } from "../../notch/tabs";
-import { renewClaude, type UsageBalance, type UsageId, type UsageProvider, type UsageWindow } from "../../platform/services";
+import { renewClaude, type CustomItem, type ProviderId, type UsageBalance, type UsageId, type UsageProvider, type UsageWindow } from "../../platform/services";
+import { ProviderLogo, providerName } from "./custom/look";
+import { isCustomId, usageIdOf } from "./custom/model";
 import { isNative } from "../../platform/native";
 import { settings } from "../../settings/store";
-import { BrandLogo, brandName } from "../../ui/brands";
 import { Button, Empty, Skeleton } from "../../ui/controls";
 import { t } from "../../i18n";
 import { shownIds } from "./cards";
@@ -36,6 +37,7 @@ export const usageError: Record<string, string> = {
   "rate-limited": "Gerade gedrosselt, nächster Versuch in ein paar Minuten",
   offline: "Keine Verbindung",
   failed: "Abruf fehlgeschlagen",
+  unconfirmed: "Its script waits for you to allow it in Settings",
 };
 
 /**
@@ -76,13 +78,13 @@ export function UsageView() {
   const s = settings.use();
   // Claude's sign-in is renewed in a terminal of Windows' own (Rust usage.rs): Windows only.
   const canRenew = isNative;
-  const ids = shownIds(s.aiUsage.order, s.usage);
+  const ids: ProviderId[] = [...shownIds(s.aiUsage.order, s.usage), ...s.customProviders.map((p) => usageIdOf(p.id))];
   const { providers, loading, updatedAt } = usage.use();
   const [page, setPage] = useState<"cards" | "models">("cards");
   const [tick, setTick] = useState(Date.now);
   // "x ago" moves every 30 s and with every answer.
   const now = Math.max(tick, updatedAt ?? 0);
-  const feet = page === "cards" && ids.some((id) => TOKEN_TOOL[id]);
+  const feet = page === "cards" && ids.some((id) => !isCustomId(id) && TOKEN_TOOL[id]);
   const tok = useTokens(feet || page === "models");
 
   useEffect(() => {
@@ -146,17 +148,17 @@ export function UsageView() {
     );
   }
 
-  const list: (Partial<UsageProvider> & { id: UsageId })[] = updatedAt === null ? ids.map((id) => ({ id })) : providers;
+  const list: (Partial<UsageProvider> & { id: ProviderId })[] = updatedAt === null ? ids.map((id) => ({ id })) : providers;
   const today = dayStart(now, 0), week = dayStart(now, 6);
   return (
     <div ref={wheelSideways} className="flex h-full gap-2 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:none]">
       {actions}
       {list.map((p, i) => {
-        const tool = TOKEN_TOOL[p.id];
+        const tool = isCustomId(p.id) ? undefined : TOKEN_TOOL[p.id];
         const logs = tool && tok.report?.tools.find((x) => x.id === tool);
-        const hasData = !!p.windows?.length || !!p.balances?.length;
-        const hint = p.error === "not-found" ? notFoundHint[p.id] : undefined;
-        const status = p.error ? (p.error === "rate-limited" && p.retryAt ? t("Gedrosselt, nächster Versuch {in}", { in: formatIn(p.retryAt - now) }) : t(hint ?? usageError[p.error] ?? p.error)) : undefined;
+        const hasData = !!p.windows?.length || !!p.balances?.length || !!p.items?.length;
+        const hint = p.error === "not-found" && !isCustomId(p.id) ? notFoundHint[p.id] : undefined;
+        const status = p.error ? p.message || (p.error === "rate-limited" && p.retryAt ? t("Gedrosselt, nächster Versuch {in}", { in: formatIn(p.retryAt - now) }) : t(hint ?? usageError[p.error] ?? p.error)) : undefined;
         return (
           <motion.div
             key={p.id}
@@ -166,8 +168,8 @@ export function UsageView() {
             transition={{ ...content.enter, delay: 0.05 * i }}
           >
             <div className="mb-2 flex items-center gap-1.5">
-              <BrandLogo id={p.id} size={14} className="shrink-0 text-label" />
-              <span className="truncate text-footnote font-semibold text-label">{s.aiUsage.names[p.id] || brandName[p.id]}</span>
+              <ProviderLogo id={p.id} size={14} className="shrink-0 text-label" />
+              <span className="truncate text-footnote font-semibold text-label">{(!isCustomId(p.id) && s.aiUsage.names[p.id]) || providerName(p.id)}</span>
               {p.plan && <span className="truncate rounded-full bg-fill-2 px-1.5 text-caption text-label-2">{p.plan}</span>}
             </div>
             {!p.windows ? (
@@ -179,9 +181,9 @@ export function UsageView() {
               <div className="flex flex-1 flex-col items-start justify-center gap-1 pb-2 text-caption text-label-3">
                 <WarningCircle size={14} weight="bold" />
                 {status ?? t(usageError.failed)}
-                {(p.error === "no-key" || p.error === "bad-key") && (
+                {(p.error === "no-key" || p.error === "bad-key" || p.error === "unconfirmed") && (
                   <button className="text-link hover:underline" onClick={() => navigate("settings", "usage")}>
-                    {t("Schlüssel eintragen")}
+                    {p.error === "unconfirmed" ? t("Open Settings") : t("Schlüssel eintragen")}
                   </button>
                 )}
               </div>
@@ -189,7 +191,8 @@ export function UsageView() {
               <>
                 {/* Kept from the last good answer: dimmed while it can't be refreshed (a 429 pause clears itself, so it stays). */}
                 <div className={`flex flex-col gap-2 transition-opacity duration-200 ${p.error && p.error !== "rate-limited" ? "opacity-50" : ""}`}>
-                  {p.windows.map((w) => (
+                  {p.items?.map((item, n) => <ItemRow key={n} item={item} now={now} />)}
+                  {!p.items && p.windows.map((w) => (
                     <div key={w.kind}>
                       <WindowRow w={w} now={now} />
                       <PaceLine w={w} now={now} readAt={p.updatedAt!} error={p.error} />
@@ -248,6 +251,36 @@ function WindowRow({ w, now }: { w: UsageWindow; now: number }) {
         <span title={t("Setzt sich zurück")}>{w.resetsAt ? formatIn(w.resetsAt - now) : ""}</span>
         <span className={`ms-auto whitespace-nowrap ${used >= 90 ? "text-red" : ""}`}>{t("{n} % übrig", { n: Math.round(100 - used) })}</span>
       </div>
+    </div>
+  );
+}
+
+/** One line of a Custom provider's answer. What it says may be money, so presentation mode hides it like a balance. */
+function ItemRow({ item, now }: { item: CustomItem; now: number }) {
+  const hidden = usePresenting();
+  const used = item.percent === null ? null : Math.max(0, Math.min(100, item.percent));
+  const fill = used === null ? "" : used >= 90 ? "var(--color-red)" : used >= 70 ? "var(--color-orange)" : "var(--color-label)";
+  const reset = item.resetsAt !== null ? formatIn(item.resetsAt - now) : item.reset;
+  return (
+    <div className="text-caption">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="truncate text-label-2">{item.label}</span>
+        {item.note ? <span className="truncate text-label-3">{item.note}</span> : used !== null && <span className="tabular font-semibold text-label">{Math.round(used)} %</span>}
+      </div>
+      {(item.value || reset) && (
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="tabular min-w-0 truncate">
+            <span className="font-semibold text-label">{hidden && item.value ? "••••••" : item.value}</span>
+            {item.suffix && <span className="text-label-3"> {item.suffix}</span>}
+          </span>
+          <span className="tabular shrink-0 text-label-3">{reset}</span>
+        </div>
+      )}
+      {used !== null && (
+        <div className="relative mt-1 h-[5px] overflow-hidden rounded-full bg-fill-2 rtl:-scale-x-100">
+          <div className="absolute inset-0 rounded-full" style={{ backgroundColor: fill, transform: `translateX(${used - 100}%)` }} />
+        </div>
+      )}
     </div>
   );
 }

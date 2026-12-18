@@ -86,6 +86,7 @@ mod taskbar;
 mod text_scale;
 mod timer_window;
 mod themes;
+mod custom;
 pub mod usage;
 mod mic;
 mod sharing;
@@ -326,6 +327,7 @@ pub fn run() {
         .manage(audio::AudioState::default())
         .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
+        .manage(custom::CustomState::default())
         .manage(display::DisplayState::default())
         .manage(calendar::CalendarState::default())
         .invoke_handler({
@@ -359,6 +361,12 @@ pub fn run() {
             secrets::secret_has,
             rates::currency_rates,
             usage::usage_fetch,
+            custom::custom_fetch,
+            custom::custom_test,
+            custom::custom_confirm,
+            custom::custom_confirmed,
+            custom::custom_remove,
+            custom::custom_revoke,
             usage::usage_tokens,
             #[cfg(windows)]
             usage::usage_renew_claude,
@@ -1213,6 +1221,10 @@ mod tests {
         assert!(ok("notch", "usage_renew_claude") && ok("taskbar", "usage_renew_claude") && !ok("timer", "usage_renew_claude"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
         assert!(!ok("taskbar", "usage_fetch"));
+        for command in ["custom_fetch", "custom_test", "custom_confirm", "custom_confirmed", "custom_remove", "custom_revoke"] {
+            assert!(ok("notch", command) && ok("settings", command), "{command}");
+            assert!(!ok("taskbar", command) && !ok("taskbar-2", command), "{command}");
+        }
         // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
         assert!(!ok("taskbar", "calendar_fetch"));

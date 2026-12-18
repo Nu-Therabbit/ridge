@@ -1,7 +1,7 @@
 import { createStore } from "../../lib/store";
 import type { Reading } from "../../notch/row/parts/Readings";
 import type { PowerState } from "../../notch/row/status";
-import type { UsageId } from "../../platform/services";
+import type { ProviderId } from "../../platform/services";
 import { calendar } from "../calendar/store";
 import { hotkeysResting, shortcutResult } from "../launcher/store";
 import type { ScriptPart } from "../notices/scriptParts";
@@ -30,7 +30,7 @@ export interface BarFeed {
   weatherHours: { time: string; temp: number; code: number; day: boolean }[];
   title: { text: string; lyric: boolean } | null;
   playing: boolean;
-  rings: { id: UsageId; value: number; inner?: number[]; label: string }[];
+  rings: { id: ProviderId; value: number; inner?: number[]; label: string }[];
   readings: Reading[];
   /** CPU % over the last 30 s, one a second, sent only while the hardware's version is "line"; null for a gap, since the feed crosses the windows as JSON and NaN arrives as null. */
   spark: (number | null)[];

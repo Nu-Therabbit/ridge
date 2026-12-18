@@ -40,7 +40,8 @@ export function usePaceGrow(providers: Partial<UsageProvider>[], now: number): n
   if (!on) return 0;
   let most = 0;
   for (const p of providers) {
-    if (!freshReading(p.error)) continue;
+    // A Custom provider's card draws its own lines, without pace.
+    if (!freshReading(p.error) || p.items) continue;
     let px = 0;
     for (const w of p.windows ?? []) {
       const lines = paceLines(pace(w, p.updatedAt ?? NaN, now));

@@ -27,7 +27,7 @@ const MAIN_READINGS = ["cpu", "ram", "gpu", "net"] as const;
 export const widgetNeeds = (s: Settings, zoned: boolean): Partial<Record<Removable, string | false>> => ({
   script: !(s.notices.enabled && s.notices.cli) && t("Braucht Live-Mitteilungen und ridge-notify"),
   calendar: !s.calendar.sources.length && t("Kein Kalender verbunden"),
-  rings: !shownIds(s.aiUsage.order, s.usage).length && t("Keine Anbieter aktiv"),
+  rings: !shownIds(s.aiUsage.order, s.usage).length && !s.customProviders.length && t("Keine Anbieter aktiv"),
   world: !zoned && t("Braucht eine Zeitzone in Uhren"),
   unread: !(s.notices.enabled && s.notices.windows) ? t("Braucht Live-Mitteilungen von Windows") : !s.taskbar.unread.length && t("Keine App gewählt"),
 });

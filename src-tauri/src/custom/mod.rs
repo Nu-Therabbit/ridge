@@ -1,0 +1,436 @@
+//! Custom providers: quota read by a short script the user wrote.
+//!
+//! The provider itself (script, site, allowed hosts) lives in the settings and travels in backups. Its key and the user's
+//! confirmation do not: both are Credential Manager entries of this PC. A script runs only while the confirmation matches it
+//! exactly, so one that was edited, or arrived in a backup, waits for the user. What a script keeps between runs is here in
+//! memory and nowhere else.
+
+mod engine;
+mod net;
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+/// How long an answer, good or bad, stands before the script runs again.
+const FRESH_MS: u64 = 2 * 60 * 1000;
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    id: String,
+    script: String,
+    #[serde(default)]
+    site: String,
+    #[serde(default)]
+    hosts: Vec<String>,
+    #[serde(default)]
+    allow_local: bool,
+}
+
+impl Config {
+    /// Every host the script may connect to, as the network gate reads them.
+    fn reach(&self) -> Vec<String> {
+        let all: BTreeSet<String> = std::iter::once(&self.site).chain(&self.hosts).filter_map(|h| net::host_of(h)).collect();
+        all.into_iter().collect()
+    }
+
+    /// Everything the user confirms: the code, and where it may send the key.
+    fn fingerprint(&self) -> String {
+        let hosts: BTreeSet<String> = self.hosts.iter().filter_map(|h| net::host_of(h)).collect();
+        let parts = json!({ "id": self.id, "script": self.script, "site": self.site.trim(), "hosts": hosts, "allowLocal": self.allow_local });
+        hex(&parts.to_string())
+    }
+}
+
+fn hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// This PC's side of a provider: its key and the fingerprint the user confirmed. Apart so tests can stand in for Credential Manager.
+trait Vault {
+    fn key(&self, id: &str) -> Option<String>;
+    fn confirmed(&self, id: &str) -> Option<String>;
+    fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String>;
+    fn forget(&self, id: &str);
+    fn revoke(&self, id: &str);
+}
+
+struct Credentials;
+
+impl Vault for Credentials {
+    fn key(&self, id: &str) -> Option<String> {
+        crate::secrets::custom_key(id)
+    }
+    fn confirmed(&self, id: &str) -> Option<String> {
+        crate::secrets::custom_confirmation(id)
+    }
+    fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String> {
+        crate::secrets::custom_confirm(id, fingerprint)
+    }
+    fn forget(&self, id: &str) {
+        crate::secrets::custom_forget(id)
+    }
+    fn revoke(&self, id: &str) {
+        crate::secrets::custom_revoke(id)
+    }
+}
+
+/// What a provider's card shows.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reading {
+    plan: Option<String>,
+    items: Vec<engine::Item>,
+    /// `unconfirmed` or `failed`; with `failed`, the items are the last good ones.
+    error: Option<String>,
+    /// What went wrong, in words, with the key already hidden.
+    message: Option<String>,
+    updated_at: u64,
+}
+
+/// What "Test connection" shows.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trial {
+    #[serde(flatten)]
+    reading: Reading,
+    log: Vec<String>,
+}
+
+struct Slot {
+    /// The confirmed fingerprint and the key this slot was filled with: with another of either, nothing here applies.
+    stamp: String,
+    memory: Option<Value>,
+    reading: Reading,
+    next_at: u64,
+}
+
+#[derive(Default)]
+pub struct CustomState {
+    slots: Mutex<HashMap<String, Slot>>,
+    /// One run at a time per provider.
+    running: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn unconfirmed() -> Reading {
+    Reading { error: Some("unconfirmed".into()), ..Default::default() }
+}
+
+fn input(config: &Config, key: String, memory: Option<Value>) -> engine::Input {
+    engine::Input {
+        script: config.script.clone(),
+        site: config.site.trim().to_owned(),
+        key,
+        now: jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string(),
+        memory,
+    }
+}
+
+fn read(state: &CustomState, vault: &impl Vault, config: &Config, now_ms: u64, run: impl FnOnce(engine::Input) -> engine::Run) -> Reading {
+    let gate = lock(&state.running).entry(config.id.clone()).or_default().clone();
+    let _running = lock(&gate);
+    let fingerprint = config.fingerprint();
+    if vault.confirmed(&config.id).as_deref() != Some(fingerprint.as_str()) {
+        lock(&state.slots).remove(&config.id);
+        return unconfirmed();
+    }
+    let key = vault.key(&config.id).unwrap_or_default();
+    let stamp = hex(&format!("{fingerprint}\0{key}"));
+    let (memory, last) = {
+        let mut slots = lock(&state.slots);
+        match slots.get(&config.id) {
+            Some(slot) if slot.stamp == stamp => {
+                if now_ms < slot.next_at {
+                    return slot.reading.clone();
+                }
+                (slot.memory.clone(), slot.reading.clone())
+            }
+            _ => {
+                slots.remove(&config.id);
+                (None, Reading::default())
+            }
+        }
+    };
+    let (reading, memory) = match run(input(config, key, memory.clone())).result {
+        Ok(outcome) => (Reading { plan: outcome.plan, items: outcome.items, error: None, message: None, updated_at: now_ms }, outcome.memory),
+        Err(message) => (Reading { error: Some("failed".into()), message: Some(message), ..last }, memory),
+    };
+    // Removed or confirmed anew while the script ran: its answer and its memory belong to what was there before.
+    if vault.confirmed(&config.id).as_deref() == Some(fingerprint.as_str()) {
+        lock(&state.slots).insert(config.id.clone(), Slot { stamp, memory, reading: reading.clone(), next_at: now_ms + FRESH_MS });
+    }
+    reading
+}
+
+fn trial(vault: &impl Vault, config: &Config, now_ms: u64, run: impl FnOnce(engine::Input) -> engine::Run) -> Trial {
+    if vault.confirmed(&config.id).as_deref() != Some(config.fingerprint().as_str()) {
+        return Trial { reading: unconfirmed(), log: vec![] };
+    }
+    let done = run(input(config, vault.key(&config.id).unwrap_or_default(), None));
+    let reading = match done.result {
+        Ok(outcome) => Reading { plan: outcome.plan, items: outcome.items, error: None, message: None, updated_at: now_ms },
+        Err(message) => Reading { error: Some("failed".into()), message: Some(message), ..Default::default() },
+    };
+    Trial { reading, log: done.log }
+}
+
+fn live(config: &Config) -> impl FnOnce(engine::Input) -> engine::Run {
+    let gate = net::Gate::new(net::Wire, &config.site, &config.hosts, config.allow_local);
+    move |input| engine::run(input, engine::Limits::default(), move |request, left| gate.answer(request, left))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[tauri::command]
+pub async fn custom_fetch(config: Config, app: tauri::AppHandle) -> Result<Reading, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = tauri::Manager::state::<CustomState>(&app);
+        read(&state, &Credentials, &config, now_ms(), live(&config))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn custom_test(config: Config) -> Result<Trial, String> {
+    tauri::async_runtime::spawn_blocking(move || trial(&Credentials, &config, now_ms(), live(&config))).await.map_err(|e| e.to_string())
+}
+
+/// The user's yes to this script, this site and these hosts, on this PC.
+#[tauri::command]
+pub fn custom_confirm(config: Config, state: tauri::State<'_, CustomState>) -> Result<(), String> {
+    Credentials.confirm(&config.id, &config.fingerprint())?;
+    lock(&state.slots).remove(&config.id);
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Standing {
+    confirmed: bool,
+    /// For the question put to the user: not the text as typed, which can name one host and mean another.
+    hosts: Vec<String>,
+}
+
+#[tauri::command]
+pub fn custom_confirmed(config: Config) -> Standing {
+    Standing { confirmed: Credentials.confirmed(&config.id).is_some_and(|f| f == config.fingerprint()), hosts: config.reach() }
+}
+
+/// A backup is about to bring these providers: whatever was confirmed under their ids before is asked again.
+#[tauri::command]
+pub fn custom_revoke(ids: Vec<String>, state: tauri::State<'_, CustomState>) {
+    for id in ids {
+        Credentials.revoke(&id);
+        lock(&state.slots).remove(&id);
+    }
+}
+
+/// The provider was removed: its key, its confirmation and what its script kept go with it.
+#[tauri::command]
+pub fn custom_remove(id: String, state: tauri::State<'_, CustomState>) {
+    Credentials.forget(&id);
+    lock(&state.slots).remove(&id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        keys: Mutex<HashMap<String, String>>,
+        confirmed: Mutex<HashMap<String, String>>,
+    }
+
+    impl Fake {
+        fn with_key(key: &str) -> Self {
+            let fake = Fake::default();
+            fake.set_key(key);
+            fake
+        }
+        fn set_key(&self, key: &str) {
+            lock(&self.keys).insert("abc".into(), key.into());
+        }
+    }
+
+    impl Vault for Fake {
+        fn key(&self, id: &str) -> Option<String> {
+            lock(&self.keys).get(id).cloned()
+        }
+        fn confirmed(&self, id: &str) -> Option<String> {
+            lock(&self.confirmed).get(id).cloned()
+        }
+        fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String> {
+            lock(&self.confirmed).insert(id.into(), fingerprint.into());
+            Ok(())
+        }
+        fn forget(&self, id: &str) {
+            lock(&self.keys).remove(id);
+            lock(&self.confirmed).remove(id);
+        }
+        fn revoke(&self, id: &str) {
+            lock(&self.confirmed).remove(id);
+        }
+    }
+
+    fn config() -> Config {
+        Config { id: "abc".into(), script: "function fetchUsage() {}".into(), site: "https://api.example.com".into(), hosts: vec![], allow_local: false }
+    }
+
+    fn confirmed(key: &str) -> Fake {
+        let vault = Fake::with_key(key);
+        vault.confirm("abc", &config().fingerprint()).unwrap();
+        vault
+    }
+
+    /// Runs `read` with a script that answers with its run number as memory, and says what it was given.
+    fn step(state: &CustomState, vault: &Fake, config: &Config, now: u64) -> (Reading, Option<(String, Option<Value>)>) {
+        let mut given = None;
+        let reading = read(state, vault, config, now, |input| {
+            let n = input.memory.as_ref().and_then(|m| m["n"].as_u64()).unwrap_or(0) + 1;
+            given = Some((input.key, input.memory));
+            engine::Run { result: Ok(engine::Outcome { plan: Some(n.to_string()), items: vec![engine::Item::default()], memory: Some(json!({ "n": n })) }), log: vec![] }
+        });
+        (reading, given)
+    }
+
+    #[test]
+    fn nothing_runs_before_the_user_confirms() {
+        let (state, vault) = (CustomState::default(), Fake::with_key("sk"));
+        let (reading, given) = step(&state, &vault, &config(), 0);
+        assert_eq!(reading.error.as_deref(), Some("unconfirmed"));
+        assert!(given.is_none());
+        let mut ran = false;
+        let test = trial(&vault, &config(), 0, |_| {
+            ran = true;
+            engine::Run { result: Err(String::new()), log: vec![] }
+        });
+        assert_eq!(test.reading.error.as_deref(), Some("unconfirmed"));
+        assert!(!ran);
+    }
+
+    #[test]
+    fn a_confirmed_script_gets_its_key() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        assert_eq!(step(&state, &vault, &config(), 0).1, Some(("sk".into(), None)));
+    }
+
+    #[test]
+    fn another_script_site_host_or_local_switch_needs_confirming_again() {
+        let changes: [fn(&mut Config); 4] = [|c| c.script.push(' '), |c| c.site = "https://evil.test".into(), |c| c.hosts.push("evil.test".into()), |c| c.allow_local = true];
+        for change in changes {
+            let (state, vault) = (CustomState::default(), confirmed("sk"));
+            let mut edited = config();
+            change(&mut edited);
+            let (reading, given) = step(&state, &vault, &edited, 0);
+            assert_eq!(reading.error.as_deref(), Some("unconfirmed"));
+            assert!(given.is_none());
+        }
+    }
+
+    #[test]
+    fn hosts_in_another_order_or_case_are_the_same_hosts() {
+        let a = Config { hosts: vec!["B.test".into(), "a.test".into()], ..config() };
+        let b = Config { hosts: vec!["a.test".into(), "b.test".into(), "b.test".into()], ..config() };
+        assert_eq!(a.fingerprint(), b.fingerprint());
+    }
+
+    #[test]
+    fn a_provider_from_a_backup_waits_whatever_the_file_says() {
+        // Approval is not read from the config at all, so a file cannot bring one.
+        let from_file: Config = serde_json::from_value(json!({ "id": "abc", "script": "function fetchUsage() {}", "site": "https://api.example.com", "approved": true, "confirmedHash": config().fingerprint(), "active": true })).unwrap();
+        let (state, vault) = (CustomState::default(), Fake::with_key("sk"));
+        assert!(step(&state, &vault, &from_file, 0).1.is_none());
+    }
+
+    #[test]
+    fn a_provider_brought_back_by_a_backup_waits_again() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        assert!(step(&state, &vault, &config(), 0).1.is_some());
+        vault.revoke("abc");
+        let (reading, given) = step(&state, &vault, &config(), 1);
+        assert_eq!(reading.error.as_deref(), Some("unconfirmed"));
+        assert!(given.is_none());
+        assert!(lock(&state.slots).is_empty());
+    }
+
+    #[test]
+    fn the_hosts_shown_are_the_hosts_reached() {
+        let c = Config { site: "https://api.example.com@evil.test/v1".into(), hosts: vec!["CDN.test".into()], ..config() };
+        assert!(!c.reach().iter().any(|h| h.contains('@') || h == "api.example.com"));
+        assert!(c.reach().contains(&"cdn.test".to_owned()));
+    }
+
+    #[test]
+    fn an_answer_stands_for_two_minutes() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        step(&state, &vault, &config(), 1_000);
+        let (cached, given) = step(&state, &vault, &config(), 1_000 + FRESH_MS - 1);
+        assert!(given.is_none());
+        assert_eq!(cached.plan.as_deref(), Some("1"));
+        assert_eq!(step(&state, &vault, &config(), 1_000 + FRESH_MS).0.plan.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn a_new_key_clears_the_memory_and_runs_at_once() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        step(&state, &vault, &config(), 0);
+        vault.set_key("sk2");
+        assert_eq!(step(&state, &vault, &config(), 1).1, Some(("sk2".into(), None)));
+    }
+
+    #[test]
+    fn a_change_that_is_confirmed_starts_without_the_old_memory() {
+        let changes: [fn(&mut Config); 3] = [|c| c.script.push(' '), |c| c.site = "https://other.test".into(), |c| c.hosts.push("cdn.test".into())];
+        for change in changes {
+            let (state, vault) = (CustomState::default(), confirmed("sk"));
+            step(&state, &vault, &config(), 0);
+            let mut edited = config();
+            change(&mut edited);
+            vault.confirm("abc", &edited.fingerprint()).unwrap();
+            assert_eq!(step(&state, &vault, &edited, 1).1, Some(("sk".into(), None)));
+        }
+    }
+
+    #[test]
+    fn a_failure_keeps_the_last_items_and_the_memory() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        step(&state, &vault, &config(), 0);
+        let failed = read(&state, &vault, &config(), FRESH_MS, |_| engine::Run { result: Err("boom".into()), log: vec![] });
+        assert_eq!((failed.error.as_deref(), failed.message.as_deref(), failed.items.len(), failed.updated_at), (Some("failed"), Some("boom"), 1, 0));
+        assert_eq!(step(&state, &vault, &config(), 2 * FRESH_MS).1, Some(("sk".into(), Some(json!({ "n": 1 })))));
+    }
+
+    #[test]
+    fn an_answer_that_comes_after_the_provider_was_removed_is_not_kept() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        read(&state, &vault, &config(), 0, |_| {
+            vault.forget("abc");
+            engine::Run { result: Ok(engine::Outcome { memory: Some(json!({})), ..Default::default() }), log: vec![] }
+        });
+        assert!(lock(&state.slots).is_empty());
+    }
+
+    #[test]
+    fn a_test_run_neither_uses_nor_keeps_memory() {
+        let (state, vault) = (CustomState::default(), confirmed("sk"));
+        step(&state, &vault, &config(), 0);
+        let mut given = None;
+        trial(&vault, &config(), 1, |input| {
+            given = Some(input.memory);
+            engine::Run { result: Ok(engine::Outcome { memory: Some(json!({ "n": 99 })), ..Default::default() }), log: vec![] }
+        });
+        assert_eq!(given, Some(None));
+        assert_eq!(lock(&state.slots)["abc"].memory, Some(json!({ "n": 1 })));
+    }
+}
