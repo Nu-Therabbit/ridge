@@ -37,6 +37,11 @@ pub fn allowed_format_name(name: &str) -> Option<&'static str> {
     RICH_FORMAT_NAMES.iter().copied().find(|&allowed| allowed.eq_ignore_ascii_case(name))
 }
 
+/// True for structured document/spreadsheet formats (RTF/Excel/CSV) where a copied URL cell should stay text.
+pub fn is_document_rich_format(name: &str) -> bool {
+    allowed_format_name(name).is_some_and(|n| n != "HTML Format")
+}
+
 pub fn total_format_bytes(formats: &[RichFormat]) -> usize {
     formats.iter().map(|f| f.data.len()).sum()
 }
@@ -93,6 +98,28 @@ pub fn parse_unicode_text(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
+#[cfg(windows)]
+fn decode_ansi_path(bytes: &[u8]) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+
+    let len = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None) };
+    if len > 0 {
+        let mut wide = vec![0u16; len as usize];
+        let written = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut wide)) };
+        if written > 0 {
+            return PathBuf::from(OsString::from_wide(&wide[..written as usize]));
+        }
+    }
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+}
+
+#[cfg(not(windows))]
+fn decode_ansi_path(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+}
+
 /// Parses a Win32 `CF_HDROP` `DROPFILES` buffer into file paths (supports both UTF-16 `fWide` and ANSI).
 pub fn parse_dropfiles(bytes: &[u8]) -> Vec<PathBuf> {
     if bytes.len() < 20 {
@@ -118,7 +145,7 @@ pub fn parse_dropfiles(bytes: &[u8]) -> Vec<PathBuf> {
             if slice.is_empty() {
                 break;
             }
-            paths.push(PathBuf::from(String::from_utf8_lossy(slice).into_owned()));
+            paths.push(decode_ansi_path(slice));
         }
     }
     paths
@@ -139,8 +166,9 @@ pub fn encode_dropfiles(paths: &[PathBuf]) -> Vec<u8> {
     out
 }
 
-/// Encodes top-down RGBA pixels into a `CF_DIB` (`BITMAPINFOHEADER` 32-bpp BGRA bottom-up) buffer.
-pub fn encode_dib_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+/// Encodes top-down RGBA pixels into a `CF_DIBV5` (`BITMAPV5HEADER` 32-bpp BGRA `BI_BITFIELDS` bottom-up) buffer
+/// so transparency (alpha) is preserved when pasting.
+pub fn encode_dibv5_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     if width == 0 || height == 0 {
         return None;
     }
@@ -149,16 +177,29 @@ pub fn encode_dib_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> 
     if rgba.len() != pixel_bytes {
         return None;
     }
-    let total = 40usize.checked_add(pixel_bytes)?;
+    let header_size = 124usize; // BITMAPV5HEADER
+    let total = header_size.checked_add(pixel_bytes)?;
     let mut dib = Vec::with_capacity(total);
-    dib.extend_from_slice(&40u32.to_le_bytes()); // biSize
-    dib.extend_from_slice(&(width as i32).to_le_bytes());
-    dib.extend_from_slice(&(height as i32).to_le_bytes()); // positive = bottom-up
-    dib.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
-    dib.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
-    dib.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
-    dib.extend_from_slice(&(pixel_bytes as u32).to_le_bytes()); // biSizeImage
-    dib.extend_from_slice(&[0u8; 16]); // pelsPerMeter + clrUsed + clrImportant
+    dib.extend_from_slice(&(header_size as u32).to_le_bytes()); // bV5Size
+    dib.extend_from_slice(&(width as i32).to_le_bytes()); // bV5Width
+    dib.extend_from_slice(&(height as i32).to_le_bytes()); // bV5Height (positive = bottom-up)
+    dib.extend_from_slice(&1u16.to_le_bytes()); // bV5Planes
+    dib.extend_from_slice(&32u16.to_le_bytes()); // bV5BitCount
+    dib.extend_from_slice(&3u32.to_le_bytes()); // bV5Compression = BI_BITFIELDS
+    dib.extend_from_slice(&(pixel_bytes as u32).to_le_bytes()); // bV5SizeImage
+    dib.extend_from_slice(&[0u8; 16]); // XPelsPerMeter, YPelsPerMeter, ClrUsed, ClrImportant
+    dib.extend_from_slice(&0x00FF_0000u32.to_le_bytes()); // bV5RedMask
+    dib.extend_from_slice(&0x0000_FF00u32.to_le_bytes()); // bV5GreenMask
+    dib.extend_from_slice(&0x0000_00FFu32.to_le_bytes()); // bV5BlueMask
+    dib.extend_from_slice(&0xFF00_0000u32.to_le_bytes()); // bV5AlphaMask
+    dib.extend_from_slice(&0x7352_4742u32.to_le_bytes()); // bV5CSType = LCS_sRGB ("BGRs")
+    dib.extend_from_slice(&[0u8; 36]); // bV5Endpoints
+    dib.extend_from_slice(&0u32.to_le_bytes()); // bV5GammaRed
+    dib.extend_from_slice(&0u32.to_le_bytes()); // bV5GammaGreen
+    dib.extend_from_slice(&0u32.to_le_bytes()); // bV5GammaBlue
+    dib.extend_from_slice(&4u32.to_le_bytes()); // bV5Intent = LCS_GM_IMAGES
+    dib.extend_from_slice(&[0u8; 12]); // bV5ProfileData, bV5ProfileSize, bV5Reserved
+    debug_assert_eq!(dib.len(), header_size);
     for y in (0..height as usize).rev() {
         let row = &rgba[y * row_bytes..(y + 1) * row_bytes];
         for px in row.chunks_exact(4) {
@@ -208,6 +249,7 @@ pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
 #[cfg(windows)]
 pub struct RegisteredRich {
     pairs: Vec<(u32, &'static str)>,
+    png_id: u32,
 }
 
 #[cfg(windows)]
@@ -222,7 +264,8 @@ impl RegisteredRich {
                 (id != 0).then_some((id, name))
             })
             .collect();
-        Self { pairs }
+        let png_id = unsafe { RegisterClipboardFormatW(&HSTRING::from("PNG")) };
+        Self { pairs, png_id }
     }
 
     pub fn name_for(&self, id: u32) -> Option<&'static str> {
@@ -231,6 +274,10 @@ impl RegisteredRich {
 
     pub fn id_for(&self, name: &str) -> Option<u32> {
         self.pairs.iter().find_map(|&(fid, fname)| (fname == name).then_some(fid))
+    }
+
+    pub fn png_id(&self) -> u32 {
+        self.png_id
     }
 }
 
@@ -297,15 +344,37 @@ mod tests {
     }
 
     #[test]
-    fn encode_dib_rgba_round_trips_through_dib_to_bmp() {
+    fn encode_dibv5_rgba_preserves_alpha_through_dib_to_bmp() {
         let rgba = vec![
-            10, 20, 30, 255, 40, 50, 60, 255,
-            70, 80, 90, 255, 100, 110, 120, 255,
+            10, 20, 30, 0, 40, 50, 60, 128,
+            70, 80, 90, 200, 100, 110, 120, 255,
         ];
-        let dib = encode_dib_rgba(2, 2, &rgba).unwrap();
+        let dib = encode_dibv5_rgba(2, 2, &rgba).unwrap();
         let bmp = dib_to_bmp(&dib).unwrap();
         let decoded = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
         assert_eq!(decoded.dimensions(), (2, 2));
         assert_eq!(decoded.into_raw(), rgba);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_ansi_dropfiles_using_system_codepage() {
+        use windows::Win32::Globalization::{WideCharToMultiByte, CP_ACP};
+
+        let sample = "C:\\folder\\file.txt";
+        let wide: Vec<u16> = sample.encode_utf16().collect();
+        let needed = unsafe { WideCharToMultiByte(CP_ACP, 0, &wide, None, None, None) };
+        assert!(needed > 0);
+        let mut ansi = vec![0u8; needed as usize];
+        let written = unsafe { WideCharToMultiByte(CP_ACP, 0, &wide, Some(&mut ansi), None, None) };
+        assert_eq!(written, needed);
+
+        let mut drop = vec![0u8; 20];
+        drop[0..4].copy_from_slice(&20u32.to_le_bytes());
+        drop[16..20].copy_from_slice(&0u32.to_le_bytes()); // fWide = 0
+        drop.extend_from_slice(&ansi);
+        drop.push(0);
+        drop.push(0);
+        assert_eq!(parse_dropfiles(&drop), vec![PathBuf::from(sample)]);
     }
 }

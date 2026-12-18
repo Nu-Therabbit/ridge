@@ -36,8 +36,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::clipboard_formats::{
-    build_write_plan, dib_to_bmp, encode_dib_rgba, encode_dropfiles, parse_dropfiles, parse_unicode_text, select_rich_formats,
-    total_format_bytes, RichFormat, WriteItem, MAX_RICH_ENTRY_BYTES, MAX_RICH_TOTAL_BYTES,
+    build_write_plan, dib_to_bmp, encode_dibv5_rgba, encode_dropfiles, is_document_rich_format, parse_dropfiles,
+    parse_unicode_text, select_rich_formats, total_format_bytes, RichFormat, WriteItem, MAX_RICH_ENTRY_BYTES,
+    MAX_RICH_TOTAL_BYTES,
 };
 #[cfg(windows)]
 use crate::clipboard_formats::RegisteredRich;
@@ -281,8 +282,16 @@ impl ClipboardOs for WinClipboardOs<'_> {
 
     fn write_image(&self, img: &StoredImage, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
         let rgba = img.rgba().ok_or("Cannot read image")?;
-        let dib = encode_dib_rgba(img.width, img.height, rgba.as_raw()).ok_or("Cannot encode image")?;
-        self.write_owned(|| unsafe { set_data(8 /* CF_DIB */, &dib) }.map_err(|e| e.message()), on_seq)
+        let dibv5 = encode_dibv5_rgba(img.width, img.height, rgba.as_raw()).ok_or("Cannot encode image")?;
+        self.write_owned(
+            || {
+                if self.0.png_id() != 0 {
+                    unsafe { set_data(self.0.png_id(), &img.png) }.map_err(|e| e.message())?;
+                }
+                unsafe { set_data(17 /* CF_DIBV5 */, &dibv5) }.map_err(|e| e.message())
+            },
+            on_seq,
+        )
     }
 
     fn write_files(&self, files: &[PathBuf], on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
@@ -621,6 +630,7 @@ pub fn spawn(app: AppHandle) {
 struct RawClipboardRead {
     private: bool,
     text_too_large: bool,
+    has_document_rich: bool,
     files_bytes: Option<Vec<u8>>,
     text_bytes: Option<Vec<u8>>,
     raw_rich: Vec<(String, Vec<u8>)>,
@@ -699,9 +709,15 @@ fn evaluate_read(seq_before: u32, seq_after: u32, raw: RawClipboardRead) -> Read
             })
         });
 
+    let has_doc = raw.has_document_rich || raw.raw_rich.iter().any(|(n, _)| is_document_rich_format(n));
+    let prefer_image = match &text {
+        None => true,
+        Some(t) => is_url(t.trim()) && !has_doc,
+    };
+
     let content = match (text, image) {
-        (Some(_), Some(img)) => Some(Content::Image(img)),
-        (Some(t), None) => Some(Content::Text {
+        (Some(_), Some(img)) if prefer_image => Some(Content::Image(img)),
+        (Some(t), _) => Some(Content::Text {
             text: t,
             formats: select_rich_formats(raw.raw_rich, MAX_RICH_ENTRY_BYTES),
         }),
@@ -751,6 +767,7 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
 
     let mut private = false;
     let mut text_too_large = false;
+    let mut has_document_rich = false;
     let mut files_bytes: Option<Vec<u8>> = None;
     let mut text_bytes: Option<Vec<u8>> = None;
     let mut raw_rich: Vec<(String, Vec<u8>)> = Vec::new();
@@ -806,6 +823,9 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
                 let mut over_cap = false;
                 while fmt != 0 {
                     if let Some(name) = rich.name_for(fmt) {
+                        if is_document_rich_format(name) {
+                            has_document_rich = true;
+                        }
                         if let Ok(h) = GetClipboardData(fmt) {
                             let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
                             if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
@@ -822,6 +842,9 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
                         if n > 0 {
                             let name = String::from_utf16_lossy(&buf[..n as usize]);
                             if let Some(canonical) = crate::clipboard_formats::allowed_format_name(&name) {
+                                if is_document_rich_format(canonical) {
+                                    has_document_rich = true;
+                                }
                                 if let Ok(h) = GetClipboardData(fmt) {
                                     let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
                                     if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
@@ -841,7 +864,11 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
                     raw_rich.clear();
                 }
             }
-            if files_bytes.is_none() && !text_too_large && valid_text.as_ref().is_none_or(|t| is_url(t.trim())) {
+            if files_bytes.is_none()
+                && !text_too_large
+                && !has_document_rich
+                && valid_text.as_ref().is_none_or(|t| is_url(t.trim()))
+            {
                 if formats.png != 0 && IsClipboardFormatAvailable(formats.png).is_ok() {
                     if let Ok(h) = GetClipboardData(formats.png) {
                         png_bytes = copy_hglobal_bytes(h, Some(MAX_IMAGE_PIXELS * 4));
@@ -872,6 +899,7 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
         RawClipboardRead {
             private,
             text_too_large,
+            has_document_rich,
             files_bytes,
             text_bytes,
             raw_rich,
@@ -1437,6 +1465,7 @@ mod tests {
             RawClipboardRead {
                 private: true,
                 text_too_large: false,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: Some(text_bytes),
                 raw_rich: vec![("HTML Format".into(), b"<b>hunter2</b>".to_vec())],
@@ -1461,6 +1490,7 @@ mod tests {
             RawClipboardRead {
                 private: false,
                 text_too_large: false,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: Some(text_bytes),
                 raw_rich: vec![("Rich Text Format".into(), b"{\\rtf1 racing}".to_vec())],
@@ -1483,6 +1513,7 @@ mod tests {
             RawClipboardRead {
                 private: false,
                 text_too_large: false,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: Some(url_bytes),
                 raw_rich: vec![("HTML Format".into(), b"<a href=\"https://example.com\">link</a>".to_vec())],
@@ -1509,6 +1540,7 @@ mod tests {
             RawClipboardRead {
                 private: false,
                 text_too_large: false,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: None,
                 raw_rich: vec![],
@@ -1530,6 +1562,7 @@ mod tests {
             RawClipboardRead {
                 private: false,
                 text_too_large: true,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: None,
                 raw_rich: vec![],
@@ -1561,6 +1594,7 @@ mod tests {
             RawClipboardRead {
                 private: false,
                 text_too_large: false,
+                has_document_rich: false,
                 files_bytes: None,
                 text_bytes: Some(text_bytes),
                 raw_rich: vec![],
@@ -1587,5 +1621,57 @@ mod tests {
         );
         let id = state.entries.lock().unwrap()[0].id;
         assert!(prepare_copy(&state, id, false, &os).is_err());
+    }
+
+    #[test]
+    fn excel_url_cell_with_image_keeps_text_and_spreadsheet_formats() {
+        let url_bytes: Vec<u8> = "https://example.com\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+
+        let snap = evaluate_read(
+            10,
+            10,
+            RawClipboardRead {
+                private: false,
+                text_too_large: false,
+                has_document_rich: true,
+                files_bytes: None,
+                text_bytes: Some(url_bytes.clone()),
+                raw_rich: vec![
+                    ("Biff12".into(), vec![1, 2, 3]),
+                    ("XML Spreadsheet".into(), b"<ss:Workbook/>".to_vec()),
+                    ("HTML Format".into(), b"<table><td>https://example.com</td></table>".to_vec()),
+                ],
+                png_bytes: Some(png.clone()),
+                dib_bytes: None,
+            },
+        );
+        match snap {
+            ReadSnapshot::Item(10, Content::Text { text, formats }) => {
+                assert_eq!(text, "https://example.com");
+                assert_eq!(formats.len(), 3);
+                assert_eq!(formats[0].name, "Biff12");
+            }
+            _ => panic!("expected Excel URL cell to stay Content::Text"),
+        }
+
+        // Browser "Copy image" has URL text + HTML Format only + PNG -> keeps Content::Image.
+        let browser_snap = evaluate_read(
+            11,
+            11,
+            RawClipboardRead {
+                private: false,
+                text_too_large: false,
+                has_document_rich: false,
+                files_bytes: None,
+                text_bytes: Some(url_bytes),
+                raw_rich: vec![("HTML Format".into(), b"<img src='https://example.com/pic.png'/>".to_vec())],
+                png_bytes: Some(png),
+                dib_bytes: None,
+            },
+        );
+        assert!(matches!(browser_snap, ReadSnapshot::Item(11, Content::Image(_))));
     }
 }
