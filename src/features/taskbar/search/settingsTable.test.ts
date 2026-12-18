@@ -46,15 +46,10 @@ test("without a number a setting goes up or down a step, or opens where it lives
 
 test("a switch flips", () => {
   assert.deepEqual(actions("automatisch ausblenden"), [{ do: "toggle", id: "autoHide" }]);
+  assert.deepEqual(actions("glas"), [{ do: "toggle", id: "glass" }]);
 });
 
 test("a choice lists its options, or the one named", () => {
-  assert.deepEqual(actions("glas"), [
-    { do: "set", id: "glass", to: "off" },
-    { do: "set", id: "glass", to: "crest" },
-    { do: "set", id: "glass", to: "plus" },
-  ]);
-  assert.deepEqual(actions("glass off"), [{ do: "set", id: "glass", to: "off" }]);
   assert.deepEqual(actions("themen dracula"), [{ do: "set", id: "theme", to: "dracula" }]);
   assert.deepEqual(actions("themen"), [{ do: "settings", section: "themes" }]);
 });

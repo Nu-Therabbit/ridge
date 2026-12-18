@@ -111,7 +111,7 @@ function PresetStep({ preset, original, onPick }: { preset: PresetId; original: 
   const hint = {
     music: t("Wiedergabe und Timer; geschlossen Songtitel mit Songtext und Equalizer"),
     productivity: t("Timer, To-Dos, Notiz, Zwischenablage, Ablage, Converter und Wetter"),
-    ai: t("AI-Nutzung und Terminal; geschlossen die Kontingent-Ringe"),
+    ai: t("AI-Nutzung; geschlossen die Kontingent-Ringe"),
     custom: t("Die Tools antippen, die du willst"),
   }[preset];
 

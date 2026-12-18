@@ -3,7 +3,7 @@
 //!   ridge-notify "Build finished" -b "Tests passed"
 //!   ridge-notify "Deploying" -r deploy -p 40
 //!   ridge-notify run -- cargo test
-//!   ridge-notify part build "Compiling" -i build -p 40 -o terminal
+//!   ridge-notify part build "Compiling" -i build -p 40 -o notices
 //!   ridge-notify part build --clear
 //!   ridge-notify ask --title "Run command?" --body "cargo test" -s Agent
 //!

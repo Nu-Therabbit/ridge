@@ -12,9 +12,7 @@ import type { RowSymbol } from "../../ui/materialNames";
 import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
-import { liveSupport } from "../../notch/glass/live";
-import { darkInk, useClosedInk } from "../themes/store";
-import { barLook } from "./look";
+import { useClosedInk } from "../themes/store";
 import { RANGE_LABEL } from "./markets";
 import { CRYPTO_COINS, MARKET_RANGES, SYS_IDS, variantOf, type SysId, type Zone } from "./model";
 import { SearchBoxFace, SYS_INFO } from "./window/SysItems";
@@ -427,16 +425,15 @@ function MarketOptions({ s }: { s: Settings }) {
 }
 
 /**
- * One version on the bar's surface, as the bar draws it (decision 16): the bar's ink (previewInk: Dark's under Liquid Glass +, the
+ * One version on the bar's surface, as the bar draws it (decision 16): the bar's ink (previewInk: the
  * closed notch's with Background Notch, the theme's otherwise) on the surface's colour; 44 px tall, at scale 1, on the pill where the bar has one. Sample data only: the equalizer rests (paused),
  * the timer is SAMPLE_TIMER and the clocks show SAMPLE_AT, so the page never starts the audio capture, reads the real timer or ticks.
  * `idle` takes the downloads out of the sample, so Downloads draws its dimmed icon as the bar does with none.
  */
-/** A preview's ground: the bar's colour read through the ink's own tokens, Dark's surface under Liquid Glass +, so white text stays on dark. */
+/** A preview's ground: the bar's colour read through the ink's own tokens. */
 function usePreviewSurface({ taskbar }: Settings): CSSProperties {
   const closed = useClosedInk(undefined);
-  const supported = liveSupport.use()?.supported === true;
-  const ink = previewInk(barLook(taskbar, supported), taskbar.surface, closed, darkInk());
+  const ink = previewInk(taskbar.surface, closed);
   return { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
 }
 

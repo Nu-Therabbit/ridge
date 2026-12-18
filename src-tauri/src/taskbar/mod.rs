@@ -16,7 +16,6 @@ pub(crate) mod bluetooth;
 pub(crate) mod disks;
 pub(crate) mod explorer;
 pub(crate) mod front;
-pub(crate) mod genie;
 pub(crate) mod input;
 pub(crate) mod jumplist;
 pub(crate) mod keys;
@@ -416,7 +415,6 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, obj
     }
     tasks::on_event(event, hwnd);
     search::on_event(event, hwnd);
-    genie::triggers::on_event(event, hwnd, || tasks::listable(hwnd, unsafe { windows::Win32::System::Threading::GetCurrentProcessId() }));
 }
 
 /// A pop-up menu of another process shown or closed, for the tray icon whose menu a right click opened (tray.rs).

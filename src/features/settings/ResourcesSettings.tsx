@@ -17,7 +17,6 @@ const ICONS: Record<ResourceId, RowSymbol> = {
   bar: "dock_to_bottom",
   barGlass: "blur_on",
   notchLive: "blur_linear",
-  genie: "auto_awesome",
   pomelo: "data_usage",
   fps: "speed",
 };
@@ -74,14 +73,12 @@ function Options() {
     bar: s.taskbar.enabled,
     barGlass: s.taskbar.glass,
     notchLive: s.themes.glassLive,
-    genie: s.taskbar.windowAnimation === "genie",
     pomelo: s.pomelo.wheel,
   };
   const set: Record<Exclude<ResourceId, "fps">, (v: boolean) => void> = {
     bar: (enabled) => setTaskbar({ enabled }),
     barGlass: (glass) => setTaskbar({ glass }),
     notchLive: (glassLive) => updateSettings((cur) => ({ themes: { ...cur.themes, glassLive } })),
-    genie: (v) => setTaskbar({ windowAnimation: v ? "genie" : "off" }),
     pomelo: (wheel) => updateSettings((cur) => ({ pomelo: { ...cur.pomelo, wheel } })),
   };
   return (

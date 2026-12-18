@@ -21,7 +21,7 @@ import { MoveButton } from "../launcher/FavoriteList";
 import { normalizeFavorites } from "../launcher/apps";
 import { activeTheme, darkInk } from "../themes/store";
 import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../themes/ThemeSettings";
-import { barLook, barVeil, themeVeils } from "./look";
+import { barVeil, themeVeils } from "./look";
 import { fitIcon, HEIGHT, ICON, moveItem, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
 import { demoBarOffered, setTaskbar } from "./store";
 import { coexistencePaused } from "../coexistence/store";
@@ -92,7 +92,7 @@ export function TaskbarSwitch() {
 
 /** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click beside its buttons does, and where the system icons it leaves out are. */
 export function TaskbarGeneral() {
-  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
+  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
   const paused = coexistencePaused.use();
   // The Store package cannot hand the Windows keys to the bar (Rust keys.rs): no switch there.
   const store = update.use().store;
@@ -173,15 +173,6 @@ export function TaskbarGeneral() {
               { value: "fade", label: t("Gleiten und verblassen") },
             ]}
           />
-        </Row>
-      )}
-      {!noWinApis && (
-        <Row
-          icon="auto_awesome"
-          label={t("Fensteranimation")}
-          hint={t("Fenster, die du über die Leiste minimierst und wiederherstellst, schrumpfen in ihr Symbol und wachsen daraus")}
-        >
-          <Switch label={t("Fensteranimation")} checked={windowAnimation === "genie"} onChange={(on) => setTaskbar({ windowAnimation: on ? "genie" : "off" })} />
         </Row>
       )}
       {!store && (
@@ -482,7 +473,7 @@ export function TaskbarApps() {
  * Colours, theme and the glass's sliders are the ones of Notch → Themes.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, surface, transparency, glass, glassLook, plusDock, autoHide, position, marks, startIcon, keepClear, magnify } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify } = settings.use().taskbar;
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
@@ -492,18 +483,9 @@ export function TaskbarLook() {
   const appDesign = design.use();
   // The glass's switch only where the live glass can run (src/notch/glass/live.ts), as in Notch → Themes.
   const support = liveSupport.use(), live = !noWinApis && support?.supported === true;
-  const plus = barLook({ glass, glassLook }, live) === "plus";
-  // A name in Latin letters, isolated left to right, so in Arabic its plus stays after it.
-  const name = "\u2066" + t("Liquid Glass +") + "\u2069";
-  const looks = [
-    { value: "off", label: t("Aus") },
-    { value: "crest", label: t("Glas") },
-    { value: "plus", label: name },
-  ] as const;
-  const picked = glass ? glassLook : "off";
   // How much of the screen behind shows, as the notch's Transparency says it: the surface's veil (look.ts barVeil) on the Notch
-  // surface's Dark tokens, unless the theme colours the closed notch too, and always under Liquid Glass + (useBarSurface).
-  const veils = themeVeils((surface === "notch" && !theme.closedNotch) || plus ? darkInk() : theme.vars);
+  // surface's Dark tokens, unless the theme colours the closed notch too (useBarSurface).
+  const veils = themeVeils(surface === "notch" && !theme.closedNotch ? darkInk() : theme.vars);
   const seen = Math.round((1 - barVeil({ transparency, glass: glass && live, reduced: false, ...veils })) * 100);
   const blocked = useWindowsBlock() !== null;
   return (
@@ -601,7 +583,6 @@ export function TaskbarLook() {
             <>
               {t("Zeigt live, was hinter der Taskleiste liegt, bis zu {n}-mal pro Sekunde. Solange das an ist, fehlt die Taskleiste in Screenshots, Aufnahmen und Bildschirmfreigaben.", { n: fps })}
               <WindowsBlockNote />
-              {plus && <span className="mt-1 block">{t("Mit {name} ist der Inhalt der Taskleiste immer weiß, und der Hintergrund gilt nicht", { name })}</span>}
               <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Ridge sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
               <span className="mt-1 flex items-start gap-1 text-caution">
                 <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
@@ -610,27 +591,10 @@ export function TaskbarLook() {
             </>
           }
         >
-          <Segmented
-            id="taskbar-glass"
-            size="sm"
-            label={t("Glas")}
-            value={picked}
-            onChange={(v) => setTaskbar(v === "off" ? { glass: false } : { glass: true, glassLook: v })}
-            options={[...looks]}
-          />
+          <Switch label={t("Glas")} checked={glass} onChange={(on) => setTaskbar({ glass: on })} />
         </Row>
       )}
-      {/* Off, the open notch's tool bar keeps the notch's own glass, with its drop and lens (look.ts dockLook, #195). */}
-      {plus && (
-        <Row
-          icon="dock_to_bottom"
-          label={t("Auch die Werkzeugleiste der Notch")}
-          hint={t("Die Werkzeugleiste der offenen Notch bekommt {name} auch, ohne den elastischen Tropfen, wenn Glas der Notch an ist; solange die Notch dann offen ist, fehlt sie in Screenshots, Aufnahmen und Bildschirmfreigaben", { name })}
-        >
-          <Switch label={t("Auch die Werkzeugleiste der Notch")} checked={plusDock} onChange={(on) => setTaskbar({ plusDock: on })} />
-        </Row>
-      )}
-      {/* The notch's glass sliders (Notch → Themes shows them only with the notch's glass on); both of the bar's looks read them. */}
+      {/* The notch's glass sliders (Notch → Themes shows them only with the notch's glass on); the bar's glass reads them too. */}
       {live && glass && (
         <>
           <Row label={<span className="whitespace-normal">{t("Lichtbrechung, Mattierung und Licht am Rand gelten auch für die Notch")}</span>} />

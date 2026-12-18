@@ -23,7 +23,7 @@ import { awake, startAwake, stopAwake } from "../../overview/store";
 import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
-import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
+import { COMPACT_PAD, DRAG_REST, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
 import { BarEdgeContext, barEdgeNow } from "./barEdge";
@@ -268,18 +268,6 @@ export function TaskbarWindow() {
   const kept = [...laid.filter((b) => b.windows.some((w) => w.id === active)), ...laid.filter((b) => indicator(b, active, flashing) === "attention")].map((b) => b.key);
   const shown = new Set(splitApps(laid.map((b) => b.key), fit.mode === "overflow" ? fit.visible : laid.length, kept).shown);
   const shownButtons = laid.filter((b) => shown.has(b.key));
-  // Where each app button is, for the window animation (Rust genie/buttons.rs): checked after every render, sent when one moved.
-  const sentBoxes = useRef("");
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const boxes = s.taskbar.windowAnimation === "off" ? [] : buttonBoxes(shownButtons, (key) => appButtons.current.get(key)?.getBoundingClientRect() ?? null);
-      const json = JSON.stringify(boxes);
-      if (json === sentBoxes.current) return;
-      sentBoxes.current = json;
-      void taskbar.buttons(boxes).catch(() => {});
-    });
-    return () => cancelAnimationFrame(frame);
-  });
   const hiddenButtons = laid.filter((b) => !shown.has(b.key));
   // The card's app as it is now; its last window closed, or its button gone behind "…", the card goes.
   const cardButton = preview ? shownButtons.find((b) => b.key === preview.key && b.windows.length) : undefined;
@@ -634,7 +622,6 @@ export function TaskbarWindow() {
     hoverLabel: name,
     size,
     markAt,
-    plus: look.look === "plus",
     onEnter: () => barHover.set(key),
     onLeave: () => barHover.set((h) => (h === key ? null : h)),
   });
@@ -889,7 +876,7 @@ export function TaskbarWindow() {
           // No menu of its own, as a widget: the Ridge menu over the pointer.
           onContextMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
         >
-          <ToolGlyph tool={tool} size={trayIcon(size)} plus={look.look === "plus"} />
+          <ToolGlyph tool={tool} size={trayIcon(size)} />
         </Item>
       );
     }
@@ -1043,7 +1030,7 @@ export function TaskbarWindow() {
         void taskbar.shell(act).catch(() => {});
       }}
     >
-      {/* On the closed notch's black, and always under Liquid Glass +, the bar and its menus keep the closed notch's ink whatever the theme (useBarSurface), and its zones keep their sides in any language. */}
+      {/* On the closed notch's black the bar and its menus keep the closed notch's ink whatever the theme (useBarSurface), and its zones keep their sides in any language. */}
       <div data-theme-ink dir="ltr" className="contents" style={look.ink}>
         {look.glass && <BarGlass {...look.glass} style={fadeHide ? slide.style : undefined} />}
         {/* The shape's place stays still, so its box is the band at rest while the shape slides out of it (useHitZone measures this box). */}
@@ -1178,7 +1165,7 @@ export function TaskbarWindow() {
             </BarMenu>
           )}
         </AnimatePresence>
-        {/* In the bar's ink as the menus, so Liquid Glass +'s dark ink reaches it too; never over a menu or the panel. */}
+        {/* In the bar's ink as the menus; never over a menu or the panel. */}
         <AnimatePresence>
           {preview && cardButton && !menu && !open && (
             <PreviewCard
@@ -1200,10 +1187,9 @@ export function TaskbarWindow() {
         </AnimatePresence>
       </div>
       {/* Outside the bar's ink, which would lay an Arabic panel out left to right: the panel has the theme's colours whatever the bar's
-          background, as the notch's open panel has, and under Liquid Glass + the bar's ink and a rim light (useBarSurface). */}
+          background, as the notch's open panel has. */}
       <BarPanel
         bar={bar}
-        surface={look.panel}
         onPlace={placeMenuZone}
         widgets={{
           widths: hidden.map((id) => fit.hideW[fit.hide.indexOf(id)]),
@@ -1269,7 +1255,7 @@ export function TaskbarWindow() {
             : null
         }
       />
-      {/* Under Material in the bar's ink as ItemDrop is, so Liquid Glass +'s dark ink reaches its disc and line; Ridge's as before, outside it.
+      {/* Under Material in the bar's ink as ItemDrop is, so the Notch surface's ink reaches its disc and line; Ridge's as before, outside it.
           After the panel, which an icon is dragged out of. */}
       {appDesign === "material" ? (
         <div data-theme-ink dir="ltr" className="contents" style={look.ink}>
@@ -1412,11 +1398,11 @@ function useHitZone(
 
 /**
  * A tool button's icon: the widgets' resting colour (Widget.tsx), or the tool's hue with coloured icons on, as the notch's Dock draws
- * it. Under Liquid Glass +, beside the apps' white icons, it rests as the Dock's icons do (DockButton's text-label-2), not switched off.
+ * it.
  */
-function ToolGlyph({ tool, size, plus }: { tool: string; size: number; plus: boolean }) {
+function ToolGlyph({ tool, size }: { tool: string; size: number }) {
   const I = toolInfo[tool].icon;
-  return <I size={size} weight="regular" className={plus ? "text-label-2" : "text-label-3"} style={{ color: useHue(toolInfo[tool].hue) }} />;
+  return <I size={size} weight="regular" className="text-label-3" style={{ color: useHue(toolInfo[tool].hue) }} />;
 }
 
 /** What a screen reader hears after an app's name (N1): pinned, its open windows, in front, asking for attention. */

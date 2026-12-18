@@ -27,17 +27,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { id: "iconSize", names: ["Symbolgröße", BAR], section: "taskbar-look", kind: "number", min: ICON[0], max: ICON[1], step: 2, unit: "px" },
   { id: "widgetSize", names: ["Widgetgröße", BAR], section: "taskbar-look", kind: "number", min: WIDGET_SIZE[0], max: WIDGET_SIZE[1], step: 5, unit: "%" },
   { id: "transparency", names: ["Transparenz", BAR], section: "taskbar-look", kind: "number", min: TRANSPARENCY[0], max: TRANSPARENCY[1], step: 5, unit: "%" },
-  {
-    id: "glass",
-    names: ["Glas", BAR],
-    section: "taskbar-look",
-    kind: "choice",
-    options: [
-      { value: "off", label: "Aus" },
-      { value: "crest", label: "Glas" },
-      { value: "plus", label: "Liquid Glass +" },
-    ],
-  },
+  { id: "glass", names: ["Glas", BAR], section: "taskbar-look", kind: "toggle" },
   { id: "autoHide", names: ["Automatisch ausblenden", BAR], section: "taskbar", kind: "toggle" },
   { id: "batteryPercent", names: ["Akkustand in Prozent", BAR], section: "taskbar", kind: "toggle" },
   { id: "clockSeconds", names: ["Sekunden", BAR], section: "taskbar-widgets", kind: "toggle" },

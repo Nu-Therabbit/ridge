@@ -303,7 +303,7 @@ function useSlices(keys: (keyof BarFeed)[]): BarFeed {
  */
 export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointerDown }: {
   id: PartId;
-  item: Pick<ItemProps, "name" | "label" | "failed" | "hover" | "hoverLabel" | "size" | "markAt" | "plus" | "tile" | "expanded" | "kind" | "onEnter" | "onLeave">;
+  item: Pick<ItemProps, "name" | "label" | "failed" | "hover" | "hoverLabel" | "size" | "markAt" | "tile" | "expanded" | "kind" | "onEnter" | "onLeave">;
   paused: boolean;
   /** `key`: the key on the face the click landed on (faceKeys.ts widgetKey), null for none; `slot`: the app under the pointer on Unread's version with each app (unread.ts unreadSlot). */
   onClick: (e: MouseEvent<HTMLButtonElement>, key: FaceKey | null, slot: number | null) => void;

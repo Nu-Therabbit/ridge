@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { formatNow, resourceRows } from "./resources.ts";
 
 test("the options that cost the most, each only where it exists", () => {
-  assert.deepEqual(resourceRows({ barOffered: true, pomeloOffered: true }).map((r) => r.id), ["bar", "barGlass", "notchLive", "genie", "pomelo", "fps"]);
+  assert.deepEqual(resourceRows({ barOffered: true, pomeloOffered: true }).map((r) => r.id), ["bar", "barGlass", "notchLive", "pomelo", "fps"]);
   // The Store build has no bar: its rows go with it.
   assert.deepEqual(resourceRows({ barOffered: false, pomeloOffered: true }).map((r) => r.id), ["notchLive", "pomelo", "fps"]);
-  assert.deepEqual(resourceRows({ barOffered: true, pomeloOffered: false }).map((r) => r.id), ["bar", "barGlass", "notchLive", "genie", "fps"]);
+  assert.deepEqual(resourceRows({ barOffered: true, pomeloOffered: false }).map((r) => r.id), ["bar", "barGlass", "notchLive", "fps"]);
 });
 
 test("every cost is an estimate or says it was not measured, never a bare number", () => {

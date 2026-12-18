@@ -112,8 +112,6 @@ export interface Settings {
   /** To-do reminders (sound), dates in plain words in the new-task field, the water reminder and the quote line in Overview. */
   /** `search`: Overview's web search line and its engine, or "off". `overview`: which of Overview's other parts show (overview/parts.ts). */
   productivity: { reminderSound: boolean; nlDates: boolean; quotes: boolean; search: SearchSetting; water: WaterConfig; overview: OverviewParts; overviewPowerButtons: OverviewPowerButton[] };
-  /** Terminal tool: shell, font size in px, start folder ("" = home), end the shell when the notch closes. */
-  terminal: { shell: "pwsh" | "powershell" | "cmd"; fontSize: number; startDir: string; endOnClose: boolean };
   /**
    * Music: the lyrics panel in Now Playing is open; the Song title part shows the current lyric line; the closed notch
    * shows only cover and line while synced lyrics play; the player shown whatever else plays (media app ID, null = automatic).
@@ -232,7 +230,6 @@ const defaults: Settings = {
   updates: { auto: true, count: false },
   timer: { look: "clean", clockLook: "standard", color: "orange", clockColor: "white", focusSound: "off", focusVolume: 0.3, longBreak: false },
   productivity: { reminderSound: true, nlDates: true, quotes: false, search: "off", water: WATER_DEFAULTS, overview: OVERVIEW_PARTS_DEFAULT, overviewPowerButtons: normalizeOverviewPowerButtons(undefined) },
-  terminal: { shell: "pwsh", fontSize: 13, startDir: "", endOnClose: false },
   music: {
     lyricsOpen: false,
     titleLyrics: false,
@@ -332,8 +329,8 @@ function besideBar(s: Settings): Settings {
   return { ...s, dock: dockBesideBar(s.dock, barEdge(s)) };
 }
 
-// `ask`: the AI chat's settings, from before Ask was removed.
-function migrate({ language: _old, ask: _ask, ...s }: Settings & { language?: unknown; ask?: unknown }): Settings {
+// `ask` and `terminal`: the AI chat's and the Terminal tool's settings, from before they were removed.
+function migrate({ language: _old, ask: _ask, terminal: _terminal, ...s }: Settings & { language?: unknown; ask?: unknown; terminal?: unknown }): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
@@ -392,7 +389,6 @@ function migrate({ language: _old, ask: _ask, ...s }: Settings & { language?: un
       overview: normalizeOverviewParts(s.productivity?.overview, isMac),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
-    terminal: { ...defaults.terminal, ...s.terminal },
     music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
     // Coloured icons moved from Hardware (closed-row readings only) to Themes (the whole app).
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),

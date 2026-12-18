@@ -108,7 +108,6 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 - **專屬工作列**：在「設定 → 工作列」中以 Crest 工作列取代 Windows 工作列，提供四種外型（停駐、懸浮、膠囊、並排區塊）、已釘選 App、開啟中的視窗、通知區，以及 Wi-Fi、藍牙和音量快速面板。僅限 Windows，預設關閉，Microsoft Store 版本目前尚未提供。
 - **即時視窗預覽**：游標移到 App 按鈕上方即可預覽視窗；Crest 選單提供工作管理員、新增小工具和自動隱藏。
 - 工作列可放置工具小工具：天氣、時鐘、硬體和計時器可選擇顯示版本，其他工具則可用按鈕開啟。拖曳即可調整位置。
-- 工作列支援 **Liquid Glass +**：沿著邊緣形成強烈的透鏡效果，並即時複製螢幕畫面，讓下方移動的視窗看起來像是經過折射。適用於 x64 架構的 Windows 11 24H2 及更新版本；Microsoft Store 版本目前尚未提供。
 - 所有 Crest 視窗皆可套用 **Material 風格**：依照系統主題取用 Material 3 色彩、Google Sans Flex 和 Material Symbols，設定頁面後方還有流動的等高線。適用於 Windows 和 Mac。
 - **設定獨立成視窗**；專注模式回歸，快速連按三下即可將瀏海收起，相關開關預設關閉。
 - **AI 額度環**會同時顯示 5 小時時段及每週上限；音量、亮度等指示器也能浮現在全螢幕 App 上方。
@@ -137,7 +136,6 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 - **資料夾**：將一個已釘選的 App 停在另一個 App 上半秒，兩者就會組成資料夾，並在工作列上方的面板中開啟。可拖曳 App 加入或移出資料夾、重新命名或取消群組。
 - **小工具**：天氣、時鐘、硬體和計時器可選擇顯示版本；工作列也提供 CPU 用量最高的 App、電池、溫度、磁碟空間、世界時間、貨幣、加密貨幣、螢幕使用時間和未讀通知等小工具。其他工具可用按鈕開啟（多數會顯示在工作列上方的面板中）；另有 Windows 功能按鈕和狀態快速面板，可調整 Wi-Fi、藍牙、音量和亮度。拖曳即可調整位置。
 - **小工具大小**可調整為 75% 至 125%。工作列空間不足時，按下四格按鈕即可開啟未能放入的小工具；時鐘會一直留在工作列上。
-- **Liquid Glass +**：工作列邊緣形成強烈的透鏡效果，並即時複製螢幕畫面；適用於 x64 架構的 Windows 11 24H2 及更新版本。
 
 ### 音樂
 
@@ -209,7 +207,7 @@ Crest 是 Windows 或 Mac 螢幕邊緣的一個瀏海區，將游標移上去、
 
 ## 安裝
 
-- **Microsoft Store：**[Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS)，由 Microsoft 簽署並透過 Store 自動更新。Store 版本目前不含工作列與 Liquid Glass +。
+- **Microsoft Store：**[Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS)，由 Microsoft 簽署並透過 Store 自動更新。Store 版本目前不含工作列。
 - **安裝程式：** 從[最新版本](https://github.com/andrealo20/crest/releases/latest)下載 `Crest_x.y.z_x64-setup.exe`（Windows ARM 電腦請下載 `Crest_x.y.z_arm64-setup.exe`）並執行。只會安裝給目前使用者。安裝程式目前尚未簽署程式碼，首次啟動時 SmartScreen 可能會警告；請點選 **更多資訊 → 仍要執行**。
 - **免安裝版：** 將 `Crest-x.y.z-Portable-x64.zip`（或 `-Portable-arm64.zip`）解壓縮到有寫入權限的位置，再執行 `Crest.exe` 即可，不會安裝任何內容。
 - **Mac（預覽版）：** Apple 晶片請下載 `Crest_x.y.z_aarch64.dmg`，Intel 請下載 `Crest_x.y.z_x64.dmg`，並將 Crest 拖曳到 Applications。App 尚未經 Apple 公證，因此 macOS 首次啟動時會阻擋；請開啟 **系統設定 → 隱私權與安全性 → 仍要打開**。1.2.1 以前的版本完全未簽署，macOS 會顯示 App 已損毀；請在終端機執行一次 `xattr -dr com.apple.quarantine /Applications/Crest.app`。暫存區、硬體、Discord、保險箱、終端機、啟動器、通知、擷取、錄音機、相機、外掛程式和工作列目前僅支援 Windows，在 Mac 上不會顯示。總覽中的專注、保持喚醒和音量圖磚、FPS、錄影指示燈，以及「跟隨游標」與「所有螢幕」模式也不支援；在畫面上搜尋在 Mac 上沒有快捷鍵。
@@ -239,10 +237,8 @@ Crest 是 Linux5Real 開發的 [L4-Notchbar](https://github.com/Linux5Real/L4-Wi
 - 面板主題、可讀性修正及日夜切換也改寫自 BrimDeck（[docs/themes.md](docs/themes.md)）。One Dark Pro、GitHub、Dracula、Night Owl、Catppuccin、Nord、Rosé Pine、Gruvbox、Solarized 和 Everforest 主題採用各配色方案的色彩，遵循 MIT License（[licenses/theme-palettes-MIT.txt](licenses/theme-palettes-MIT.txt)）。
 - 隱藏 Windows 音量和亮度指示器的做法參考 [Bloom](https://github.com/SehajveerSingh2005/bloom)（GPL-3.0，授權文字見 [licenses/Bloom-LICENSE](licenses/Bloom-LICENSE)）。
 - 玻璃效果的折射和邊緣光改編自 WinIsland（GPL-3.0，授權文字見 [licenses/WinIsland-LICENSE](licenses/WinIsland-LICENSE)）。
-- 工作列的 Liquid Glass +（也用於瀏海工具列）改編自 pxlkeshi 的 [LiquidGlassWindows](https://github.com/pxlkeshi/LiquidGlassWindows)：包含透鏡、色彩分離、玻璃色彩與邊緣光（MIT，[licenses/LiquidGlassWindows-MIT.txt](licenses/LiquidGlassWindows-MIT.txt)）。
 - 工作列決定哪些視窗顯示按鈕、最小化、前景視窗、閃爍和幽靈視窗的規則，改編自 [ManagedShell](https://github.com/cairoshell/ManagedShell)（Apache-2.0，授權文字見 [licenses/ManagedShell-LICENSE](licenses/ManagedShell-LICENSE)）。系統匣也採用其做法：在 Explorer 前接收 App 傳給 Windows 系統匣的內容並轉送所有訊息的視窗、訊息格式、圖示清單與點擊訊息，以及 AppBar 呼叫的共享記憶體。通知徽章也同樣參考其實作：`TaskbandHWND` 屬性、工作列清單訊息、進度與覆蓋資料，以及 `TaskbarButtonCreated` 廣播。
 - 瀏海比例參考 [NotchDrop](https://github.com/Lakr233/NotchDrop)（MIT）。
-- 終端機使用 [xterm.js](https://github.com/xtermjs/xterm.js)（MIT，[licenses/xterm-MIT.txt](licenses/xterm-MIT.txt)）。
 - 中文歌詞拼音來自 [rust-pinyin](https://github.com/mozillazg/rust-pinyin)（MIT，[licenses/pinyin-MIT.txt](licenses/pinyin-MIT.txt)）。漢字讀音使用 Electronic Dictionary Research and Development Group 的 [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)（CC BY-SA 4.0），採用 [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) 格式，按需求下載，不隨 Crest 附帶。
 - 文字使用 [Inter](https://github.com/rsms/inter) 字型（SIL Open Font License 1.1，[licenses/Inter-OFL.txt](licenses/Inter-OFL.txt)），透過 Fontsource 打包。
 - 圖示使用 [Phosphor](https://github.com/phosphor-icons/react)（MIT，[licenses/Phosphor-MIT.txt](licenses/Phosphor-MIT.txt)）。

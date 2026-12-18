@@ -4,7 +4,6 @@
 import { PART_IDS, partTool, type PartId } from "../../notch/row/parts.ts";
 import { ICON, SYS_IDS, TASKBAR_DEFAULTS, TOOL_BUTTONS, WIDGET_VARIANTS, fitIcon, isObj, variantOf, type BarItem, type SysId, type SysItem, type TaskbarSettings, type ToolItem, type WidgetVariants, type Zone } from "./model.ts";
 import { opensInBar } from "./panelModel.ts";
-import type { BarLook } from "./look.ts";
 import type { PrivacyState } from "../../platform/services.ts";
 
 /** What the settings take off the bar and put back like a widget: the widgets, the tray, Stato, the Ridge button, the tool buttons and Windows' buttons. */
@@ -62,12 +61,12 @@ export const addableSys = (zones: Record<Zone, BarItem[]>): SysItem[] =>
 export type ToolSwitch = { id: string; enabled: boolean };
 
 /**
- * The ink a widget's preview on the Widgets page wears, as the bar's own (useBarSurface in window/BarGlass.tsx): Dark's (`dark`)
- * under Liquid Glass + whatever the surface, the closed notch's (`closed`) on the Notch surface, the theme's (undefined) otherwise.
+ * The ink a widget's preview on the Widgets page wears, as the bar's own (useBarSurface in window/BarGlass.tsx): the closed notch's
+ * (`closed`) on the Notch surface, the theme's (undefined) otherwise.
  */
 // shortcut: a copy of useBarSurface's ink line, BarGlass.tsx being Material's; one helper for both once the contract lets it move.
-export function previewInk(look: BarLook, surface: TaskbarSettings["surface"], closed: Record<string, string> | undefined, dark: Record<string, string>): Record<string, string> | undefined {
-  return look === "plus" ? { ...dark, "--accent": dark["--theme-accent"] } : surface === "notch" ? closed : undefined;
+export function previewInk(surface: TaskbarSettings["surface"], closed: Record<string, string> | undefined): Record<string, string> | undefined {
+  return surface === "notch" ? closed : undefined;
 }
 
 /**

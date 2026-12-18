@@ -37,7 +37,7 @@ async function read(id: SettingId): Promise<SettingValue | null> {
     case "transparency":
       return s.taskbar.transparency;
     case "glass":
-      return s.taskbar.glass ? s.taskbar.glassLook : "off";
+      return s.taskbar.glass;
     case "autoHide":
       return s.taskbar.autoHide;
     case "batteryPercent":
@@ -68,7 +68,7 @@ async function write(id: SettingId, to: SettingValue): Promise<void> {
     case "transparency":
       return setTaskbar({ transparency: Number(to) });
     case "glass":
-      return setTaskbar(to === "crest" || to === "plus" ? { glass: true, glassLook: to } : { glass: false });
+      return setTaskbar({ glass: Boolean(to) });
     case "autoHide":
       return setTaskbar({ autoHide: Boolean(to) });
     case "batteryPercent":

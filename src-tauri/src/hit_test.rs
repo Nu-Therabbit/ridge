@@ -425,10 +425,6 @@ fn poll_zoned(app: &AppHandle, state: &HitState, last: &mut HashMap<isize, bool>
             let Some(window) = app.get_webview_window(&z.label) else { continue };
             let_through(&window, z.hwnd, !inside, was.map(|w| !w), inside);
             let _ = app.emit_to(&z.label, "taskbar://hover", inside);
-            #[cfg(windows)]
-            if inside {
-                crate::taskbar::genie::ready();
-            }
             last.insert(z.hwnd, inside);
         }
     }

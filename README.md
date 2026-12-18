@@ -108,7 +108,6 @@ The [1.3.2 release](https://github.com/andrealo20/crest/releases/tag/v1.3.2) has
 - **A taskbar of its own**: Settings → Taskbar puts Crest's bar in place of the Windows taskbar, in four shapes (Docked, Floating, Capsule and Tiles), with your pinned apps and open windows, the Notification area and a quick panel for Wi-Fi, Bluetooth and the volume. On Windows, off by default, not in the Microsoft Store version for now.
 - **Live previews** of an app's windows above its button, and a Crest menu with Task Manager, Add widget and Auto-hide.
 - **Widgets from your tools** on the bar: Weather, Clock, Hardware and Timer, each in the version you pick, and buttons for the other tools. Drag them along the bar to move them.
-- **Liquid Glass +** for the bar, a strong lens along its edge over a live copy of the screen, so the windows moving under it bend through. On Windows 11 24H2 and later on x64, not in the Microsoft Store version for now.
 - **A Material style** for every Crest window: Material 3 colours from your theme, Google Sans Flex and Material Symbols, with contour lines moving behind the settings. On Windows and Mac.
 - **Settings in a window of their own**, and focus mode is back: three quick clicks put the notch aside, behind a switch that is off by default.
 - **AI quota rings** show the 5-hour session inside the weekly limit, and volume, brightness and the other indicators can show over full-screen apps too.
@@ -137,7 +136,6 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Folders**: hold a pinned app over another for half a second and the two make a folder, which opens in a panel over the bar. Drag apps in and out, rename it, or ungroup it.
 - **Widgets**: Weather, Clock, Hardware and Timer in the version you pick, and the bar's own, from top apps, batteries, temperatures and disk space to world time, currencies, crypto, Screen Time and unread notifications. Buttons for the other tools, most of which open in a panel over the bar, buttons for Windows' own, and Status, with a quick panel for Wi-Fi, Bluetooth, volume and brightness. Drag them along the bar to move them.
 - **Widget size** from 75 to 125%, and when the bar runs out of room, a button with four squares opens the widgets that did not fit. The clock always stays on the bar.
-- **Liquid Glass +**: a strong lens along the bar's edge over a live copy of the screen, on Windows 11 24H2 and later on x64.
 
 ### Music
 
@@ -175,7 +173,6 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 
 ### For developers
 
-- **Terminal**: PowerShell or Command Prompt inside the notch.
 - **Hardware**: CPU, GPU, RAM, network, power, temperatures, the busiest processes and FPS in games, plus the ports your PC listens on and the program behind each one.
 - **AI usage**: your limits for Claude, ChatGPT, Antigravity, Cursor and more, with a line that says where each one is heading and an optional notice when it resets.
 - **Agents**: the Claude Code sessions running on your PC, what each one waits for, and the command to resume it.
@@ -207,10 +204,10 @@ What changed in each version is in the [release notes](docs/releases).
 
 ## Install
 
-- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version has the taskbar from 1.4.4, without the Windows keys on the bar, and does not have Liquid Glass + for now.
+- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version has the taskbar from 1.4.4, without the Windows keys on the bar.
 - **Installer:** download `Crest_x.y.z_x64-setup.exe` (or `Crest_x.y.z_arm64-setup.exe` on a Windows on ARM PC) from the [latest release](https://github.com/andrealo20/crest/releases/latest) and run it. It installs for your user only. The installer is not code-signed yet, so SmartScreen may warn on first launch: click **More info → Run anyway**.
 - **Portable:** unzip `Crest-x.y.z-Portable-x64.zip` (or `-Portable-arm64.zip`) anywhere you can write to and run `Crest.exe`. Nothing is installed.
-- **Mac (preview):** download `Crest_x.y.z_aarch64.dmg` for Apple silicon or `Crest_x.y.z_x64.dmg` for Intel and drag Crest to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Up to 1.2.1 the app is not signed at all and macOS calls it damaged instead: run `xattr -dr com.apple.quarantine /Applications/Crest.app` once in Terminal. Shelf, Hardware, Discord, Terminal, Launcher, Notices, Capture, Recorder, Camera, Plugins and the taskbar are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
+- **Mac (preview):** download `Crest_x.y.z_aarch64.dmg` for Apple silicon or `Crest_x.y.z_x64.dmg` for Intel and drag Crest to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Up to 1.2.1 the app is not signed at all and macOS calls it damaged instead: run `xattr -dr com.apple.quarantine /Applications/Crest.app` once in Terminal. Shelf, Hardware, Discord, Launcher, Notices, Capture, Recorder, Camera, Plugins and the taskbar are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
 - **Linux (experimental):** there is no download yet; build it from source as [CONTRIBUTING.md](CONTRIBUTING.md#linux) explains. The port is maintained by the community and has been tried on GNOME on Wayland (through XWayland). It does not look for updates, and the Windows-only tools listed above for the Mac are missing there too.
 
 Every release has a `SHA256SUMS` file with the SHA-256 of each download, to check with `sha256sum -c SHA256SUMS --ignore-missing` or `Get-FileHash`.
@@ -237,10 +234,8 @@ Crest is a modified version of [L4-Notchbar](https://github.com/Linux5Real/L4-Wi
 - The panel themes, their readability correction and the day and night switch are translated from BrimDeck too ([docs/themes.md](docs/themes.md)). The One Dark Pro, GitHub, Dracula, Night Owl, Catppuccin, Nord, Rosé Pine, Gruvbox, Solarized and Everforest themes use the colours of those palettes under the MIT License ([licenses/theme-palettes-MIT.txt](licenses/theme-palettes-MIT.txt)).
 - Hiding the Windows volume and brightness indicator follows [Bloom](https://github.com/SehajveerSingh2005/bloom) (GPL-3.0, license text in [licenses/Bloom-LICENSE](licenses/Bloom-LICENSE)).
 - The glass's refraction and rim light are adapted from WinIsland (GPL-3.0, license text in [licenses/WinIsland-LICENSE](licenses/WinIsland-LICENSE)).
-- The taskbar's Liquid Glass +, also drawn on the notch's tool bar, is adapted from [LiquidGlassWindows](https://github.com/pxlkeshi/LiquidGlassWindows) by pxlkeshi: the lens, the colour split, the colour and the rim light of its glass (MIT, [licenses/LiquidGlassWindows-MIT.txt](licenses/LiquidGlassWindows-MIT.txt)).
 - The taskbar's rules for which windows get a button, minimizing, the window in front, and flashing and ghost windows are adapted from [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0, license text in [licenses/ManagedShell-LICENSE](licenses/ManagedShell-LICENSE)). So is the tray: the window that receives what apps send to Windows' tray ahead of Explorer and passes every message on, the format of those messages, the icon list and the messages a click sends, and the appbar calls' shared memory. So are the badges: the `TaskbandHWND` property, the taskbar list's messages, the progress and overlay payloads and the `TaskbarButtonCreated` broadcast.
 - The notch proportions were derived from [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT).
-- The terminal uses [xterm.js](https://github.com/xtermjs/xterm.js) (MIT, [licenses/xterm-MIT.txt](licenses/xterm-MIT.txt)).
 - Pinyin for Chinese lyrics comes from [rust-pinyin](https://github.com/mozillazg/rust-pinyin) (MIT, [licenses/pinyin-MIT.txt](licenses/pinyin-MIT.txt)). Kanji readings use [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) by the Electronic Dictionary Research and Development Group (CC BY-SA 4.0) in the [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) format, downloaded on demand and not shipped with Crest.
 - The text is set in [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1, [licenses/Inter-OFL.txt](licenses/Inter-OFL.txt)), bundled through Fontsource.
 - The icons are [Phosphor](https://github.com/phosphor-icons/react) (MIT, [licenses/Phosphor-MIT.txt](licenses/Phosphor-MIT.txt)).

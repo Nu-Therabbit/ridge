@@ -95,8 +95,7 @@ export function AppsPanel(props: {
 
 /**
  * A folder's icon, on the bar, behind "…" and under a dragged folder: a square as big as an app's icon, its corners at 28 %, holding its
- * first four apps two by two (folderGrid); fewer leave their places empty. The fill is the cells' hover fill, which Liquid Glass +'s ink
- * turns light on the glass.
+ * first four apps two by two (folderGrid); fewer leave their places empty. The fill is the cells' hover fill.
  */
 export function FolderIcon({ icons, size }: { icons: CellIcon[]; size: number }) {
   const { mini, pad } = folderGrid(size);
