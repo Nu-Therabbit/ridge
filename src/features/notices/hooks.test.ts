@@ -6,6 +6,7 @@ import {
   addHookRequest,
   applyHookSession,
   canShowHookRequest,
+  canShowHookRequestFor,
   cleanHookText,
   clearSessionWaiting,
   collectHandBackIds,
@@ -21,6 +22,7 @@ import {
 
 const clearCtx: HookVisibility = {
   hooksOn: true,
+  codexApprovals: false,
   windowHidden: false,
   screenHide: false,
   focusLine: false,
@@ -161,6 +163,15 @@ test("applyHookSession keeps waiting phase while request is pending, prunes stal
   assert.deepEqual(collectHandBackIds({ ...clearCtx, locked: true }, [r1.request]), { clearAll: false, handBackIds: [1] });
   assert.deepEqual(collectHandBackIds({ ...clearCtx, windowHidden: true }, [r1.request]), { clearAll: false, handBackIds: [1] });
   assert.deepEqual(collectHandBackIds({ ...clearCtx, hooksOn: false }, [r1.request]), { clearAll: true, handBackIds: [] });
+
+  // Codex approvals are blocked and handed back unless codexApprovals is enabled.
+  const codexReq = parseHookEvent({ id: 9, agent: "codex", at: 30, event: { kind: "approval", tool: "Bash", command: "ls" } });
+  assert.ok(codexReq?.kind === "request");
+  assert.equal(canShowHookRequestFor(clearCtx, codexReq.request), false);
+  assert.equal(canShowHookRequestFor(clearCtx, r1.request), true);
+  assert.equal(canShowHookRequestFor({ ...clearCtx, codexApprovals: true }, codexReq.request), true);
+  assert.deepEqual(collectHandBackIds(clearCtx, [r1.request, codexReq.request]), { clearAll: false, handBackIds: [9] });
+  assert.deepEqual(collectHandBackIds({ ...clearCtx, codexApprovals: true }, [r1.request, codexReq.request]), { clearAll: false, handBackIds: [] });
 
   const storeSrc = readFileSync(new URL("./hooksStore.ts", import.meta.url), "utf8");
   assert.match(storeSrc, /windowShell\.onHidden\(\(hidden\) => \{\s*windowHidden = hidden;\s*enforceHandBack\(\);/);

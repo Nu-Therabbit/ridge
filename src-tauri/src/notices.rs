@@ -49,6 +49,8 @@ pub struct NoticesState {
     /// The pipe server's generation; a watch so a waiting accept wakes when it changes.
     pipe_gen: watch::Sender<u64>,
     on: Mutex<Switches>,
+    cli_on: AtomicBool,
+    hooks_on: AtomicBool,
     status: Mutex<Status>,
     served: Arc<Served>,
 }
@@ -108,6 +110,8 @@ impl Default for NoticesState {
             awaiting_access: AtomicBool::new(false),
             pipe_gen: watch::channel(0).0,
             on: Mutex::default(),
+            cli_on: AtomicBool::new(false),
+            hooks_on: AtomicBool::new(false),
             status: Mutex::new(Status::default()),
             served: Arc::default(),
         }
@@ -339,6 +343,9 @@ pub fn notices_hook_answer(id: u64, answer: Option<HookAnswer>, state: State<'_,
 pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle, state: State<'_, NoticesState>) {
     let mut on = state.on.lock().unwrap();
     let to = Switches { windows, cli: pipe, hooks };
+    state.cli_on.store(to.cli, Ordering::SeqCst);
+    state.hooks_on.store(to.hooks, Ordering::SeqCst);
+    let switches_changed = on.cli != to.cli || on.hooks != to.hooks;
     if on.windows != windows {
         let generation = state.windows_gen.fetch_add(1, Ordering::SeqCst) + 1;
         if windows {
@@ -361,6 +368,8 @@ pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle,
         } else {
             set_status(&app, |s| (s.pipe, s.pipe_failed) = (false, false));
         }
+    } else if switches_changed {
+        set_status(&app, |_| {});
     }
     *on = to;
 }
@@ -432,6 +441,8 @@ fn set_status(app: &AppHandle, change: impl FnOnce(&mut Status)) {
     let state = app.state::<NoticesState>();
     let mut status = state.status.lock().unwrap();
     change(&mut status);
+    status.pipe_cli = status.pipe && state.cli_on.load(Ordering::SeqCst);
+    status.pipe_hooks = status.pipe && state.hooks_on.load(Ordering::SeqCst);
     status.access = access().into();
     let _ = app.emit("notices://status", status.clone());
 }

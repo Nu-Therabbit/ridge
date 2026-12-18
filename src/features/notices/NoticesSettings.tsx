@@ -274,7 +274,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       <Row
         icon="check_circle"
         label={t("Codex approval prompts")}
-        hint={t("Allow approving or denying Codex tool commands on the notch (experimental)")}
+        hint={t("Allow approving or denying Codex tool commands on the notch (experimental). Trust hooks in Codex (/hooks or codex_hooks) so Codex runs hooks.json.")}
       >
         <Switch label={t("Codex approval prompts")} checked={n.codexApprovals} onChange={(v) => void toggleCodexApprovals(v)} />
       </Row>

@@ -9,7 +9,7 @@ import { screen } from "../window/store";
 import {
   addHookRequest,
   applyHookSession,
-  canShowHookRequest,
+  canShowHookRequestFor,
   clearSessionWaiting,
   collectHandBackIds,
   parseHookEvent,
@@ -41,6 +41,7 @@ function visibility(): HookVisibility {
   const s = settings.get();
   return {
     hooksOn: s.notices.hooks,
+    codexApprovals: s.notices.codexApprovals,
     windowHidden,
     screenHide: screen.get() === "hide",
     focusLine: focusMode.get() && s.display.focusStyle === "line",
@@ -100,7 +101,7 @@ function receiveHook(raw: HookIn) {
   const ctx = visibility();
 
   if (parsed.kind === "request") {
-    if (!canShowHookRequest(ctx)) {
+    if (!canShowHookRequestFor(ctx, parsed.request)) {
       void noticeSource.answerHook(parsed.request.id, null);
       return;
     }

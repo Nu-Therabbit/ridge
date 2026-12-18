@@ -893,6 +893,13 @@ fn prepare_codex(
     }
 }
 
+fn antigravity_tool_name<'a>(obj: &'a Map<String, Value>) -> Option<&'a str> {
+    opt_str(obj, "tool_name")
+        .or_else(|| opt_str(obj, "toolName"))
+        .or_else(|| obj.get("tool_call").and_then(Value::as_object).and_then(|m| opt_str(m, "name")))
+        .or_else(|| obj.get("toolCall").and_then(Value::as_object).and_then(|m| opt_str(m, "name")))
+}
+
 fn prepare_antigravity(
     obj: &Map<String, Value>,
     event_name: &str,
@@ -902,18 +909,41 @@ fn prepare_antigravity(
 ) -> Option<Prepared> {
     match event_name {
         "SessionStart" => Some(state_prepared("antigravity", event_name, session_id, cwd, "idle", None, timeout)),
-        "PreInvocation" => Some(state_prepared(
+        "UserPromptSubmit" | "PreInvocation" | "PostToolUse" | "post_tool_execution" => Some(state_prepared(
             "antigravity",
             event_name,
             session_id,
             cwd,
             "working",
-            opt_str(obj, "tool_name"),
+            antigravity_tool_name(obj),
             timeout,
         )),
+        "PreToolUse" | "pre_tool_execution" => {
+            let tool = antigravity_tool_name(obj);
+            if tool == Some("ask_question") {
+                let mut prep = notice_only(
+                    session_id,
+                    cwd,
+                    "ask_question",
+                    "Antigravity has a question",
+                    "Answer in Antigravity",
+                    timeout,
+                );
+                if let Some(h) = prep.request.hook.as_mut() {
+                    h.agent = "antigravity".into();
+                }
+                Some(prep)
+            } else {
+                Some(state_prepared("antigravity", event_name, session_id, cwd, "working", tool, timeout))
+            }
+        }
         "Stop" => {
-            let not_idle = obj.get("fullyIdle").and_then(Value::as_bool) == Some(false)
-                || obj.get("continuationActive").and_then(Value::as_bool) == Some(true);
+            let fully_idle = obj.get("fullyIdle").or_else(|| obj.get("fully_idle")).and_then(Value::as_bool);
+            let continuation = obj
+                .get("continuationActive")
+                .or_else(|| obj.get("continuation_active"))
+                .and_then(Value::as_bool);
+            let not_idle = fully_idle == Some(false) || continuation == Some(true);
             if not_idle {
                 Some(state_prepared("antigravity", "Stop", session_id, cwd, "working", None, timeout))
             } else {
@@ -922,20 +952,6 @@ fn prepare_antigravity(
                     .unwrap_or("Turn complete");
                 Some(notice_prepared("antigravity", "Stop", session_id, cwd, "Antigravity finished", body, timeout))
             }
-        }
-        "PreToolUse" if opt_str(obj, "tool_name") == Some("ask_question") => {
-            let mut prep = notice_only(
-                session_id,
-                cwd,
-                "ask_question",
-                "Antigravity has a question",
-                "Answer in Antigravity",
-                timeout,
-            );
-            if let Some(h) = prep.request.hook.as_mut() {
-                h.agent = "antigravity".into();
-            }
-            Some(prep)
         }
         _ => None,
     }
@@ -987,8 +1003,12 @@ pub fn prepare_for_agent(agent: &str, stdin_json: &str, event_override: Option<&
         .filter(|s| !s.is_empty())
         .or_else(|| opt_str(obj, "hook_event_name"))
         .or_else(|| opt_str(obj, "event"))?;
-    let session_id = opt_str(obj, "session_id").or_else(|| opt_str(obj, "conversation_id"));
-    let cwd = opt_str(obj, "cwd");
+    let session_id = opt_str(obj, "session_id")
+        .or_else(|| opt_str(obj, "conversation_id"))
+        .or_else(|| opt_str(obj, "conversationId"));
+    let cwd = opt_str(obj, "cwd")
+        .or_else(|| opt_str(obj, "workspace_root"))
+        .or_else(|| opt_str(obj, "workspaceRoot"));
     match agent {
         "codex" => prepare_codex(obj, event_name, session_id, cwd, timeout),
         "antigravity" => prepare_antigravity(obj, event_name, session_id, cwd, timeout),
@@ -1740,8 +1760,20 @@ mod tests {
         let ag_done = prepare_for_agent("antigravity", r#"{"fullyIdle":true,"continuationActive":false,"session_id":"a1"}"#, Some("Stop"), 10).unwrap();
         assert_eq!(ag_done.request.hook.unwrap().event["kind"], "notice");
 
-        let ag_q = prepare_for_agent("antigravity", r#"{"tool_name":"ask_question","session_id":"a1"}"#, Some("PreToolUse"), 10).unwrap();
-        assert_eq!(ag_q.request.hook.unwrap().event["title"], "Antigravity has a question");
+        let ag_q = prepare_for_agent(
+            "antigravity",
+            r#"{"conversationId":"conv-1","workspaceRoot":"E:\\Dev\\Ridge","tool_call":{"name":"ask_question"}}"#,
+            Some("pre_tool_execution"),
+            10,
+        )
+        .unwrap();
+        let ag_qh = ag_q.request.hook.unwrap();
+        assert_eq!(ag_qh.event["title"], "Antigravity has a question");
+        assert_eq!(ag_qh.event["sessionId"], "conv-1");
+        assert_eq!(ag_qh.event["cwd"], "E:\\Dev\\Ridge");
+
+        let ag_prompt = prepare_for_agent("antigravity", r#"{"conversationId":"conv-1"}"#, Some("UserPromptSubmit"), 10).unwrap();
+        assert_eq!(ag_prompt.request.hook.unwrap().event["phase"], "working");
 
         let cur_abort = prepare_for_agent("cursor", r#"{"status":"aborted","conversation_id":"c1"}"#, Some("stop"), 10).unwrap();
         assert_eq!(cur_abort.request.hook.unwrap().event["phase"], "idle");
