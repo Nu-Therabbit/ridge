@@ -14,7 +14,7 @@ pub const KEEP_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub const MIN_DISCHARGE_SPAN_MS: i64 = 5 * 60 * 1000;
 pub const MIN_CHARGE_SPAN_MS: i64 = 2 * 60 * 1000;
 pub const LONGEST_MINS: u32 = 60 * 24 * 60;
-pub const MAX_AWAY_MS: i64 = 2 * 60 * 1000;
+pub const MAX_AWAY_MS: i64 = 5 * 60 * 1000;
 pub const RATE_WEIGHT: f64 = 0.25;
 pub const MIN_INTERVAL_MS: i64 = 60 * 1000;
 pub const REVERSE_SLACK_PERCENT: i32 = 1;
@@ -202,7 +202,65 @@ fn holdover(mode: &[Sample], current_count: usize, charging: bool, percent: u8) 
     None
 }
 
+fn alias_keys(d: &DeviceReading) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(c) = d.container {
+        let hex: String = c.iter().map(|b| format!("{b:02x}")).collect();
+        let ck = format!("container:{hex}");
+        if ck != d.key {
+            out.push(ck);
+        }
+    }
+    for m in &d.macs {
+        if let Some(norm) = super::bluetooth::normalize_mac(m) {
+            let mk = format!("mac:{norm}");
+            if mk != d.key && !out.contains(&mk) {
+                out.push(mk);
+            }
+        }
+    }
+    if let Some(norm) = super::bluetooth::normalize_mac(&d.address) {
+        let mk = format!("mac:{norm}");
+        if mk != d.key && !out.contains(&mk) {
+            out.push(mk);
+        }
+    }
+    out
+}
+
 impl DeviceBatteryPace {
+    fn reconcile_key(&mut self, d: &DeviceReading) {
+        let aliases = alias_keys(d);
+        for old in aliases {
+            if let Some(old_samples) = self.series.remove(&old) {
+                let target = self.series.entry(d.key.clone()).or_default();
+                target.extend(old_samples);
+                target.sort_by_key(|s| s.at);
+                target.dedup_by(|a, b| a.at == b.at && a.percent == b.percent && a.charging == b.charging);
+                if target.len() > MAX_SAMPLES {
+                    let excess = target.len() - MAX_SAMPLES;
+                    target.drain(0..excess);
+                }
+                self.dirty = true;
+            }
+            if let Some(old_rates) = self.rates.remove(&old) {
+                let cur = self.rates.entry(d.key.clone()).or_default();
+                cur.discharge = cur.discharge.or(old_rates.discharge);
+                cur.charge = cur.charge.or(old_rates.charge);
+                self.dirty = true;
+            }
+            if let Some(old_seen) = self.last_seen.remove(&old) {
+                let cur = self.last_seen.entry(d.key.clone()).or_insert(old_seen);
+                if old_seen > *cur {
+                    *cur = old_seen;
+                }
+            }
+            if let Some(old_edge) = self.edges.remove(&old) {
+                self.edges.entry(d.key.clone()).or_insert(old_edge);
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
         self.series.clear();
         self.rates.clear();
@@ -247,9 +305,11 @@ impl DeviceBatteryPace {
             if !d.connected {
                 continue;
             }
-            let (Some(percent_raw), Some(charging)) = (d.battery, d.charging) else {
+            let Some(percent_raw) = d.battery else {
                 continue;
             };
+            self.reconcile_key(d);
+            let charging = d.charging.unwrap_or(false);
             let percent = percent_raw.min(100);
             let key = d.key.clone();
             seen.insert(key.clone());
@@ -366,42 +426,47 @@ impl DeviceBatteryPace {
         if !d.connected {
             return DeviceBatteryEstimate::default();
         }
-        let (Some(percent_raw), Some(charging)) = (d.battery, d.charging) else {
+        let Some(percent_raw) = d.battery else {
             return DeviceBatteryEstimate::default();
         };
+        self.reconcile_key(d);
+        let charging = d.charging.unwrap_or(false);
         let percent = percent_raw.min(100);
         if (charging && percent >= 100) || (!charging && percent == 0) {
             return DeviceBatteryEstimate::default();
         }
-        if let Some(rate) = self.rates.get(&d.key).and_then(|r| r.in_mode(charging)) {
-            return from_rate(rate, charging, percent);
-        }
-        let Some(list) = self.series.get_mut(&d.key) else {
-            return DeviceBatteryEstimate::default();
-        };
-        if trim_samples(list, now_ms) {
-            self.dirty = true;
-        }
-        if list.is_empty() {
-            return DeviceBatteryEstimate::default();
-        }
-        let mut mode = Vec::new();
-        for s in list.iter().rev() {
-            if s.charging != charging {
-                break;
+        let mut est = if let Some(rate) = self.rates.get(&d.key).and_then(|r| r.in_mode(charging)) {
+            from_rate(rate, charging, percent)
+        } else {
+            let Some(list) = self.series.get_mut(&d.key) else {
+                return DeviceBatteryEstimate::default();
+            };
+            if trim_samples(list, now_ms) {
+                self.dirty = true;
             }
-            mode.push(*s);
+            if list.is_empty() {
+                return DeviceBatteryEstimate::default();
+            }
+            let mut mode = Vec::new();
+            for s in list.iter().rev() {
+                if s.charging != charging {
+                    break;
+                }
+                mode.push(*s);
+            }
+            mode.reverse();
+            let points = session_suffix(&mode, charging);
+            let (kind, est) = try_slope(points, charging, percent);
+            match kind {
+                SlopeKind::Ready => est,
+                SlopeKind::Unusable => return DeviceBatteryEstimate::default(),
+                SlopeKind::Incomplete => holdover(&mode, points.len(), charging, percent).unwrap_or_default(),
+            }
+        };
+        if d.charging.is_none() {
+            est.time_to_full_mins = None;
         }
-        mode.reverse();
-        let points = session_suffix(&mode, charging);
-        let (kind, est) = try_slope(points, charging, percent);
-        if kind == SlopeKind::Ready {
-            return est;
-        }
-        if kind == SlopeKind::Unusable {
-            return DeviceBatteryEstimate::default();
-        }
-        holdover(&mode, points.len(), charging, percent).unwrap_or_default()
+        est
     }
 
     pub fn serialize(&mut self) -> String {
@@ -532,12 +597,12 @@ mod tests {
         let est = pace.estimate(&r_learn, 4 * 60_000);
         assert!(est.time_left_mins.is_some());
 
-        // Gap > MAX_AWAY_MS (5 minutes away) must not learn a rate on another device.
+        // Gap > MAX_AWAY_MS (7 minutes away) must not learn a rate on another device.
         let mut gapped = DeviceBatteryPace::default();
         gapped.observe(&[reading("m2", Some(90), Some(false))], 0);
         gapped.observe(&[reading("m2", Some(89), Some(false))], 60_000);
-        // 5 minute gap before 88%
-        gapped.observe(&[reading("m2", Some(88), Some(false))], 6 * 60_000);
+        // 7 minute gap before 88%
+        gapped.observe(&[reading("m2", Some(88), Some(false))], 8 * 60_000);
         assert!(gapped.rates.get("m2").and_then(|r| r.discharge).is_none());
     }
 
@@ -556,5 +621,45 @@ mod tests {
 
         loaded.load(Some("{not valid json"), 1_000_000);
         assert_eq!(loaded.estimate(&reading("m1", Some(70), Some(false)), 1_000_000), DeviceBatteryEstimate::default());
+    }
+
+    #[test]
+    fn unknown_charging_state_still_learns_discharge_and_estimates_time_left() {
+        let mut pace = DeviceBatteryPace::default();
+        let d0 = reading("m-unk", Some(80), None);
+        let d1 = reading("m-unk", Some(70), None);
+        pace.observe(&[d0], 0);
+        pace.observe(&[d1.clone()], 30 * 60_000);
+        let est = pace.estimate(&d1, 30 * 60_000);
+        assert_eq!(est.time_left_mins, Some(210));
+        assert_eq!(est.time_to_full_mins, None);
+    }
+
+    #[test]
+    fn polling_at_122_seconds_keeps_continuous_learning() {
+        let mut pace = DeviceBatteryPace::default();
+        pace.observe(&[reading("m-poll", Some(90), Some(false))], 0);
+        pace.observe(&[reading("m-poll", Some(89), Some(false))], 122_000);
+        pace.observe(&[reading("m-poll", Some(88), Some(false))], 244_000);
+        assert!(pace.rates.get("m-poll").and_then(|r| r.discharge).is_some());
+    }
+
+    #[test]
+    fn identity_migration_between_mac_and_container_preserves_history() {
+        let mut pace = DeviceBatteryPace::default();
+        let mut classic = reading("mac:AABBCCDDEEFF", Some(80), Some(false));
+        classic.macs = vec!["AABBCCDDEEFF".into()];
+        pace.observe(&[classic], 0);
+        let mut classic2 = reading("mac:AABBCCDDEEFF", Some(70), Some(false));
+        classic2.macs = vec!["AABBCCDDEEFF".into()];
+        pace.observe(&[classic2], 30 * 60_000);
+
+        let mut ble = reading("container:00000000000000000000000000000001", Some(68), Some(false));
+        ble.container = Some([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        ble.macs = vec!["AABBCCDDEEFF".into()];
+        pace.observe(&[ble.clone()], 32 * 60_000);
+        let est = pace.estimate(&ble, 32 * 60_000);
+        assert!(est.time_left_mins.is_some());
+        assert!(!pace.series.contains_key("mac:AABBCCDDEEFF"));
     }
 }
