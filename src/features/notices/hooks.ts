@@ -293,7 +293,12 @@ export function canShowHookRequest(ctx: HookVisibility): boolean {
 
 /** Whether an already-displayed hook request must be handed back to the agent at once. */
 export function shouldHandBackHook(ctx: HookVisibility): boolean {
-  return !ctx.hooksOn || ctx.presenting || ctx.screenSharing || ctx.locked;
+  return !canShowHookRequest(ctx);
+}
+
+/** Whether a transient hook notice (`hookPop`) must be hidden or dismissed. */
+export function shouldDismissHookPop(ctx: HookVisibility): boolean {
+  return !canShowHookRequest(ctx);
 }
 
 export function addHookRequest(list: HookRequest[], req: HookRequest): HookRequest[] {

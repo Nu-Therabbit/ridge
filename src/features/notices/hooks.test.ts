@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isSessionUuid } from "../agents/sessions.ts";
 import {
   addHookRequest,
@@ -12,6 +13,7 @@ import {
   parseHookEvent,
   pruneStaleHookSessions,
   removeHookRequest,
+  shouldDismissHookPop,
   shouldHandBackHook,
   shouldSuppressHookNotice,
   type HookVisibility,
@@ -79,16 +81,16 @@ test("parseHookEvent sanitizes fields and strips suggestions when shortened", ()
 test("visibility and hand-back rules cover lock, screen sharing, fullscreen, hidden, and hooks off", () => {
   assert.equal(canShowHookRequest(clearCtx), true);
   assert.equal(shouldHandBackHook(clearCtx), false);
+  assert.equal(shouldDismissHookPop(clearCtx), false);
 
   for (const key of ["windowHidden", "screenHide", "focusLine", "fullscreen", "presenting", "screenSharing", "locked"] as const) {
     assert.equal(canShowHookRequest({ ...clearCtx, [key]: true }), false, key);
+    assert.equal(shouldHandBackHook({ ...clearCtx, [key]: true }), true, key);
+    assert.equal(shouldDismissHookPop({ ...clearCtx, [key]: true }), true, key);
   }
   assert.equal(canShowHookRequest({ ...clearCtx, hooksOn: false }), false);
-
-  for (const key of ["presenting", "screenSharing", "locked"] as const) {
-    assert.equal(shouldHandBackHook({ ...clearCtx, [key]: true }), true, key);
-  }
   assert.equal(shouldHandBackHook({ ...clearCtx, hooksOn: false }), true);
+  assert.equal(shouldDismissHookPop({ ...clearCtx, hooksOn: false }), true);
 });
 
 test("hook request queue and session state updates", () => {
@@ -157,7 +159,17 @@ test("applyHookSession keeps waiting phase while request is pending, prunes stal
   assert.equal(shouldSuppressHookNotice(permNotice.notice, []), false);
 
   assert.deepEqual(collectHandBackIds({ ...clearCtx, locked: true }, [r1.request]), { clearAll: false, handBackIds: [1] });
+  assert.deepEqual(collectHandBackIds({ ...clearCtx, windowHidden: true }, [r1.request]), { clearAll: false, handBackIds: [1] });
   assert.deepEqual(collectHandBackIds({ ...clearCtx, hooksOn: false }, [r1.request]), { clearAll: true, handBackIds: [] });
+
+  const storeSrc = readFileSync(new URL("./hooksStore.ts", import.meta.url), "utf8");
+  assert.match(storeSrc, /windowShell\.onHidden\(\(hidden\) => \{\s*windowHidden = hidden;\s*enforceHandBack\(\);/);
+  assert.ok(storeSrc.includes("screen.subscribe(enforceHandBack)"));
+  assert.ok(storeSrc.includes("focusMode.subscribe(enforceHandBack)"));
+  assert.ok(storeSrc.includes("shouldDismissHookPop(ctx)"));
+
+  const colSrc = readFileSync(new URL("../../notch/row/CompactColumn.tsx", import.meta.url), "utf8");
+  assert.ok(colSrc.includes('kind === "hookPop"') && colSrc.includes("hookPopColumn("));
 
   assert.equal(isSessionUuid("550e8400-e29b-41d4-a716-446655440000"), true);
   assert.equal(isSessionUuid("x & calc"), false);

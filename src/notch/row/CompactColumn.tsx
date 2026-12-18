@@ -16,7 +16,7 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
-import { hookColumn } from "../../features/notices/HookNotice";
+import { hookColumn, hookPopColumn } from "../../features/notices/HookNotice";
 import { hookPop, hookRequests } from "../../features/notices/hooksStore";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
@@ -152,6 +152,7 @@ function useNoticeLine(): Line | null {
       </span>
     ));
   }
+  if (kind === "hookPop" && hookNoticePop) return { id: `notice-hook-pop-${hookNoticePop.id}`, ...hookPopColumn(hookNoticePop) };
   if (kind === "notice" && pop) return line(`notice-pop-${pop.id}`, () => <AppIcon n={pop} size={NOTICE_ICON} />);
   if (kind === "reminder") {
     const task = due[0];

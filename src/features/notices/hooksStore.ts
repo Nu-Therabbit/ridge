@@ -15,6 +15,7 @@ import {
   parseHookEvent,
   pruneStaleHookSessions,
   removeHookRequest,
+  shouldDismissHookPop,
   shouldSuppressHookNotice,
   type HookNoticeItem,
   type HookRequest,
@@ -147,7 +148,7 @@ function receiveHook(raw: HookIn) {
         ),
       );
     }
-    if (!ctx.hooksOn || ctx.presenting || ctx.screenSharing || ctx.fullscreen || ctx.locked) return;
+    if (shouldDismissHookPop(ctx)) return;
     if (shouldSuppressHookNotice(parsed.notice, hookRequests.get())) return;
     popHookNotice(parsed.notice);
     return;
@@ -157,7 +158,8 @@ function receiveHook(raw: HookIn) {
 }
 
 function enforceHandBack() {
-  const { clearAll, handBackIds } = collectHandBackIds(visibility(), hookRequests.get());
+  const ctx = visibility();
+  const { clearAll, handBackIds } = collectHandBackIds(ctx, hookRequests.get());
   if (clearAll) {
     const prev = hookRequests.get();
     hookRequests.set([]);
@@ -173,6 +175,8 @@ function enforceHandBack() {
     for (const id of handBackIds) {
       void answerHook(id, null);
     }
+  }
+  if (shouldDismissHookPop(ctx)) {
     dismissHookPop();
   }
 }
@@ -187,6 +191,7 @@ export function startHookWatch() {
   }, 60_000);
   windowShell.onHidden((hidden) => {
     windowHidden = hidden;
+    enforceHandBack();
   });
   onSessionState((s) => {
     locked = s.locked || s.asleep;
@@ -195,4 +200,6 @@ export function startHookWatch() {
   privacy.subscribe(enforceHandBack);
   settings.subscribe(enforceHandBack);
   fullscreen.subscribe(enforceHandBack);
+  screen.subscribe(enforceHandBack);
+  focusMode.subscribe(enforceHandBack);
 }

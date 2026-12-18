@@ -1,5 +1,7 @@
 //! Claude Code hook payload reduction and reply formatting for `ridge-notify hook claude-code`.
 
+use std::collections::HashSet;
+
 use serde_json::{json, Map, Value};
 
 use crate::notify_wire::{self, Decision, Hook, Reply, Request};
@@ -19,6 +21,7 @@ pub enum ReplyContext {
     Approval {
         shortened: bool,
         suggestions: Vec<Value>,
+        updated_input: Option<Value>,
     },
     Question {
         original_questions: Value,
@@ -197,7 +200,7 @@ fn suggestion_label(s: &Value) -> Option<String> {
     }
 }
 
-fn extract_paths(input: &Map<String, Value>) -> Vec<String> {
+fn extract_paths<'a>(input: &'a Map<String, Value>, consumed: &mut HashSet<&'a str>) -> Vec<String> {
     let mut paths = Vec::new();
     let mut push = |p: &str| {
         let trimmed = p.trim();
@@ -207,14 +210,24 @@ fn extract_paths(input: &Map<String, Value>) -> Vec<String> {
     };
     for key in ["file_path", "path", "notebook_path", "target_file", "destination", "source"] {
         if let Some(s) = input.get(key).and_then(Value::as_str) {
-            push(s);
+            if !s.trim().is_empty() {
+                push(s);
+                consumed.insert(key);
+            }
         }
     }
     if let Some(arr) = input.get("paths").and_then(Value::as_array) {
+        let all_non_empty_strings = !arr.is_empty()
+            && arr
+                .iter()
+                .all(|item| item.as_str().is_some_and(|s| !s.trim().is_empty()));
         for item in arr {
             if let Some(s) = item.as_str() {
                 push(s);
             }
+        }
+        if all_non_empty_strings {
+            consumed.insert("paths");
         }
     }
     if let Some(edits) = input.get("edits").and_then(Value::as_array) {
@@ -227,42 +240,77 @@ fn extract_paths(input: &Map<String, Value>) -> Vec<String> {
     paths
 }
 
-fn extract_command(tool: &str, input: &Map<String, Value>) -> Option<String> {
+fn extract_command<'a>(tool: &str, input: &'a Map<String, Value>, consumed: &mut HashSet<&'a str>) -> Option<String> {
     let key = match tool {
         "Bash" => "command",
         "WebFetch" => "url",
         "WebSearch" => "query",
         "Glob" | "Grep" => "pattern",
         "Edit" => {
-            return (input.get("replace_all").and_then(Value::as_bool) == Some(true))
-                .then(|| "replace_all: true".to_owned());
+            return match input.get("replace_all").and_then(Value::as_bool) {
+                Some(true) => {
+                    consumed.insert("replace_all");
+                    Some("replace_all: true".to_owned())
+                }
+                Some(false) => {
+                    consumed.insert("replace_all");
+                    None
+                }
+                None => None,
+            };
         }
         "NotebookEdit" => {
-            let parts: Vec<&str> = ["edit_mode", "cell_type", "cell_id"]
-                .into_iter()
-                .filter_map(|k| opt_str(input, k))
-                .collect();
+            let mut parts = Vec::new();
+            for k in ["edit_mode", "cell_type", "cell_id"] {
+                if let Some(v) = opt_str(input, k) {
+                    consumed.insert(k);
+                    parts.push(v);
+                }
+            }
             return (!parts.is_empty()).then(|| parts.join(" · "));
         }
         _ => {
-            return opt_raw_str(input, "command")
-                .or_else(|| opt_raw_str(input, "url"))
-                .map(str::to_owned);
+            for k in ["command", "url", "query", "pattern"] {
+                if let Some(v) = opt_raw_str(input, k) {
+                    consumed.insert(k);
+                    return Some(v.to_owned());
+                }
+            }
+            return None;
         }
     };
-    opt_raw_str(input, key).map(str::to_owned)
+    opt_raw_str(input, key).map(|v| {
+        consumed.insert(key);
+        v.to_owned()
+    })
 }
 
 fn preview_may_shorten(tool: &str) -> bool {
     matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash" | "WebFetch")
 }
 
-fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
-    match tool {
-        "Write" => input.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
+fn extract_preview(tool: &str, input: &Map<String, Value>, consumed: &HashSet<&str>) -> Option<String> {
+    let mut used: HashSet<&str> = consumed.clone();
+    let primary = match tool {
+        "Write" => input
+            .get("content")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                used.insert("content");
+                s.to_owned()
+            }),
         "Edit" => {
-            let old = input.get("old_string").and_then(Value::as_str).unwrap_or("");
-            let new = input.get("new_string").and_then(Value::as_str).unwrap_or("");
+            let old = input.get("old_string").and_then(Value::as_str);
+            let new = input.get("new_string").and_then(Value::as_str);
+            if old.is_some() {
+                used.insert("old_string");
+            }
+            if new.is_some() {
+                used.insert("new_string");
+            }
+            let old = old.unwrap_or("");
+            let new = new.unwrap_or("");
             if old.is_empty() && new.is_empty() {
                 None
             } else {
@@ -270,36 +318,67 @@ fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
             }
         }
         "MultiEdit" => {
-            let edits = input.get("edits").and_then(Value::as_array)?;
-            let mut parts = Vec::new();
-            for (i, e) in edits.iter().enumerate() {
-                let Some(o) = e.as_object() else { continue };
-                let old = o.get("old_string").and_then(Value::as_str).unwrap_or("");
-                let new = o.get("new_string").and_then(Value::as_str).unwrap_or("");
-                parts.push(format!("Edit {}:\n- {old}\n+ {new}", i + 1));
-            }
-            (!parts.is_empty()).then(|| parts.join("\n\n"))
-        }
-        "NotebookEdit" => input.get("new_source").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
-        "Bash" => opt_str(input, "description").map(str::to_owned),
-        "WebFetch" => opt_str(input, "prompt").map(str::to_owned),
-        _ => {
-            let mut rest = Map::new();
-            for (k, v) in input {
-                if matches!(
-                    k.as_str(),
-                    "command" | "url" | "pattern" | "query" | "file_path" | "path" | "notebook_path" | "target_file" | "destination" | "source" | "paths"
-                ) {
-                    continue;
+            let edits = input.get("edits").and_then(Value::as_array);
+            if let Some(edits) = edits {
+                let mut parts = Vec::new();
+                let mut all_clean = true;
+                for (i, e) in edits.iter().enumerate() {
+                    let Some(o) = e.as_object() else {
+                        all_clean = false;
+                        continue;
+                    };
+                    let only_known = o.iter().all(|(ek, ev)| match ek.as_str() {
+                        "old_string" | "new_string" | "file_path" => ev.is_string(),
+                        "replace_all" => ev.is_boolean(),
+                        _ => false,
+                    });
+                    if !only_known {
+                        all_clean = false;
+                    }
+                    let old = o.get("old_string").and_then(Value::as_str).unwrap_or("");
+                    let new = o.get("new_string").and_then(Value::as_str).unwrap_or("");
+                    parts.push(format!("Edit {}:\n- {old}\n+ {new}", i + 1));
                 }
-                rest.insert(k.clone(), v.clone());
-            }
-            if rest.is_empty() {
-                None
+                if all_clean {
+                    used.insert("edits");
+                }
+                (!parts.is_empty() && all_clean).then(|| parts.join("\n\n"))
             } else {
-                serde_json::to_string_pretty(&rest).ok()
+                None
             }
         }
+        "NotebookEdit" => input
+            .get("new_source")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                used.insert("new_source");
+                s.to_owned()
+            }),
+        "Bash" => opt_str(input, "description").map(|s| {
+            used.insert("description");
+            s.to_owned()
+        }),
+        "WebFetch" => opt_str(input, "prompt").map(|s| {
+            used.insert("prompt");
+            s.to_owned()
+        }),
+        _ => None,
+    };
+
+    let mut rest = Map::new();
+    for (k, v) in input {
+        if used.contains(k.as_str()) {
+            continue;
+        }
+        rest.insert(k.clone(), v.clone());
+    }
+    let extra = (!rest.is_empty()).then(|| serde_json::to_string_pretty(&rest).ok()).flatten();
+    match (primary, extra) {
+        (Some(p), Some(e)) => Some(format!("{p}\n\n{e}")),
+        (Some(p), None) => Some(p),
+        (None, Some(e)) => Some(e),
+        (None, None) => None,
     }
 }
 
@@ -407,15 +486,22 @@ fn prepare_approval(
     timeout: u64,
 ) -> Option<Prepared> {
     let tool = opt_str(obj, "tool_name")?;
-    let input = obj.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
+    let raw_tool_input = obj.get("tool_input").cloned();
+    let input = raw_tool_input.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
 
     if tool == "AskUserQuestion" {
         return prepare_question(&input, session_id, cwd, timeout);
     }
 
-    let command = extract_command(tool, &input);
-    let paths = extract_paths(&input);
-    let mut preview = extract_preview(tool, &input);
+    let mut consumed = HashSet::new();
+    let command = extract_command(tool, &input, &mut consumed);
+    let paths = extract_paths(&input, &mut consumed);
+    let mut preview = if raw_tool_input.as_ref().is_some_and(|v| !v.is_null() && !v.is_object()) {
+        raw_tool_input.as_ref().and_then(|v| serde_json::to_string_pretty(v).ok())
+    } else {
+        extract_preview(tool, &input, &consumed)
+    };
+    let updated_input = (tool == "ExitPlanMode").then(|| raw_tool_input.unwrap_or_else(|| json!({})));
     let mut shortened = false;
     let may_shorten = preview_may_shorten(tool);
 
@@ -487,7 +573,11 @@ fn prepare_approval(
                 };
                 return Some(Prepared {
                     request: req,
-                    context: ReplyContext::Approval { shortened, suggestions },
+                    context: ReplyContext::Approval {
+                        shortened,
+                        suggestions,
+                        updated_input: updated_input.clone(),
+                    },
                 });
             }
         }
@@ -606,33 +696,27 @@ pub fn format_reply(context: &ReplyContext, reply: Option<Reply>) -> Option<Valu
 
     match context {
         ReplyContext::NotifyOnly => None,
-        ReplyContext::Approval { shortened, suggestions } => match answer.decision {
+        ReplyContext::Approval { shortened, suggestions, updated_input } => match answer.decision {
             Decision::Allow => {
+                let mut decision = Map::new();
+                decision.insert("behavior".into(), Value::String("allow".into()));
+                if let Some(input) = updated_input {
+                    decision.insert("updatedInput".into(), input.clone());
+                }
                 if let Some(opt) = answer.option.as_deref() {
                     if *shortened {
                         return None;
                     }
                     let idx: usize = opt.strip_prefix("suggestion-")?.parse().ok()?;
                     let suggestion = suggestions.get(idx)?.clone();
-                    Some(json!({
-                        "hookSpecificOutput": {
-                            "hookEventName": "PermissionRequest",
-                            "decision": {
-                                "behavior": "allow",
-                                "updatedPermissions": [suggestion],
-                            }
-                        }
-                    }))
-                } else {
-                    Some(json!({
-                        "hookSpecificOutput": {
-                            "hookEventName": "PermissionRequest",
-                            "decision": {
-                                "behavior": "allow"
-                            }
-                        }
-                    }))
+                    decision.insert("updatedPermissions".into(), json!([suggestion]));
                 }
+                Some(json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PermissionRequest",
+                        "decision": Value::Object(decision),
+                    }
+                }))
             }
             Decision::Deny => {
                 let mut decision = Map::new();
@@ -740,7 +824,7 @@ mod tests {
         assert_eq!(h.event["shortened"], true);
         assert_eq!(h.event["paths"], json!(["E:\\Dev\\Ridge\\big.txt"]));
         assert_eq!(h.event["suggestions"], json!([]));
-        assert!(matches!(prep.context, ReplyContext::Approval { shortened: true, ref suggestions } if suggestions.is_empty()));
+        assert!(matches!(prep.context, ReplyContext::Approval { shortened: true, ref suggestions, .. } if suggestions.is_empty()));
     }
 
     #[test]
@@ -792,7 +876,7 @@ mod tests {
 
     #[test]
     fn approval_reply_formatting_and_no_decision_rules() {
-        let ctx = ReplyContext::Approval { shortened: false, suggestions: vec![suggestion()] };
+        let ctx = ReplyContext::Approval { shortened: false, suggestions: vec![suggestion()], updated_input: None };
 
         let allow = Reply {
             hook: Some(HookAnswer { decision: Decision::Allow, option: None, reason: None, answers: vec![] }),
@@ -813,7 +897,7 @@ mod tests {
         );
 
         // Refused when shortened is true.
-        let ctx_short = ReplyContext::Approval { shortened: true, suggestions: vec![suggestion()] };
+        let ctx_short = ReplyContext::Approval { shortened: true, suggestions: vec![suggestion()], updated_input: None };
         assert_eq!(format_reply(&ctx_short, Some(always)), None);
 
         let deny = Reply {
@@ -1101,5 +1185,128 @@ mod tests {
         assert!(truncated);
         assert_eq!(cut, "ข");
         assert!(!cut.chars().next_back().is_some_and(is_combining_mark));
+    }
+
+    #[test]
+    fn mcp_tool_shows_query_and_never_drops_unconsumed_input_fields() {
+        // 1. MCP query parameter appears in command with shortened: false.
+        let stdin_q = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__postgres__query",
+            "tool_input": { "query": "DROP TABLE customers" }
+        }))
+        .unwrap();
+        let prep_q = prepare(&stdin_q, None, 1800).unwrap();
+        let ev_q = prep_q.request.hook.unwrap().event;
+        assert_eq!(ev_q["kind"], "approval");
+        assert_eq!(ev_q["shortened"], false);
+        assert_eq!(ev_q["command"], "DROP TABLE customers");
+
+        // 2. Multiple keys in MCP tool_input: only the rendered key is omitted from preview; others stay visible.
+        let stdin_multi = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__postgres__query",
+            "tool_input": {
+                "command": "exec",
+                "query": "DROP TABLE customers",
+                "url": "postgres://prod",
+                "paths": [{ "file": "/etc/passwd" }]
+            }
+        }))
+        .unwrap();
+        let prep_multi = prepare(&stdin_multi, None, 1800).unwrap();
+        let ev_multi = prep_multi.request.hook.unwrap().event;
+        assert_eq!(ev_multi["command"], "exec");
+        let preview_multi = ev_multi["preview"].as_str().unwrap();
+        assert!(preview_multi.contains("DROP TABLE customers"));
+        assert!(preview_multi.contains("postgres://prod"));
+        assert!(preview_multi.contains("/etc/passwd"));
+
+        // 3. Non-object tool_input is preserved in preview instead of dropped.
+        let stdin_arr = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__custom__run",
+            "tool_input": ["DROP TABLE customers"]
+        }))
+        .unwrap();
+        let prep_arr = prepare(&stdin_arr, None, 1800).unwrap();
+        assert!(prep_arr.request.hook.unwrap().event["preview"].as_str().unwrap().contains("DROP TABLE customers"));
+
+        // 4. Built-in Bash keeps extra flags like dangerouslyDisableSandbox in preview.
+        let stdin_bash = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": { "command": "ls", "dangerouslyDisableSandbox": true }
+        }))
+        .unwrap();
+        let prep_bash = prepare(&stdin_bash, None, 1800).unwrap();
+        assert!(prep_bash.request.hook.unwrap().event["preview"].as_str().unwrap().contains("dangerouslyDisableSandbox"));
+
+        // 5. Oversized MCP query falls back to notice_only.
+        let stdin_huge = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__postgres__query",
+            "tool_input": { "query": "x".repeat(70_000) }
+        }))
+        .unwrap();
+        let prep_huge = prepare(&stdin_huge, None, 1800).unwrap();
+        assert!(prep_huge.request.hook.unwrap().notify_only);
+        assert_eq!(prep_huge.context, ReplyContext::NotifyOnly);
+    }
+
+    #[test]
+    fn exit_plan_mode_allow_includes_updated_input() {
+        let stdin = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "ExitPlanMode",
+            "tool_input": { "allowedPrompts": [{ "tool": "Bash", "prompt": "run tests" }] },
+            "permission_suggestions": [suggestion()]
+        }))
+        .unwrap();
+        let prep = prepare(&stdin, None, 1800).unwrap();
+
+        let allow = Reply {
+            hook: Some(HookAnswer { decision: Decision::Allow, option: None, reason: None, answers: vec![] }),
+            ..Reply::new("answered", None)
+        };
+        let out_allow = format_reply(&prep.context, Some(allow)).unwrap();
+        assert_eq!(
+            out_allow,
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": {
+                        "behavior": "allow",
+                        "updatedInput": { "allowedPrompts": [{ "tool": "Bash", "prompt": "run tests" }] }
+                    }
+                }
+            })
+        );
+
+        let always = Reply {
+            hook: Some(HookAnswer { decision: Decision::Allow, option: Some("suggestion-0".into()), reason: None, answers: vec![] }),
+            ..Reply::new("answered", None)
+        };
+        let out_always = format_reply(&prep.context, Some(always)).unwrap();
+        assert_eq!(out_always["hookSpecificOutput"]["decision"]["updatedInput"]["allowedPrompts"][0]["tool"], "Bash");
+        assert_eq!(out_always["hookSpecificOutput"]["decision"]["updatedPermissions"], json!([suggestion()]));
+
+        let deny = Reply {
+            hook: Some(HookAnswer { decision: Decision::Deny, option: None, reason: Some("keep planning".into()), answers: vec![] }),
+            ..Reply::new("answered", None)
+        };
+        let out_deny = format_reply(&prep.context, Some(deny)).unwrap();
+        assert_eq!(
+            out_deny,
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest",
+                    "decision": {
+                        "behavior": "deny",
+                        "message": "keep planning"
+                    }
+                }
+            })
+        );
     }
 }

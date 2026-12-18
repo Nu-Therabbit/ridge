@@ -104,3 +104,29 @@ export function hookColumn(req: HookRequest): { w: number; h: number; draw: () =
     ),
   };
 }
+
+/** Side-edge column variant for a transient hook finished/notification notice (`hookPop`). */
+export function hookPopColumn(pop: HookNoticeItem): { w: number; h: number; draw: () => ReactNode } {
+  const label = pop.body ? `${pop.title}: ${pop.body}` : pop.title;
+  return {
+    w: BUTTON,
+    h: BUTTON + BUTTON_GAP + BUTTON,
+    draw: () => (
+      <span className="flex flex-col items-center" style={{ gap: BUTTON_GAP }} title={label}>
+        <button
+          type="button"
+          aria-label={label}
+          title={label}
+          className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 hover:bg-fill-3"
+          style={{ width: BUTTON, height: BUTTON, color: pop.kind === "notice_only" ? "var(--color-orange)" : brandColor.claude }}
+          onClick={() => openOn("agents")}
+        >
+          <BrandLogo id="claude" size={13} />
+        </button>
+        <NoticeButton label={t("Close")} onClick={dismissHookPop}>
+          <X size={12} weight="bold" />
+        </NoticeButton>
+      </span>
+    ),
+  };
+}
