@@ -195,8 +195,12 @@ impl DeviceNoticeTracker {
                     if let Some(p) = d.battery {
                         match d.charging {
                             Some(true) => {
-                                tracked.warned_low = false;
-                                tracked.warned_critical = false;
+                                if p > WARNING_LEVEL {
+                                    tracked.warned_low = false;
+                                    tracked.warned_critical = false;
+                                } else if p > CRITICAL_LEVEL {
+                                    tracked.warned_critical = false;
+                                }
                                 if p >= CHARGED_LEVEL {
                                     if !tracked.notified_charged {
                                         tracked.notified_charged = true;

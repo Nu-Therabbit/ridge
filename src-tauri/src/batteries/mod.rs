@@ -515,4 +515,54 @@ mod tests {
         assert_eq!(n2.len(), 1);
         assert_eq!(n2[0].reason, NoticeReason::Charged);
     }
+
+    #[test]
+    fn low_and_critical_notices_do_not_repeat_when_charging_toggles_within_threshold() {
+        let mut tracker = DeviceNoticeTracker::default();
+        let reading = |battery: u8, charging: Option<bool>| {
+            vec![DeviceReading {
+                key: "mac:112233445566".into(),
+                id: "le-1".into(),
+                name: "Mouse".into(),
+                categories: vec!["Input.Mouse".into()],
+                address: "11:22:33:44:55:66".into(),
+                macs: vec!["112233445566".into()],
+                container: None,
+                connected: true,
+                battery: Some(battery),
+                charging,
+            }]
+        };
+
+        assert!(tracker.update(&reading(50, Some(false))).is_empty());
+        let w1 = tracker.update(&reading(20, Some(false)));
+        assert_eq!(w1.len(), 1);
+        assert_eq!(w1[0].reason, NoticeReason::Warning);
+
+        // Plugging in and unplugging at 18% must NOT re-emit Warning.
+        assert!(tracker.update(&reading(18, Some(true))).is_empty());
+        assert!(tracker.update(&reading(18, Some(false))).is_empty());
+
+        // Dropping to 10% emits Critical once.
+        let c1 = tracker.update(&reading(10, Some(false)));
+        assert_eq!(c1.len(), 1);
+        assert_eq!(c1[0].reason, NoticeReason::Critical);
+
+        // Plugging in and unplugging at 8% must NOT re-emit Critical or Warning.
+        assert!(tracker.update(&reading(8, Some(true))).is_empty());
+        assert!(tracker.update(&reading(8, Some(false))).is_empty());
+
+        // Charging to 15% clears critical latch only; unplugging at 15% is silent, dropping to 10% emits Critical.
+        assert!(tracker.update(&reading(15, Some(true))).is_empty());
+        assert!(tracker.update(&reading(15, Some(false))).is_empty());
+        let c2 = tracker.update(&reading(10, Some(false)));
+        assert_eq!(c2.len(), 1);
+        assert_eq!(c2[0].reason, NoticeReason::Critical);
+
+        // Charging above 20% clears low/critical latches; unplugging at 20% emits Warning.
+        assert!(tracker.update(&reading(25, Some(true))).is_empty());
+        let w2 = tracker.update(&reading(20, Some(false)));
+        assert_eq!(w2.len(), 1);
+        assert_eq!(w2[0].reason, NoticeReason::Warning);
+    }
 }
