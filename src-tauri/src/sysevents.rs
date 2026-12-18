@@ -375,7 +375,8 @@ fn run(app: AppHandle) {
                             continue;
                         }
                         let seam = crate::batteries::WinDeviceSeam::from_paired(nodes);
-                        let readings = crate::batteries::merge_and_read(&seam);
+                        let mut readings = crate::batteries::merge_and_read(&seam);
+                        crate::batteries::enrich_estimates(&mut readings, crate::now_ms() as i64);
                         publish_bt_if_current(&worker_gen, gen, || {
                             seed().devices = readings.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
                             if seed_only {

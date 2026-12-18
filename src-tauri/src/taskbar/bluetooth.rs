@@ -10,6 +10,7 @@ use super::bar;
 
 /// One row of the page.
 #[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct BtRow {
     id: String,
     name: String,
@@ -19,6 +20,10 @@ pub struct BtRow {
     battery: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     charging: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_left_mins: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_to_full_mins: Option<u32>,
 }
 
 impl BtRow {
@@ -30,6 +35,8 @@ impl BtRow {
             connected: d.connected,
             battery: d.battery,
             charging: d.charging,
+            time_left_mins: d.time_left_mins,
+            time_to_full_mins: d.time_to_full_mins,
         }
     }
 }
@@ -121,6 +128,18 @@ mod tests {
         seam.devnode.insert("DD0000000004".into(), DevNodeBattery { level: 40, charging: None });
 
         let list: Vec<BtRow> = merge_and_read(&seam).into_iter().map(BtRow::from_reading).collect();
-        assert_eq!(list, [BtRow { id: "x".into(), name: "Pods".into(), categories: vec![], connected: true, battery: Some(40), charging: None }]);
+        assert_eq!(
+            list,
+            [BtRow {
+                id: "x".into(),
+                name: "Pods".into(),
+                categories: vec![],
+                connected: true,
+                battery: Some(40),
+                charging: None,
+                time_left_mins: None,
+                time_to_full_mins: None
+            }]
+        );
     }
 }
