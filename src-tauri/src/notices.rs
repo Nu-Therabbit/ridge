@@ -1192,6 +1192,9 @@ async fn serve(mut pipe: NamedPipeServer, session: u32, served: Arc<Served>, emi
                 turned_off()
             } else if !served.hook_rate.lock().unwrap().allow(now_ms()) {
                 Reply::new("limited", None)
+            } else if h.notify_only {
+                emit(Delivery::Hook(HookIn { id: 0, agent: h.agent, event: h.event, at: now_ms() }));
+                Reply::new("accepted", None)
             } else {
                 wait_for_hook(&mut pipe, h, &served, &emit).await
             }
@@ -1670,5 +1673,26 @@ mod tests {
             assert_eq!(reply.trim(), r#"{"result":"unanswered"}"#, "{request}");
             assert!(closed.load(Ordering::SeqCst), "the question leaves the notch: {request}");
         }
+    }
+
+    #[test]
+    fn pipe_notify_only_hook_delivers_without_taking_a_waiting_slot() {
+        let notify = "{\"hook\":{\"agent\":\"claude-code\",\"timeout\":10,\"notify_only\":true,\"event\":{\"kind\":\"state\",\"phase\":\"working\"}}}\n";
+        let off = exchange(served(Switches { windows: false, cli: true, hooks: false }), notify, |_, _| panic!("hooks off"));
+        assert_eq!(off.trim(), r#"{"result":"off","reason":"turned-off"}"#);
+
+        let s = served(Switches { windows: false, cli: false, hooks: true });
+        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
+        let delivered = Arc::new(AtomicBool::new(false));
+        let saw = delivered.clone();
+        let reply = exchange(s, notify, move |d, _| {
+            if let Delivery::Hook(h) = d {
+                assert_eq!((h.id, h.agent.as_str(), h.event["kind"].as_str()), (0, "claude-code", Some("state")));
+                saw.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(reply.trim(), r#"{"result":"accepted"}"#);
+        assert!(delivered.load(Ordering::SeqCst));
+        drop(held);
     }
 }

@@ -65,6 +65,7 @@ import { t } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
+import { hookPop, hookRequests } from "../features/notices/hooksStore";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL } from "../features/themes/themes";
@@ -109,14 +110,16 @@ export function Notch() {
   const timerFinished = timer.use().finished;
   const tasksDue = dueTasks.use().length > 0;
   const recordingOn = recording.use().phase !== "idle";
-  // A ridge-notify ask: a coding agent waits on the answer.
+  // A ridge-notify ask or agent hook: a coding agent waits on the answer.
   const asking = asks.use().length > 0;
-  const urgent = timerFinished || tasksDue || recordingOn || asking;
+  const hooking = hookRequests.use().length > 0;
+  const urgent = timerFinished || tasksDue || recordingOn || asking || hooking;
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
+  const hookAlert = hookPop.use() !== null;
   const idleLine = !focus && idleStyle === "line";
-  const alert = idleLine && (urgent || statusOn || popped);
+  const alert = idleLine && (urgent || statusOn || popped || hookAlert);
   const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -496,8 +499,11 @@ export function Notch() {
   useEffect(() => {
     if (status === "closed") keyboardFocus(false);
     // A day/night change missed in sleep or across a clock shift shows up on the next open.
-    if (status === "open") refreshTheme();
-  }, [status]);
+    if (status === "open") {
+      refreshTheme();
+      if (tab.id === "hook") keyboardFocus(true);
+    }
+  }, [status, tab.id]);
 
   // Closed for a while → WebView2 may trim memory; back to normal on the first touch
   // (peek), so the hover delay covers paging it back in before the notch opens; not while the closed notch draws a live copy, which

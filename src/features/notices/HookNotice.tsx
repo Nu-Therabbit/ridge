@@ -1,0 +1,92 @@
+import type { ReactNode } from "react";
+import { ArrowRight, Robot, X } from "../../ui/iconset";
+import { BrandLogo, brandColor } from "../../ui/brands";
+import { t } from "../../i18n";
+import { openOn } from "../../notch/nav";
+import { measureText } from "../../notch/row/measure";
+import { NOTICE_BUTTON as BUTTON, NOTICE_BUTTON_PAD as PAD, NoticeButton } from "../../notch/row/NoticeButton";
+import { noticeCard } from "../../notch/row/NoticeCard";
+import type { HookNoticeItem, HookRequest } from "./hooks";
+import { answerHook, dismissHookPop } from "./hooksStore";
+
+const ICON = 16, BUTTON_GAP = 4, LABEL_MAX = 110;
+
+function summary(req: HookRequest): string {
+  if (req.kind === "question") {
+    return req.questions.map((q) => q.question).join(" · ");
+  }
+  return [req.command, req.paths.join(", "), req.preview].filter(Boolean).join(" · ") || req.tool;
+}
+
+/** A pending Claude Code approval or question in the closed notch: opens the interactive view or hands back to the agent. */
+export function hookNotice(req: HookRequest, max: number) {
+  const actionLabel = req.kind === "question" ? t("Answer") : t("Review");
+  const buttons = Math.min(LABEL_MAX, measureText(actionLabel)) + 2 * PAD + BUTTON_GAP + BUTTON;
+  return noticeCard(
+    {
+      key: `hook:${req.id}`,
+      icon: <BrandLogo id="claude" size={ICON} />,
+      hue: "amber",
+      color: brandColor.claude,
+      title: req.kind === "question" ? t("Claude Code · Question") : t("Claude Code · {tool}", { tool: req.tool }),
+      text: summary(req),
+      read: true,
+      onOpen: () => openOn("hook"),
+      actionsWidth: buttons,
+      actions: (
+        <span className="flex" style={{ gap: BUTTON_GAP }}>
+          <NoticeButton wide label={actionLabel} onClick={() => openOn("hook")}>
+            <span className="truncate text-footnote font-medium" style={{ maxWidth: LABEL_MAX }}>
+              {actionLabel}
+            </span>
+          </NoticeButton>
+          <NoticeButton label={t("Hand back")} onClick={() => void answerHook(req.id, null)}>
+            <X size={12} weight="bold" />
+          </NoticeButton>
+        </span>
+      ),
+    },
+    max,
+  );
+}
+
+/** A transient finished, notification, or notice-only card from an agent hook. */
+export function hookPopNotice(pop: HookNoticeItem, max: number) {
+  return noticeCard(
+    {
+      key: `hook-pop:${pop.id}`,
+      icon: <BrandLogo id="claude" size={ICON} />,
+      hue: pop.kind === "notice_only" ? "amber" : "green",
+      color: brandColor.claude,
+      title: pop.title,
+      text: pop.body || undefined,
+      onOpen: () => openOn("agents"),
+      actionsWidth: BUTTON,
+      actions: (
+        <NoticeButton label={t("Close")} onClick={dismissHookPop}>
+          <X size={12} weight="bold" />
+        </NoticeButton>
+      ),
+    },
+    max,
+  );
+}
+
+/** Side-edge column variant for a pending hook request. */
+export function hookColumn(req: HookRequest): { w: number; h: number; draw: () => ReactNode } {
+  return {
+    w: BUTTON,
+    h: ICON + 2 * (BUTTON + BUTTON_GAP),
+    draw: () => (
+      <span className="flex flex-col items-center" style={{ gap: BUTTON_GAP }} title={summary(req)}>
+        <Robot size={ICON} weight="bold" />
+        <NoticeButton label={req.kind === "question" ? t("Answer") : t("Review")} onClick={() => openOn("hook")}>
+          <ArrowRight size={12} weight="bold" />
+        </NoticeButton>
+        <NoticeButton label={t("Hand back")} onClick={() => void answerHook(req.id, null)}>
+          <X size={12} weight="bold" />
+        </NoticeButton>
+      </span>
+    ),
+  };
+}

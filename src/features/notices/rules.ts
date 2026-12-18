@@ -11,9 +11,10 @@ export type Route = "pop" | "history" | "drop";
 export interface NoticeSettings {
   /** Master switch; off by default, since it reads every app's notifications. */
   enabled: boolean;
-  /** Sources: Windows toast notifications and ridge-notify. */
+  /** Sources: Windows toast notifications, ridge-notify, and agent hooks. */
   windows: boolean;
   cli: boolean;
+  hooks: boolean;
   /** Windows' own banners off for the apps seen, so a notice pops up only in the notch. */
   hideBanners: boolean;
   /** A notice with a one-time code shows a Copy code button (otp.ts). It only shows when there is a code, so it is on by default. */
@@ -34,6 +35,7 @@ export const NOTICE_DEFAULTS: NoticeSettings = {
   enabled: false,
   windows: true,
   cli: true,
+  hooks: false,
   hideBanners: false,
   copyCodes: true,
   sound: "off",
@@ -72,6 +74,7 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
     enabled: bool(s.enabled, d.enabled),
     windows: bool(s.windows, d.windows),
     cli: bool(s.cli, d.cli),
+    hooks: bool(s.hooks, d.hooks),
     hideBanners: bool(s.hideBanners, d.hideBanners),
     copyCodes: bool(s.copyCodes, d.copyCodes),
     sound: SOUNDS.includes(s.sound as string) ? (s.sound as NoticeSoundSetting) : d.sound,

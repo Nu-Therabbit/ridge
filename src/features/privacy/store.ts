@@ -21,7 +21,7 @@ let poll: number | undefined;
 
 function syncPolling() {
   const s = settings.get();
-  const needed = s.privacyDots || s.presentation.auto || privacyOnBar(s.taskbar);
+  const needed = s.privacyDots || s.presentation.auto || s.notices.hooks || privacyOnBar(s.taskbar);
   if (needed && poll === undefined) {
     const load = () =>
       void fetchPrivacy().then((next) => {

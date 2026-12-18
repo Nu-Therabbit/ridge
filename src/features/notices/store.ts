@@ -14,6 +14,7 @@ import { addNotice, removeApp, removeNotice, removeToasts, sameKey, type Notice 
 import { rememberApp, route, ruleFor, setRule, type NoticeRule, type NoticeSoundSetting } from "./rules";
 import { applyPart, livePart, nextExpiry, type PartMessage, type ScriptPart } from "./scriptParts";
 import { addAsk, removeAsk, type Ask } from "./asks";
+import { startHookWatch } from "./hooksStore";
 
 /*
  * Live notices: every notice from Rust (`notices://in`) goes through the app's rule, quiet hours and presentation
@@ -289,6 +290,7 @@ export function startNotices() {
   noticeSource.onPart(receivePart);
   noticeSource.onAsk(receiveAsk);
   noticeSource.onAskClosed((id) => asks.set((list) => removeAsk(list, id)));
+  startHookWatch();
   windowShell.onHidden((hidden) => (windowHidden = hidden));
   refreshStatus();
   // A notice on screen goes as soon as presentation mode starts or an app goes fullscreen; open questions go when presenting starts.
@@ -302,12 +304,11 @@ export function startNotices() {
 
   let last = "";
   const apply = () => {
-    const { enabled, windows, cli } = settings.get().notices;
-    const key = `${enabled && windows}|${enabled && cli}`;
+    const { enabled, windows, cli, hooks } = settings.get().notices;
+    const key = `${enabled && windows}|${enabled && cli}|${hooks}`;
     if (key === last) return;
     last = key;
-    // Agent hooks have no switch yet, so the pipe refuses their messages.
-    noticeSource.configure(enabled && windows, enabled && cli, false);
+    noticeSource.configure(enabled && windows, enabled && cli, hooks);
     // Switched off: nothing of what was read stays on screen or in memory, but the action centre is left alone.
     if (!enabled) {
       history.set([]);

@@ -30,6 +30,7 @@ mod file_search;
 mod fps;
 mod map_tiles;
 mod hit_test;
+mod hook_claude;
 #[cfg(windows)]
 mod resources;
 mod idle;

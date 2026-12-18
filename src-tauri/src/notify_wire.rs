@@ -69,6 +69,9 @@ pub struct Hook {
     pub agent: String,
     /// Seconds Ridge keeps the request before answering "no choice".
     pub timeout: u64,
+    /// Fire-and-forget state or notice event: delivered immediately without holding a waiting slot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notify_only: bool,
     /// What the notch shows. The hook command builds it; the pipe only carries it.
     #[serde(default)]
     pub event: serde_json::Value,

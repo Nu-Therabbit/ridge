@@ -27,15 +27,17 @@ test("track gate", () => {
 });
 
 test("priority", () => {
-  const none = { recording: false, timer: false, ask: false, saved: false, status: false, notice: false, quota: false, track: false, calendar: false, reminder: false, breaks: false, whatsnew: false };
-  const all = { recording: true, timer: true, ask: true, saved: true, status: true, notice: true, quota: true, track: true, calendar: true, reminder: true, breaks: true, whatsnew: true };
+  const none = { recording: false, timer: false, hook: false, ask: false, saved: false, status: false, hookPop: false, notice: false, quota: false, track: false, calendar: false, reminder: false, breaks: false, whatsnew: false };
+  const all = { recording: true, timer: true, hook: true, ask: true, saved: true, status: true, hookPop: true, notice: true, quota: true, track: true, calendar: true, reminder: true, breaks: true, whatsnew: true };
   assert.equal(topNotice(all), "recording");
   assert.equal(topNotice({ ...all, recording: false }), "timer");
-  assert.equal(topNotice({ ...all, recording: false, timer: false }), "ask");
-  assert.equal(topNotice({ ...all, recording: false, timer: false, ask: false }), "saved");
-  assert.equal(topNotice({ ...all, recording: false, timer: false, ask: false, saved: false }), "status");
+  assert.equal(topNotice({ ...all, recording: false, timer: false }), "hook");
+  assert.equal(topNotice({ ...all, recording: false, timer: false, hook: false }), "ask");
+  assert.equal(topNotice({ ...all, recording: false, timer: false, hook: false, ask: false }), "saved");
+  assert.equal(topNotice({ ...all, recording: false, timer: false, hook: false, ask: false, saved: false }), "status");
   assert.equal(topNotice({ ...none, timer: true, status: true, notice: true, quota: true, track: true, reminder: true }), "timer");
-  assert.equal(topNotice({ ...none, status: true, notice: true, quota: true, track: true, reminder: true }), "status");
+  assert.equal(topNotice({ ...none, status: true, hookPop: true, notice: true, quota: true, track: true, reminder: true }), "status");
+  assert.equal(topNotice({ ...none, hookPop: true, notice: true, quota: true, track: true, reminder: true }), "hookPop");
   assert.equal(topNotice({ ...none, notice: true, quota: true, track: true, reminder: true }), "notice");
   assert.equal(topNotice({ ...none, quota: true, track: true, reminder: true }), "quota");
   assert.equal(topNotice({ ...none, track: true, calendar: true, reminder: true }), "track");

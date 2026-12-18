@@ -139,10 +139,10 @@ export function NoticesSettings() {
             )}
             {/* ridge-notify is Windows' only. */}
             {<Row icon="code" label="ridge-notify" hint={
-                !n.cli ? t("Für Skripte und Agent-Hooks")
-                : status.pipe ? t("Bereit · für Skripte und Agent-Hooks")
-                : status.pipeFailed ? t("Kanal konnte nicht geöffnet werden · belegt ein anderes Programm den Namen?")
-                : t("Startet …")
+                !n.cli ? t("Notices and questions from your own scripts")
+                : status.pipe ? t("Ready · for your own scripts")
+                : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
+                : t("Starting …")
               }>
               <Switch label="ridge-notify" checked={n.cli} onChange={(cli) => patch(() => ({ cli }))} />
             </Row>}
@@ -151,6 +151,21 @@ export function NoticesSettings() {
             </Row>
           </>
         )}
+      </Group>
+
+      <Group title={t("Agent hooks")} id="settings-hooks">
+        <Row
+          icon="terminal"
+          label={t("Claude Code hooks")}
+          hint={
+            !n.hooks ? t("Show state, finished notices, approvals and questions on the notch even when live notices are off")
+            : status.pipe ? t("Ready · listening for agent hooks")
+            : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
+            : t("Starting …")
+          }
+        >
+          <Switch label={t("Claude Code hooks")} checked={n.hooks} onChange={(hooks) => patch(() => ({ hooks }))} />
+        </Row>
       </Group>
 
       {n.enabled && (

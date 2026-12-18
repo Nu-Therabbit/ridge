@@ -1706,6 +1706,27 @@ export function mockNotice(n: Partial<IncomingNotice>) {
   mockNoticeHandlers.forEach((h) => h(full));
 }
 
+export type HookDecision = "allow" | "deny" | "answer";
+
+export interface HookAnswerItem {
+  selected: string[];
+  text?: string;
+}
+
+export interface HookAnswer {
+  decision: HookDecision;
+  option?: string;
+  reason?: string;
+  answers?: HookAnswerItem[];
+}
+
+export interface HookIn {
+  id: number;
+  agent: string;
+  event: unknown;
+  at: number;
+}
+
 export const noticeSource = {
   configure: (windows: boolean, pipe: boolean, hooks: boolean) => {
     if (isNative) void invoke("notices_configure", { windows, pipe, hooks });
@@ -1796,6 +1817,18 @@ export const noticeSource = {
     if (isNative) void invoke("notices_answer", { id, choice });
     else askAnswers.get(id)?.(choice), askAnswers.delete(id);
   },
+  onHook: (handler: (h: HookIn) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookIn>("notices://hook", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  onHookClosed: (handler: (id: number) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<number>("notices://hook-closed", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  answerHook: (id: number, answer: HookAnswer | null): Promise<boolean> =>
+    isNative ? invoke<boolean>("notices_hook_answer", { id, answer }) : Promise.resolve(true),
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();
