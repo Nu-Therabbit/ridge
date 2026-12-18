@@ -102,11 +102,11 @@ export function ClipboardView() {
   // Vertical wheel → horizontal scroll; the strip comes and goes with an empty history.
   useEffect(() => wheelSideways(scroller.current), [all.length === 0]);
 
-  const pick = async (id: number, paste: boolean) => {
+  const pick = async (id: number, paste: boolean, plain = false) => {
     let pasted = false;
     try {
-      if (paste) pasted = await clipboard.paste(id);
-      else await clipboard.copy(id);
+      if (paste) pasted = await clipboard.paste(id, plain);
+      else await clipboard.copy(id, plain);
     } catch {
       return;
     }
@@ -174,6 +174,9 @@ export function ClipboardView() {
               <div className="absolute top-2 end-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
                 {item.thumbnail && !hidden && (
                   <CardButton label={pasteOn ? t("Einfügen") : t("Kopieren")} icon={pasteOn ? ClipboardText : Copy} onClick={() => void pick(item.id, pasteOn)} />
+                )}
+                {(item.kind === "text" || item.kind === "link") && !hidden && (
+                  <CardButton label={pasteOn ? t("Paste as plain text") : t("Copy as plain text")} icon={TextAa} onClick={() => void pick(item.id, pasteOn, true)} />
                 )}
                 <CardButton label={t("Entfernen")} icon={X} onClick={() => clipboard.remove(item.id)} />
               </div>

@@ -15,6 +15,8 @@ export interface ClipItem {
   folders: number;
   /** Unix time in ms. */
   copiedAt: number;
+  /** Whether this text entry has saved rich formats. */
+  formatted?: boolean;
 }
 
 /** all = clipboard tool on, off = nothing is recorded. */
@@ -37,9 +39,9 @@ interface ClipboardSource {
   /** Opens an image entry's QR code in the browser when it is a web link: Rust reads the code again and opens http or https only (features/clipboard/qr.ts). */
   openQr(id: number): Promise<void>;
   subscribe(listener: () => void): () => void;
-  copy(id: number): Promise<void>;
+  copy(id: number, plain?: boolean): Promise<void>;
   /** Copies, then pastes into the app that had the keyboard before the notch (or the bar's panel) opened. False: there was none, so it is only copied. */
-  paste(id: number): Promise<boolean>;
+  paste(id: number, plain?: boolean): Promise<boolean>;
   remove(id: number): void;
   clear(): void;
   /** What gets recorded (from the enabled tools); drops entries the mode doesn't keep. */
@@ -72,8 +74,8 @@ function createNative(): ClipboardSource {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    copy: (id) => invoke("clipboard_copy", { id }),
-    paste: (id) => invoke<boolean>("clipboard_paste", { id }),
+    copy: (id, plain = false) => invoke("clipboard_copy", { id, plain }),
+    paste: (id, plain = false) => invoke<boolean>("clipboard_paste", { id, plain }),
     preview: (id) => invoke<ClipPreview | null>("clipboard_preview", { id }),
     text: (id) => invoke<string | null>("clipboard_text", { id }),
     read: (id, what) => invoke<string | null>("clipboard_read", { id, what }),
