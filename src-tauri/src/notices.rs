@@ -1,5 +1,6 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/Notices/WindowsNoticeTrigger.cs and src/BrimDeck/Native/WindowsNoticeLog.cs (event log trigger).
-//! Live notices: Windows toast notifications mirrored into the notch, and ridge-notify messages over a per-user pipe.
+//! Live notices: Windows toast notifications mirrored into the notch, and ridge-notify messages (notices, questions from scripts
+//! and agent hooks) over a per-user pipe.
 //!
 //! Windows raises `UserNotificationListener`'s change event only for packaged apps, but its reading calls work for a
 //! desktop program. The push notification service writes an entry to its event log for every toast delivered to this
@@ -22,7 +23,7 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::sync::watch;
 
 use crate::now_ms;
-use crate::notify_wire::{self, Frame, RateLimiter, Reply};
+use crate::notify_wire::{self, Frame, HookAnswer, RateLimiter, Reply};
 
 const POLL: Duration = Duration::from_secs(5);
 /// Entries come in bursts (ten toasts at once give ten entries within milliseconds): one wait covers them.
@@ -47,10 +48,52 @@ pub struct NoticesState {
     awaiting_access: AtomicBool,
     /// The pipe server's generation; a watch so a waiting accept wakes when it changes.
     pipe_gen: watch::Sender<u64>,
-    on: Mutex<(bool, bool)>,
+    on: Mutex<Switches>,
     status: Mutex<Status>,
-    limiter: Arc<Mutex<RateLimiter>>,
-    asks: Arc<Mutex<Asks>>,
+    served: Arc<Served>,
+}
+
+/// What the frontend switched on: the Windows source, ridge-notify for scripts, and agent hooks.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Switches {
+    windows: bool,
+    cli: bool,
+    hooks: bool,
+}
+
+impl Switches {
+    /// The pipe serves scripts and hooks, so it runs while either is on.
+    fn pipe(self) -> bool {
+        self.cli || self.hooks
+    }
+}
+
+/// What the pipe's connections share. Scripts and hooks each have their own rate and their own waiting questions, and
+/// each question list knows whether its kind is switched on.
+struct Served {
+    cli_rate: Mutex<RateLimiter>,
+    hook_rate: Mutex<RateLimiter>,
+    asks: Mutex<Waiting<Vec<String>, String>>,
+    hooks: Mutex<Waiting<(), HookAnswer>>,
+}
+
+impl Default for Served {
+    fn default() -> Self {
+        Served {
+            cli_rate: Mutex::new(RateLimiter::new()),
+            hook_rate: Mutex::new(RateLimiter::new()),
+            asks: Mutex::new(Waiting::new(MAX_ASKS)),
+            hooks: Mutex::new(Waiting::new(MAX_HOOKS)),
+        }
+    }
+}
+
+impl Served {
+    /// Switching a kind off answers its waiting questions with "no choice" and leaves the other kind's alone.
+    fn switch(&self, to: Switches) {
+        self.asks.lock().unwrap().switch(to.cli);
+        self.hooks.lock().unwrap().switch(to.hooks);
+    }
 }
 
 impl Default for NoticesState {
@@ -60,10 +103,9 @@ impl Default for NoticesState {
             windows_tx: Mutex::new(None),
             awaiting_access: AtomicBool::new(false),
             pipe_gen: watch::channel(0).0,
-            on: Mutex::new((false, false)),
+            on: Mutex::default(),
             status: Mutex::new(Status::default()),
-            limiter: Arc::new(Mutex::new(RateLimiter::new())),
-            asks: Arc::default(),
+            served: Arc::default(),
         }
     }
 }
@@ -138,9 +180,22 @@ pub struct AskIn {
 }
 
 /// What one ridge-notify request delivers.
+/// An agent hook's approval or question (`notices://hook`); answered with notices_hook_answer.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookIn {
+    id: u64,
+    agent: String,
+    event: serde_json::Value,
+    at: u64,
+}
+
 enum Delivery {
     Notice(NoticeIn),
     Part(PartIn),
+    Hook(HookIn),
+    /// The hook hung up, its time ran out or hooks were switched off (`notices://hook-closed`).
+    HookClosed(u64),
     Ask(AskIn),
     /// The asker hung up or its time ran out: the question leaves the notch (`notices://ask-closed`).
     AskClosed(u64),
@@ -150,42 +205,68 @@ fn deliver(app: &AppHandle, d: Delivery) {
     let _ = match d {
         Delivery::Notice(n) => app.emit("notices://in", n),
         Delivery::Part(p) => app.emit("notices://part", p),
+        Delivery::Hook(h) => app.emit("notices://hook", h),
+        Delivery::HookClosed(id) => app.emit("notices://hook-closed", id),
         Delivery::Ask(a) => app.emit("notices://ask", a),
         Delivery::AskClosed(id) => app.emit("notices://ask-closed", id),
     };
 }
 
-/// Questions held open beyond this are refused, so pending asks never take every pipe instance from plain notices.
+/// Script questions and hook requests held open beyond these are refused at once. Each kind has its own slots, so long hook
+/// waits never block scripts or the other way round.
 const MAX_ASKS: usize = 8;
+const MAX_HOOKS: usize = 8;
 
-/// Open questions by id, each with its options and the channel its connection waits on. Dropping a sender answers
-/// "no choice".
-#[derive(Default)]
-struct Asks {
-    next: u64,
-    pending: std::collections::BTreeMap<u64, (Vec<String>, tokio::sync::oneshot::Sender<Option<String>>)>,
+#[derive(Debug, PartialEq)]
+enum Refused {
+    Off,
+    Full,
 }
 
-impl Asks {
-    fn add(&mut self, options: Vec<String>) -> Option<(u64, tokio::sync::oneshot::Receiver<Option<String>>)> {
-        if self.pending.len() >= MAX_ASKS {
-            return None;
+/// Open questions of one kind by id, each with what its answer is checked against and the channel its connection waits
+/// on. Dropping a sender answers "no choice".
+struct Waiting<M, A> {
+    on: bool,
+    limit: usize,
+    next: u64,
+    pending: BTreeMap<u64, (M, tokio::sync::oneshot::Sender<Option<A>>)>,
+}
+
+impl<M, A> Waiting<M, A> {
+    fn new(limit: usize) -> Self {
+        Waiting { on: false, limit, next: 0, pending: BTreeMap::new() }
+    }
+
+    fn switch(&mut self, on: bool) {
+        self.on = on;
+        if !on {
+            self.pending.clear();
+        }
+    }
+
+    /// Checked under the same lock as `switch`, so nothing starts waiting after its kind was switched off.
+    fn add(&mut self, meta: M) -> Result<(u64, tokio::sync::oneshot::Receiver<Option<A>>), Refused> {
+        if !self.on {
+            return Err(Refused::Off);
+        }
+        if self.pending.len() >= self.limit {
+            return Err(Refused::Full);
         }
         self.next += 1;
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.pending.insert(self.next, (options, tx));
-        Some((self.next, rx))
+        self.pending.insert(self.next, (meta, tx));
+        Ok((self.next, rx))
     }
 
-    /// Answers and removes a question. The webview may only pick one of its options; None is "no choice". False when the
-    /// question is gone or the choice was not offered (the question then stays).
-    fn answer(&mut self, id: u64, choice: Option<String>) -> bool {
+    /// Answers and removes a question; None is "no choice". False when the question is gone or `fits` refuses the answer
+    /// (the question then stays).
+    fn answer(&mut self, id: u64, answer: Option<A>, fits: impl FnOnce(&M, &A) -> bool) -> bool {
         match self.pending.get(&id) {
-            Some((options, _)) if choice.as_ref().is_none_or(|c| options.contains(c)) => {}
+            Some((meta, _)) if answer.as_ref().is_none_or(|a| fits(meta, a)) => {}
             _ => return false,
         }
         let (_, tx) = self.pending.remove(&id).expect("checked above");
-        tx.send(choice).is_ok()
+        tx.send(answer).is_ok()
     }
 
     /// True when it was still open.
@@ -194,17 +275,43 @@ impl Asks {
     }
 }
 
+impl Served {
+    /// The webview may only pick one of a script question's options.
+    fn answer_ask(&self, id: u64, choice: Option<String>) -> bool {
+        self.asks.lock().unwrap().answer(id, choice, |options, c| options.contains(c))
+    }
+
+    /// An answer too long for one reply line is refused, so the user can shorten it instead of losing it.
+    fn answer_hook(&self, id: u64, answer: Option<HookAnswer>) -> bool {
+        self.hooks.lock().unwrap().answer(id, answer, |_, a| notify_wire::encode(&hook_reply(Some(a.clone()))).is_some())
+    }
+}
+
+fn hook_reply(answer: Option<HookAnswer>) -> Reply {
+    match answer {
+        Some(a) => Reply { hook: Some(a), ..Reply::new("answered", None) },
+        None => Reply::new("unanswered", None),
+    }
+}
+
 /// The user clicked an option (or closed the question: `choice` None).
 #[tauri::command]
 pub fn notices_answer(id: u64, choice: Option<String>, state: State<'_, NoticesState>) -> bool {
-    state.asks.lock().unwrap().answer(id, choice)
+    state.served.answer_ask(id, choice)
 }
 
-/// Switches the two sources. Called by the frontend on start and on every settings change.
+/// The user decided on a hook's request (or handed it back to the agent: `answer` None).
 #[tauri::command]
-pub fn notices_configure(windows: bool, pipe: bool, app: AppHandle, state: State<'_, NoticesState>) {
+pub fn notices_hook_answer(id: u64, answer: Option<HookAnswer>, state: State<'_, NoticesState>) -> bool {
+    state.served.answer_hook(id, answer)
+}
+
+/// Switches the sources. Called by the frontend on start and on every settings change.
+#[tauri::command]
+pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle, state: State<'_, NoticesState>) {
     let mut on = state.on.lock().unwrap();
-    if on.0 != windows {
+    let to = Switches { windows, cli: pipe, hooks };
+    if on.windows != windows {
         let generation = state.windows_gen.fetch_add(1, Ordering::SeqCst) + 1;
         if windows {
             start_windows(&app, generation);
@@ -213,21 +320,21 @@ pub fn notices_configure(windows: bool, pipe: bool, app: AppHandle, state: State
             set_status(&app, |s| s.mode = "off".into());
         }
     }
-    if on.1 != pipe {
+    // Before the server starts or stops: a kind is accepted from its first connection, and one that goes off is answered at once.
+    state.served.switch(to);
+    if on.pipe() != to.pipe() {
         let mut generation = 0;
         state.pipe_gen.send_modify(|g| {
             *g += 1;
             generation = *g;
         });
-        if pipe {
+        if to.pipe() {
             tauri::async_runtime::spawn(pipe_server(app.clone(), generation));
         } else {
-            // Open questions are answered "no choice" at once instead of keeping their callers waiting.
-            state.asks.lock().unwrap().pending.clear();
             set_status(&app, |s| (s.pipe, s.pipe_failed) = (false, false));
         }
     }
-    *on = (windows, pipe);
+    *on = to;
 }
 
 /// The current state. A Windows source that stopped for lack of access starts now if access was granted meanwhile in
@@ -247,7 +354,7 @@ pub fn notices_status(app: AppHandle, state: State<'_, NoticesState>) -> Status 
 fn start_if_on(app: &AppHandle) {
     let state = app.state::<NoticesState>();
     let on = state.on.lock().unwrap();
-    if on.0 {
+    if on.windows {
         let generation = state.windows_gen.fetch_add(1, Ordering::SeqCst) + 1;
         start_windows(app, generation);
     }
@@ -968,7 +1075,7 @@ fn create_pipe(name: &str, descriptor: &Descriptor, first: bool) -> std::io::Res
         ServerOptions::new()
             .first_pipe_instance(first)
             .reject_remote_clients(true)
-            .max_instances(16)
+            .max_instances(MAX_SERVING + 4)
             .create_with_security_attributes_raw(name, &mut attrs as *mut _ as *mut core::ffi::c_void)
     }
 }
@@ -976,8 +1083,7 @@ fn create_pipe(name: &str, descriptor: &Descriptor, first: bool) -> std::io::Res
 async fn pipe_server(app: AppHandle, generation: u64) {
     let state = app.state::<NoticesState>();
     let mut changed = state.pipe_gen.subscribe();
-    let limiter = state.limiter.clone();
-    let asks = state.asks.clone();
+    let served = state.served.clone();
     let stopped =|rx: &watch::Receiver<u64>| *rx.borrow() != generation;
     let failed = |app: &AppHandle| set_status(app, |s| (s.pipe, s.pipe_failed) = (false, true));
     let Some((session, sid)) = notify_wire::identity() else { return failed(&app) };
@@ -1025,10 +1131,9 @@ async fn pipe_server(app: AppHandle, generation: u64) {
                 let Ok(permit) = serving.clone().acquire_owned().await else { break };
                 server = create_pipe(&name, &descriptor, false).ok();
                 let app = app.clone();
-                let limiter = limiter.clone();
-                let asks = asks.clone();
+                let served = served.clone();
                 tauri::async_runtime::spawn(async move {
-                    serve(client, session, limiter, asks, move |d| deliver(&app, d)).await;
+                    serve(client, session, served, move |d| deliver(&app, d)).await;
                     drop(permit);
                 });
             }
@@ -1040,8 +1145,8 @@ async fn pipe_server(app: AppHandle, generation: u64) {
     }
 }
 
-/// Clients served at the same time (pipe instances are capped at 16).
-const MAX_SERVING: usize = 12;
+/// Clients served at the same time: every waiting question of both kinds, and room for short messages beside them.
+const MAX_SERVING: usize = MAX_ASKS + MAX_HOOKS + 4;
 
 /// The logon session of the process at the other end of the pipe.
 fn client_session(pipe: &NamedPipeServer) -> Option<u32> {
@@ -1053,9 +1158,13 @@ fn client_session(pipe: &NamedPipeServer) -> Option<u32> {
     Some(id)
 }
 
-/// One client: one request line, one reply line, within two seconds (an ask's reply waits for the user). A client from
-/// another logon session of the same user (a second sign-in, a service) is refused.
-async fn serve(mut pipe: NamedPipeServer, session: u32, limiter: Arc<Mutex<RateLimiter>>, asks: Arc<Mutex<Asks>>, emit: impl Fn(Delivery)) {
+fn turned_off() -> Reply {
+    Reply::new("off", Some("turned-off"))
+}
+
+/// One client: one request line, one reply line, within two seconds (the reply to an ask or a hook waits for the user). A
+/// client from another logon session of the same user (a second sign-in, a service) is refused.
+async fn serve(mut pipe: NamedPipeServer, session: u32, served: Arc<Served>, emit: impl Fn(Delivery)) {
     if client_session(&pipe) != Some(session) {
         return;
     }
@@ -1077,13 +1186,24 @@ async fn serve(mut pipe: NamedPipeServer, session: u32, limiter: Arc<Mutex<RateL
     let Ok(Some(line)) = tokio::time::timeout(Duration::from_secs(2), read).await else { return };
     let reply = match notify_wire::parse(&line) {
         Err(why) => Reply::new("rejected", Some(why)),
-        Ok(_) if !limiter.lock().unwrap().allow(now_ms()) => Reply::new("limited", None),
+        Ok(notify_wire::Request { hook: Some(h), .. }) => {
+            let on = served.hooks.lock().unwrap().on;
+            if !on {
+                turned_off()
+            } else if !served.hook_rate.lock().unwrap().allow(now_ms()) {
+                Reply::new("limited", None)
+            } else {
+                wait_for_hook(&mut pipe, h, &served, &emit).await
+            }
+        }
+        Ok(_) if !served.asks.lock().unwrap().on => turned_off(),
+        Ok(_) if !served.cli_rate.lock().unwrap().allow(now_ms()) => Reply::new("limited", None),
         Ok(notify_wire::Request { part: Some(p), source, .. }) => {
             let source = source.unwrap_or_else(|| "ridge-notify".into());
             emit(Delivery::Part(PartIn { id: p.id, source, text: p.text, icon: p.icon, progress: p.progress, open: p.open, ttl: p.ttl, clear: p.clear }));
             Reply::new("accepted", None)
         }
-        Ok(r) if r.ask.is_some() => wait_for_answer(&mut pipe, r, &asks, &emit).await,
+        Ok(r) if r.ask.is_some() => wait_for_answer(&mut pipe, r, &served, &emit).await,
         Ok(r) => {
             let name = r.source.clone().unwrap_or_else(|| "ridge-notify".into());
             let notice = NoticeIn {
@@ -1113,11 +1233,32 @@ async fn serve(mut pipe: NamedPipeServer, session: u32, limiter: Arc<Mutex<RateL
     let _ = tokio::time::timeout(Duration::from_secs(1), pipe.read(&mut [0u8; 1])).await;
 }
 
-/// Shows a question and holds the connection until the user answers, the asker hangs up or the time runs out.
-async fn wait_for_answer(pipe: &mut NamedPipeServer, r: notify_wire::Request, asks: &Mutex<Asks>, emit: &impl Fn(Delivery)) -> Reply {
+/// Holds the connection until the question is answered, its kind is switched off, the caller hangs up or the time runs
+/// out. The answer, if any, and whether the question has to be taken off the notch.
+async fn wait<M, A>(pipe: &mut NamedPipeServer, id: u64, answered: tokio::sync::oneshot::Receiver<Option<A>>, waiting: &Mutex<Waiting<M, A>>, timeout: u64) -> (Option<A>, bool) {
+    let mut byte = [0u8; 1];
+    // The client waits exactly its timeout; a little more here only frees a connection whose client hung.
+    let (answer, dropped) = tokio::select! {
+        a = answered => match a {
+            Ok(a) => (a, false),
+            Err(_) => (None, true),
+        },
+        _ = pipe.read(&mut byte) => (None, false),
+        _ = tokio::time::sleep(Duration::from_secs(timeout + 5)) => (None, false),
+    };
+    let still_open = waiting.lock().unwrap().remove(id);
+    (answer, dropped || still_open)
+}
+
+/// Shows a script's question and waits for the user's choice.
+async fn wait_for_answer(pipe: &mut NamedPipeServer, r: notify_wire::Request, served: &Served, emit: &impl Fn(Delivery)) -> Reply {
     let ask = r.ask.expect("an ask");
-    let added = asks.lock().unwrap().add(ask.options.clone());
-    let Some((id, answered)) = added else { return Reply::new("limited", Some("too-many-asks")) };
+    let added = served.asks.lock().unwrap().add(ask.options.clone());
+    let (id, answered) = match added {
+        Ok(added) => added,
+        Err(Refused::Off) => return turned_off(),
+        Err(Refused::Full) => return Reply::new("limited", Some("too-many-asks")),
+    };
     let name = r.source.unwrap_or_else(|| "ridge-notify".into());
     emit(Delivery::Ask(AskIn {
         id,
@@ -1128,21 +1269,31 @@ async fn wait_for_answer(pipe: &mut NamedPipeServer, r: notify_wire::Request, as
         options: ask.options,
         at: now_ms(),
     }));
-    // The client waits exactly its timeout; a little more here only frees a connection whose client hung.
-    let mut byte = [0u8; 1];
-    let choice = tokio::select! {
-        a = answered => a.ok().flatten(),
-        _ = pipe.read(&mut byte) => None,
-        _ = tokio::time::sleep(Duration::from_secs(ask.timeout + 5)) => None,
-    };
-    let still_open = asks.lock().unwrap().remove(id);
-    if still_open {
+    let (choice, close) = wait(pipe, id, answered, &served.asks, ask.timeout).await;
+    if close {
         emit(Delivery::AskClosed(id));
     }
     match choice {
         Some(c) => Reply { choice: Some(c), ..Reply::new("answered", None) },
         None => Reply::new("unanswered", None),
     }
+}
+
+/// Shows a hook's request and waits for the user's decision. With every slot taken the hook hears "no decision" at once, so
+/// its agent asks by itself.
+async fn wait_for_hook(pipe: &mut NamedPipeServer, hook: notify_wire::Hook, served: &Served, emit: &impl Fn(Delivery)) -> Reply {
+    let added = served.hooks.lock().unwrap().add(());
+    let (id, answered) = match added {
+        Ok(added) => added,
+        Err(Refused::Off) => return turned_off(),
+        Err(Refused::Full) => return Reply::new("unanswered", Some("too-many-hooks")),
+    };
+    emit(Delivery::Hook(HookIn { id, agent: hook.agent, event: hook.event, at: now_ms() }));
+    let (answer, close) = wait(pipe, id, answered, &served.hooks, hook.timeout).await;
+    if close {
+        emit(Delivery::HookClosed(id));
+    }
+    hook_reply(answer)
 }
 
 #[cfg(test)]
@@ -1261,66 +1412,127 @@ mod tests {
         assert!(!query(None).contains("UserID"));
     }
 
-    #[test]
-    fn ask_queue() {
-        let mut asks = Asks::default();
-        let opts = |o: &[&str]| o.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let (a, mut ra) = asks.add(opts(&["allow", "deny"])).unwrap();
-        let (b, mut rb) = asks.add(opts(&["yes"])).unwrap();
-        assert!(a < b, "ids rise, so the oldest sorts first");
-        // Only an offered option answers; the question stays open otherwise.
-        assert!(!asks.answer(a, Some("always".into())));
-        assert!(ra.try_recv().is_err() && asks.pending.contains_key(&a));
-        assert!(asks.answer(a, Some("deny".into())));
-        assert_eq!(ra.try_recv().unwrap(), Some("deny".into()));
-        assert!(!asks.answer(a, Some("deny".into())), "answered once");
-        // Closed without a choice.
-        assert!(asks.answer(b, None));
-        assert_eq!(rb.try_recv().unwrap(), None);
-        assert!(!asks.remove(b));
-        // A full queue refuses; clearing it drops the senders, which reads as "no choice" on the other side.
-        let mut waiting: Vec<_> = (0..MAX_ASKS).map(|_| asks.add(opts(&["a"])).unwrap().1).collect();
-        assert!(asks.add(opts(&["a"])).is_none());
-        asks.pending.clear();
-        assert!(waiting.iter_mut().all(|rx| rx.try_recv().is_err()));
-        assert!(asks.add(opts(&["a"])).is_some());
-        // The asker gone: answering fails, removing reports it was open.
-        let (c, rc) = asks.add(opts(&["a"])).unwrap();
-        drop(rc);
-        assert!(!asks.answer(c, Some("a".into())));
-        let (d, _rd) = asks.add(opts(&["a"])).unwrap();
-        assert!(asks.remove(d));
+    fn both() -> Switches {
+        Switches { windows: false, cli: true, hooks: true }
     }
 
-    /// Serves one request line on a real pipe with the user-only descriptor and returns the reply line. `emit` gets the
-    /// deliveries and the shared questions, to answer them as the webview would.
-    fn round_trip(request: &'static [u8], emit: impl Fn(Delivery, &Mutex<Asks>) + Send + Sync + 'static) -> String {
+    fn served(to: Switches) -> Arc<Served> {
+        let s = Arc::new(Served::default());
+        s.switch(to);
+        s
+    }
+
+    fn allow() -> HookAnswer {
+        HookAnswer { decision: notify_wire::Decision::Allow, option: None, reason: None, answers: vec![] }
+    }
+
+    fn opts(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn ask_queue() {
+        let s = served(both());
+        let add = |o: &[&str]| s.asks.lock().unwrap().add(opts(o));
+        let (a, mut ra) = add(&["allow", "deny"]).unwrap();
+        let (b, mut rb) = add(&["yes"]).unwrap();
+        // Only an offered option answers, and only once.
+        assert!(!s.answer_ask(a, Some("always".into())));
+        assert!(ra.try_recv().is_err() && s.asks.lock().unwrap().pending.contains_key(&a));
+        assert!(s.answer_ask(a, Some("deny".into())));
+        assert_eq!(ra.try_recv(), Ok(Some("deny".to_string())));
+        assert!(!s.answer_ask(a, Some("deny".into())), "answered once");
+        // Closing the question is "no choice".
+        assert!(s.answer_ask(b, None));
+        assert_eq!(rb.try_recv(), Ok(None));
+        assert!(!s.asks.lock().unwrap().remove(b));
+        // The asker gone: answering fails, removing reports it was open.
+        let (c, rc) = add(&["a"]).unwrap();
+        drop(rc);
+        assert!(!s.answer_ask(c, Some("a".into())));
+        let (d, _rd) = add(&["a"]).unwrap();
+        assert!(s.asks.lock().unwrap().remove(d));
+    }
+
+    #[test]
+    fn the_pipe_runs_while_either_switch_is_on() {
+        for (cli, hooks, runs) in [(false, false, false), (true, false, true), (false, true, true), (true, true, true)] {
+            assert_eq!(Switches { windows: true, cli, hooks }.pipe(), runs, "cli {cli}, hooks {hooks}");
+        }
+    }
+
+    #[test]
+    fn scripts_and_hooks_wait_in_their_own_slots() {
+        let s = served(both());
+        let asks: Vec<_> = (0..MAX_ASKS).map(|_| s.asks.lock().unwrap().add(opts(&["a"])).unwrap()).collect();
+        assert_eq!(s.asks.lock().unwrap().add(opts(&["a"])).err(), Some(Refused::Full));
+        let hooks: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
+        assert_eq!(s.hooks.lock().unwrap().add(()).err(), Some(Refused::Full));
+        // A freed slot of one kind opens nothing for the other.
+        assert!(s.answer_hook(hooks[0].0, None));
+        assert_eq!(s.asks.lock().unwrap().add(opts(&["a"])).err(), Some(Refused::Full));
+        assert!(s.hooks.lock().unwrap().add(()).is_ok());
+        assert!(MAX_SERVING >= MAX_ASKS + MAX_HOOKS + 4);
+        drop(asks);
+    }
+
+    #[test]
+    fn switching_a_kind_off_answers_only_its_questions() {
+        use tokio::sync::oneshot::error::TryRecvError;
+        let s = served(both());
+        let (_, mut ask) = s.asks.lock().unwrap().add(opts(&["a"])).unwrap();
+        let (_, mut hook) = s.hooks.lock().unwrap().add(()).unwrap();
+        s.switch(Switches { hooks: false, ..both() });
+        assert_eq!(hook.try_recv(), Err(TryRecvError::Closed));
+        assert_eq!(ask.try_recv(), Err(TryRecvError::Empty));
+        assert_eq!(s.hooks.lock().unwrap().add(()).err(), Some(Refused::Off));
+
+        s.switch(both());
+        let (_, mut hook) = s.hooks.lock().unwrap().add(()).unwrap();
+        s.switch(Switches { cli: false, ..both() });
+        assert_eq!(ask.try_recv(), Err(TryRecvError::Closed));
+        assert_eq!(hook.try_recv(), Err(TryRecvError::Empty));
+    }
+
+    #[test]
+    fn a_hook_answer_too_long_for_a_reply_stays_open() {
+        let s = served(both());
+        let (id, mut rx) = s.hooks.lock().unwrap().add(()).unwrap();
+        let typed = |text: String| HookAnswer { decision: notify_wire::Decision::Answer, answers: vec![notify_wire::Answer { selected: vec![], text: Some(text) }], ..allow() };
+        assert!(!s.answer_hook(id, Some(typed("ก".repeat(notify_wire::MAX_FRAME / 3)))));
+        assert!(s.answer_hook(id, Some(typed("ก".repeat(20_000)))));
+        assert!(rx.try_recv().unwrap().is_some());
+    }
+
+    /// Serves one request line on a real pipe with the user-only descriptor and returns the reply line. `emit` gets what
+    /// the server sends to the notch, with the shared state to answer or switch through.
+    fn exchange(served: Arc<Served>, request: &str, emit: impl Fn(Delivery, &Served) + Send + Sync + 'static) -> String {
         use std::io::{BufRead, Write};
-        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let (session, sid) = notify_wire::identity().expect("identity");
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
         static N: AtomicU64 = AtomicU64::new(0);
+        let (session, sid) = notify_wire::identity().unwrap();
+        let descriptor = Descriptor::for_user(&sid).unwrap();
         let name = format!("{}-test-{}-{}", notify_wire::pipe_name(session, &sid), std::process::id(), N.fetch_add(1, Ordering::SeqCst));
-        let descriptor = Descriptor::for_user(&sid).expect("descriptor");
-        let limiter = Arc::new(Mutex::new(RateLimiter::new()));
-        let asks = Arc::new(Mutex::new(Asks::default()));
-        rt.block_on(async {
+        let request = request.to_string();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async move {
             let server = create_pipe(&name, &descriptor, true).expect("first instance");
             assert!(create_pipe(&name, &descriptor, true).is_err(), "a second first instance must fail");
             let task = tokio::spawn(async move {
                 server.connect().await.unwrap();
-                let shared = asks.clone();
-                serve(server, session, limiter, asks, move |d| emit(d, &shared)).await;
+                let shared = served.clone();
+                serve(server, session, served, move |d| emit(d, &shared)).await;
             });
             let client_name = name.clone();
             let reply = tokio::task::spawn_blocking(move || {
-                use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
                 let qos = windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION.0;
                 let mut pipe = std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(qos).open(&client_name).unwrap();
-                // The check ridge-notify makes: the server end runs as this user.
                 let mut pid = 0u32;
                 unsafe { windows::Win32::System::Pipes::GetNamedPipeServerProcessId(windows::Win32::Foundation::HANDLE(pipe.as_raw_handle()), &mut pid) }.unwrap();
+                // The check ridge-notify makes: the server end runs as this user.
                 assert_eq!(notify_wire::pid_token(pid), notify_wire::own_token());
-                pipe.write_all(request).unwrap();
+                pipe.write_all(request.as_bytes()).unwrap();
                 let mut out = String::new();
                 std::io::BufReader::new(pipe).read_line(&mut out).unwrap();
                 out
@@ -1328,22 +1540,37 @@ mod tests {
             .await
             .unwrap();
             task.await.unwrap();
-            reply.trim().to_string()
+            reply
         })
+    }
+
+    const NOTICE: &str = "{\"title\":\"Build\",\"source\":\"CI\",\"progress\":40}\n";
+    const RUN: &str = "{\"command\":\"cargo test\",\"exitCode\":0,\"durationMs\":5}\n";
+    const PART: &str = "{\"part\":{\"id\":\"build\",\"text\":\"Compiling\"}}\n";
+    const ASK: &str = "{\"title\":\"Bash\",\"body\":\"cargo test\",\"source\":\"Agent\",\"ask\":{\"options\":[\"allow\",\"always\",\"deny\"],\"timeout\":30}}\n";
+    const HOOK: &str = "{\"hook\":{\"agent\":\"claude-code\",\"timeout\":30,\"event\":{\"tool\":\"Bash\"}}}\n";
+
+    /// Answers whatever is asked at once: a script's question with "always", a hook with allow.
+    fn answer_all(d: Delivery, s: &Served) {
+        match d {
+            Delivery::Ask(a) => assert!(s.answer_ask(a.id, Some("always".into()))),
+            Delivery::Hook(h) => assert!(s.answer_hook(h.id, Some(allow()))),
+            Delivery::AskClosed(_) | Delivery::HookClosed(_) => panic!("an answered question is not closed again"),
+            _ => {}
+        }
     }
 
     #[test]
     fn pipe_round_trip() {
-        let got = Arc::new(Mutex::new(Vec::<NoticeIn>::new()));
-        let sink = got.clone();
-        let reply = round_trip(b"{\"title\":\"Build\",\"source\":\"CI\",\"progress\":40}\n", move |d, _| {
+        let notices = Arc::new(Mutex::new(Vec::<NoticeIn>::new()));
+        let got = notices.clone();
+        let reply = exchange(served(both()), NOTICE, move |d, _| {
             if let Delivery::Notice(n) = d {
-                sink.lock().unwrap().push(n)
+                got.lock().unwrap().push(n);
             }
         });
-        assert_eq!(reply, r#"{"result":"accepted"}"#);
-        let got = got.lock().unwrap();
-        assert_eq!(got.len(), 1);
+        assert_eq!(reply.trim(), r#"{"result":"accepted"}"#);
+        let got = notices.lock().unwrap();
         assert_eq!((got[0].app_id.as_str(), got[0].title.as_str(), got[0].progress), ("cli:ci", "Build", Some(40.0)));
     }
 
@@ -1351,25 +1578,97 @@ mod tests {
     #[test]
     fn pipe_ask() {
         let shown = Arc::new(Mutex::new(Vec::<AskIn>::new()));
-        let sink = shown.clone();
-        let request = b"{\"title\":\"Bash\",\"body\":\"cargo test\",\"source\":\"Agent\",\"ask\":{\"options\":[\"allow\",\"always\",\"deny\"],\"timeout\":30}}\n";
-        let reply = round_trip(request, move |d, asks| match d {
-            Delivery::Ask(a) => {
-                assert!(asks.lock().unwrap().answer(a.id, Some("always".into())));
-                sink.lock().unwrap().push(a);
+        let seen = shown.clone();
+        let reply = exchange(served(both()), ASK, move |d, s| {
+            if let Delivery::Ask(a) = &d {
+                seen.lock().unwrap().push(a.clone());
             }
-            Delivery::AskClosed(_) => panic!("an answered ask is not closed again"),
-            _ => {}
+            answer_all(d, s);
         });
-        assert_eq!(reply, r#"{"result":"answered","choice":"always"}"#);
+        assert_eq!(reply.trim(), r#"{"result":"answered","choice":"always"}"#);
         let shown = shown.lock().unwrap();
         assert_eq!((shown[0].app_id.as_str(), shown[0].title.as_str(), shown[0].options.len()), ("cli:agent", "Bash", 3));
-        // Closed without a choice.
-        let closed = round_trip(request, |d, asks| {
+        let closed = exchange(served(both()), ASK, |d, s| {
             if let Delivery::Ask(a) = d {
-                asks.lock().unwrap().answer(a.id, None);
+                s.answer_ask(a.id, None);
             }
         });
-        assert_eq!(closed, r#"{"result":"unanswered"}"#);
+        assert_eq!(closed.trim(), r#"{"result":"unanswered"}"#);
+    }
+
+    #[test]
+    fn pipe_accepts_what_its_switches_allow() {
+        let off = r#"{"result":"off","reason":"turned-off"}"#;
+        let accepted = r#"{"result":"accepted"}"#;
+        let asked = r#"{"result":"answered","choice":"always"}"#;
+        let hooked = r#"{"result":"answered","hook":{"decision":"allow"}}"#;
+        let cli_only = Switches { hooks: false, ..both() };
+        let hooks_only = Switches { cli: false, ..both() };
+        let table = [
+            (cli_only, [accepted, accepted, accepted, asked, off]),
+            (hooks_only, [off, off, off, off, hooked]),
+            (both(), [accepted, accepted, accepted, asked, hooked]),
+            (Switches::default(), [off, off, off, off, off]),
+        ];
+        for (switches, expected) in table {
+            for (request, expected) in [NOTICE, RUN, PART, ASK, HOOK].into_iter().zip(expected) {
+                let reply = exchange(served(switches), request, answer_all);
+                assert_eq!(reply.trim(), expected, "cli {}, hooks {}: {request}", switches.cli, switches.hooks);
+            }
+        }
+    }
+
+    #[test]
+    fn pipe_hook_over_its_limit_gets_no_decision_at_once() {
+        let s = served(both());
+        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
+        let start = std::time::Instant::now();
+        let reply = exchange(s.clone(), HOOK, |_, _| panic!("a refused hook is not shown"));
+        assert_eq!(reply.trim(), r#"{"result":"unanswered","reason":"too-many-hooks"}"#);
+        assert!(start.elapsed() < Duration::from_secs(10), "it did not wait for the hook's 30 s");
+        // A script's question still gets in beside them.
+        assert_eq!(exchange(s, ASK, answer_all).trim(), r#"{"result":"answered","choice":"always"}"#);
+        drop(held);
+    }
+
+    #[test]
+    fn pipe_hook_carries_a_long_thai_answer_and_many_answers() {
+        let thai = "ก".repeat(20_000);
+        let typed = thai.clone();
+        let reply = exchange(served(both()), HOOK, move |d, s| {
+            if let Delivery::Hook(h) = d {
+                assert_eq!((h.agent.as_str(), h.event["tool"].as_str()), ("claude-code", Some("Bash")));
+                let answers = vec![notify_wire::Answer { selected: vec![], text: Some(typed.clone()) }];
+                assert!(s.answer_hook(h.id, Some(HookAnswer { decision: notify_wire::Decision::Answer, answers, ..allow() })));
+            }
+        });
+        assert!(reply.ends_with('\n') && reply.len() > 60_000 && reply.len() <= notify_wire::MAX_FRAME);
+        let parsed: Reply = serde_json::from_str(&reply).unwrap();
+        assert_eq!(parsed.hook.unwrap().answers[0].text.as_deref(), Some(thai.as_str()));
+
+        let reply = exchange(served(both()), HOOK, |d, s| {
+            if let Delivery::Hook(h) = d {
+                let answers = (0..40).map(|i| notify_wire::Answer { selected: opts(&["one", "two"]), text: Some(format!("note {i}")) }).collect();
+                assert!(s.answer_hook(h.id, Some(HookAnswer { decision: notify_wire::Decision::Answer, answers, ..allow() })));
+            }
+        });
+        let parsed: Reply = serde_json::from_str(&reply).unwrap();
+        let answers = parsed.hook.unwrap().answers;
+        assert_eq!((answers.len(), answers[39].text.as_deref(), answers[39].selected.len()), (40, Some("note 39"), 2));
+    }
+
+    #[test]
+    fn pipe_questions_get_no_choice_when_the_pipe_stops() {
+        for request in [ASK, HOOK] {
+            let closed = Arc::new(AtomicBool::new(false));
+            let saw = closed.clone();
+            let reply = exchange(served(both()), request, move |d, s| match d {
+                Delivery::Ask(_) | Delivery::Hook(_) => s.switch(Switches::default()),
+                Delivery::AskClosed(_) | Delivery::HookClosed(_) => saw.store(true, Ordering::SeqCst),
+                _ => {}
+            });
+            assert_eq!(reply.trim(), r#"{"result":"unanswered"}"#, "{request}");
+            assert!(closed.load(Ordering::SeqCst), "the question leaves the notch: {request}");
+        }
     }
 }

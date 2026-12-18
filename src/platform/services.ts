@@ -1664,8 +1664,8 @@ export function mockNotice(n: Partial<IncomingNotice>) {
 }
 
 export const noticeSource = {
-  configure: (windows: boolean, pipe: boolean) => {
-    if (isNative) void invoke("notices_configure", { windows, pipe });
+  configure: (windows: boolean, pipe: boolean, hooks: boolean) => {
+    if (isNative) void invoke("notices_configure", { windows, pipe, hooks });
   },
   status: (): Promise<NoticeSourceStatus> =>
     isNative ? invoke<NoticeSourceStatus>("notices_status") : Promise.resolve({ access: "allowed", mode: demo ? "event-log" : "off", pipe: demo, pipeFailed: false }),

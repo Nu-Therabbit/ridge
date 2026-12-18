@@ -1,5 +1,6 @@
 //! The ridge-notify protocol, shared by the app (notices.rs) and the ridge-notify binary (src/bin/ridge-notify.rs).
-//! One JSON object per line, at most MAX_FRAME bytes; the server answers with one reply line.
+//! One JSON object per line; the server answers with one reply line. A request and a reply are each at most MAX_FRAME bytes
+//! of UTF-8, the newline included.
 //! Each side uses only part of this file.
 #![allow(dead_code)]
 
@@ -18,6 +19,8 @@ pub const MAX_PART_TTL: u64 = 24 * 60 * 60;
 /// `ridge-notify ask`: buttons per question and the longest wait for an answer, in seconds.
 pub const MAX_ASK_OPTIONS: usize = 4;
 pub const MAX_ASK_TIMEOUT: u64 = 600;
+/// The longest Ridge keeps an agent hook's approval or question, in seconds.
+pub const MAX_HOOK_TIMEOUT: u64 = 2 * 60 * 60;
 
 /// Icons a custom part or a plugin may name; drawn from Ridge's own set (src/features/plugins/icons.tsx), never loaded from outside.
 pub const ICONS: &[&str] = &[
@@ -55,6 +58,54 @@ pub struct Request {
     /// `ridge-notify ask`: a question with buttons; the reply waits for the user's choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
+    /// An agent hook's approval or question; a kind of its own, never combined with the fields above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<Hook>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Hook {
+    /// The agent that calls ("claude-code"), of [a-z0-9-].
+    pub agent: String,
+    /// Seconds Ridge keeps the request before answering "no choice".
+    pub timeout: u64,
+    /// What the notch shows. The hook command builds it; the pipe only carries it.
+    #[serde(default)]
+    pub event: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Allow,
+    Deny,
+    /// The request was a question; `answers` holds the reply.
+    Answer,
+}
+
+/// What the user decided on a hook's request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HookAnswer {
+    pub decision: Decision,
+    /// An extra option of the agent's own, such as always allow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+    /// Why it was denied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// One per question, in the order the questions came.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<Answer>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Answer {
+    /// The labels picked; several when the question allows it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected: Vec<String>,
+    /// What the user typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -93,14 +144,17 @@ pub struct Reply {
     pub result: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The option id the user picked (`answered`).
+    /// The option id the user picked (`answered` to an ask).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
+    /// The user's decision (`answered` to a hook). A reply to a hook without it means no decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<HookAnswer>,
 }
 
 impl Reply {
     pub fn new(result: &str, reason: Option<&str>) -> Self {
-        Reply { result: result.into(), reason: reason.map(Into::into), choice: None }
+        Reply { result: result.into(), reason: reason.map(Into::into), choice: None, hook: None }
     }
 }
 
@@ -116,6 +170,20 @@ fn check_ask(a: &Ask) -> Result<(), &'static str> {
     }
     if !(1..=MAX_ASK_TIMEOUT).contains(&a.timeout) {
         return Err("ask-timeout");
+    }
+    Ok(())
+}
+
+fn check_hook(r: &Request) -> Result<(), &'static str> {
+    let Some(h) = &r.hook else { return Ok(()) };
+    if (Request { hook: None, ..r.clone() }) != Request::default() {
+        return Err("hook-mixed");
+    }
+    if !option_ok(&h.agent) {
+        return Err("hook-agent");
+    }
+    if !(1..=MAX_HOOK_TIMEOUT).contains(&h.timeout) {
+        return Err("hook-timeout");
     }
     Ok(())
 }
@@ -151,6 +219,11 @@ pub fn take_line(buf: &[u8]) -> Frame {
 /// tab are removed (they could reorder or hide text in the notch).
 pub fn parse(line: &[u8]) -> Result<Request, &'static str> {
     let mut r: Request = serde_json::from_slice(line).map_err(|_| "invalid-json")?;
+    // Before anything is trimmed away: a hook message carries nothing but its hook.
+    if r.hook.is_some() {
+        check_hook(&r)?;
+        return Ok(r);
+    }
     // A question is answered for its whole text, so one that would be cut is refused: the caller then falls back to
     // its own prompt instead of the user approving words they never saw.
     if r.ask.is_some() {
@@ -424,6 +497,67 @@ mod tests {
         assert!(option_ok("always-allow") && !option_ok("") && !option_ok("é"));
         let reply: Reply = serde_json::from_str(r#"{"result":"answered","choice":"deny"}"#).unwrap();
         assert_eq!(reply.choice.as_deref(), Some("deny"));
+    }
+
+    #[test]
+    fn hooks() {
+        let r = parse(br#"{"hook":{"agent":"claude-code","timeout":1800,"event":{"tool":"Bash","command":"cargo test"}}}"#).unwrap();
+        let h = r.hook.clone().unwrap();
+        assert_eq!((h.agent.as_str(), h.timeout, h.event["command"].as_str()), ("claude-code", 1800, Some("cargo test")));
+        let line = encode(&r).unwrap();
+        assert_eq!(parse(&line[..line.len() - 1]).unwrap(), r);
+        let hook = |agent: &str, timeout: u64| parse(format!(r#"{{"hook":{{"agent":"{agent}","timeout":{timeout}}}}}"#).as_bytes());
+        assert!(hook("codex", MAX_HOOK_TIMEOUT).is_ok());
+        assert_eq!(hook("", 10), Err("hook-agent"));
+        assert_eq!(hook("Claude Code", 10), Err("hook-agent"));
+        assert_eq!(hook("codex", 0), Err("hook-timeout"));
+        assert_eq!(hook("codex", MAX_HOOK_TIMEOUT + 1), Err("hook-timeout"));
+        // One kind per message: a hook never rides on a notice, a part or an ask.
+        for extra in [r#""title":"t""#, r#""title":"  ""#, r#""body":"b""#, r#""command":"ls""#, r#""part":{"id":"a","text":"x"}"#, r#""ask":{"options":["a"],"timeout":5}"#] {
+            assert_eq!(parse(format!(r#"{{{extra},"hook":{{"agent":"codex","timeout":5}}}}"#).as_bytes()), Err("hook-mixed"), "{extra}");
+        }
+    }
+
+    #[test]
+    fn hook_replies() {
+        let answer = |text: String| Reply {
+            hook: Some(HookAnswer { decision: Decision::Answer, option: None, reason: None, answers: vec![Answer { selected: vec![], text: Some(text) }] }),
+            ..Reply::new("answered", None)
+        };
+        // A long typed answer in Thai is three bytes a character.
+        let thai = answer("ก".repeat(20_000));
+        let line = encode(&thai).unwrap();
+        assert!(line.len() > 60_000 && line.len() <= MAX_FRAME);
+        assert_eq!(take_line(&line), Frame::Line(line[..line.len() - 1].to_vec()));
+        assert_eq!(serde_json::from_slice::<Reply>(&line).unwrap(), thai);
+        // The limit counts the newline.
+        let around = |len: usize| encode(&answer("a".repeat(len)));
+        let overhead = around(0).unwrap().len();
+        assert_eq!(around(MAX_FRAME - overhead).unwrap().len(), MAX_FRAME);
+        assert!(around(MAX_FRAME - overhead + 1).is_none());
+
+        let many = Reply {
+            hook: Some(HookAnswer {
+                decision: Decision::Answer,
+                option: None,
+                reason: None,
+                answers: (0..40).map(|i| Answer { selected: vec![format!("first {i}"), format!("second {i}")], text: (i % 2 == 0).then(|| format!("note {i}")) }).collect(),
+            }),
+            ..Reply::new("answered", None)
+        };
+        assert_eq!(serde_json::from_slice::<Reply>(&encode(&many).unwrap()).unwrap(), many);
+        let deny: Reply = serde_json::from_str(r#"{"result":"answered","hook":{"decision":"deny","reason":"not on main"}}"#).unwrap();
+        assert_eq!(deny.hook.unwrap(), HookAnswer { decision: Decision::Deny, option: None, reason: Some("not on main".into()), answers: vec![] });
+    }
+
+    /// Scripts read these bytes; the hook kind changed nothing about them.
+    #[test]
+    fn ask_replies_are_unchanged() {
+        let answered = Reply { choice: Some("deny".into()), ..Reply::new("answered", None) };
+        assert_eq!(encode(&answered).unwrap(), b"{\"result\":\"answered\",\"choice\":\"deny\"}\n");
+        assert_eq!(encode(&Reply::new("unanswered", None)).unwrap(), b"{\"result\":\"unanswered\"}\n");
+        let ask = Request { title: Some("Run?".into()), ask: Some(Ask { options: vec!["allow".into()], timeout: 5 }), ..Default::default() };
+        assert_eq!(encode(&ask).unwrap(), b"{\"title\":\"Run?\",\"ask\":{\"options\":[\"allow\"],\"timeout\":5}}\n");
     }
 
     #[test]

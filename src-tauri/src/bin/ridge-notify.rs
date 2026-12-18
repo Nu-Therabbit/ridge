@@ -432,24 +432,31 @@ fn exchange(request: &Request, wait: Duration) -> Result<Option<Reply>, u8> {
     // Read on a thread so a Ridge that hangs cannot hold the caller (a hook, a build script) for long.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 512];
-        while let Ok(n) = pipe.read(&mut chunk) {
-            if n == 0 {
-                break;
-            }
-            buf.extend_from_slice(&chunk[..n]);
-            if buf.contains(&b'\n') || buf.len() > 4096 {
-                break;
-            }
-        }
-        let _ = tx.send(buf);
+        let _ = tx.send(read_reply(&mut pipe));
     });
     let Ok(buf) = rx.recv_timeout(wait) else { return Ok(None) };
     Ok(match notify_wire::take_line(&buf) {
         notify_wire::Frame::Line(l) => serde_json::from_slice::<Reply>(&l).ok(),
         _ => None,
     })
+}
+
+#[cfg(windows)]
+/// Reads up to the reply's newline, and no further than a reply may be long.
+fn read_reply(from: &mut impl Read) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = match from.read(&mut chunk) {
+            Ok(0) | Err(_) => return buf,
+            Ok(n) => n,
+        };
+        let seen = buf.len();
+        buf.extend_from_slice(&chunk[..n]);
+        if buf[seen..].contains(&b'\n') || buf.len() >= notify_wire::MAX_FRAME {
+            return buf;
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -522,6 +529,42 @@ fn outcome(args: &[String], raw: &[std::ffi::OsString]) -> ExitCode {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    /// A pipe hands a reply over in pieces, and one piece can end inside a character.
+    struct Pieces<'a>(&'a [u8]);
+    impl Read for Pieces<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.len().min(out.len()).min(1000);
+            out[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_reply_is_read_up_to_its_newline() {
+        let reply = Reply {
+            hook: Some(notify_wire::HookAnswer {
+                decision: notify_wire::Decision::Answer,
+                option: None,
+                reason: None,
+                answers: vec![notify_wire::Answer { selected: vec![], text: Some("ก".repeat(20_000)) }],
+            }),
+            ..Reply::new("answered", None)
+        };
+        let line = notify_wire::encode(&reply).unwrap();
+        let read = read_reply(&mut Pieces(&line));
+        let notify_wire::Frame::Line(l) = notify_wire::take_line(&read) else { panic!("no line in {} bytes", read.len()) };
+        assert_eq!(serde_json::from_slice::<Reply>(&l).unwrap(), reply);
+    }
+
+    #[test]
+    fn a_reply_without_a_newline_is_given_up_at_the_limit() {
+        let endless = vec![b'x'; notify_wire::MAX_FRAME * 3];
+        let read = read_reply(&mut Pieces(&endless));
+        assert!(read.len() >= notify_wire::MAX_FRAME && read.len() < notify_wire::MAX_FRAME + 4096);
+        assert_eq!(notify_wire::take_line(&read), notify_wire::Frame::TooLong);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
