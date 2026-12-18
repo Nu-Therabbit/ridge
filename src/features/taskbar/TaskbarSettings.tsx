@@ -5,12 +5,11 @@ import { CaretDown } from "../../ui/iconset";
 import { design } from "../../design/design";
 import { springs } from "../../design/motion";
 import { t } from "../../i18n";
-import { update } from "../../lib/update";
 import { liveSupport } from "../../notch/glass/live";
 import { nav } from "../../notch/nav";
 import type { PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
-import { isNative, noWinApis } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { build, taskbar, type KeysStatus } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { CrestMark } from "../../ui/CrestMark";
@@ -42,7 +41,7 @@ export function useTaskbarShown(): boolean {
   const demo = demoBarOffered.use();
   const [offered, setOffered] = useState(false);
   useEffect(() => void build.info().then((b) => setOffered(b.taskbar)), []);
-  return taskbarShown({ native: isNative, mac: noWinApis, dev: import.meta.env.DEV, offered, enabled, demo });
+  return taskbarShown({ native: isNative, dev: import.meta.env.DEV, offered, enabled, demo });
 }
 
 /** The bar's zones, physical: left stays left in a right-to-left language. */
@@ -62,8 +61,6 @@ const APPS_ON_LABEL: Record<AppsOn, string> = { all: "Allen Taskleisten", main: 
 export function TaskbarSwitch() {
   const enabled = settings.use().taskbar.enabled;
   const paused = coexistencePaused.use();
-  // A Store package runs nothing as it is uninstalled, so nothing gives Windows' taskbar back then (taskbar/explorer.rs).
-  const store = update.use().store;
   return (
     <Row
       icon="dock_to_bottom"
@@ -75,11 +72,6 @@ export function TaskbarSwitch() {
             <span className="mt-1 flex items-start gap-1 text-caution">
               <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
               {t("Pausiert, solange Crest läuft")}
-            </span>
-          )}
-          {store && (
-            <span className="mt-1 block">
-              {t("Schalte die Leiste aus, bevor du Ridge deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus")}
             </span>
           )}
         </>
@@ -94,8 +86,6 @@ export function TaskbarSwitch() {
 export function TaskbarGeneral() {
   const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
   const paused = coexistencePaused.use();
-  // The Store package cannot hand the Windows keys to the bar (Rust keys.rs): no switch there.
-  const store = update.use().store;
   // Bars that stay up with auto-hide on (Rust front.rs `stays_up`), read as the page opens and when the switch changes.
   const [blocked, setBlocked] = useState(0);
   useEffect(() => void taskbar.slideBlocked().then(setBlocked, () => {}), [autoHide]);
@@ -175,31 +165,29 @@ export function TaskbarGeneral() {
           />
         </Row>
       )}
-      {!store && (
-        <Row
-          icon="keyboard"
-          label={t("Windows-Tasten auf der Leiste")}
-          hint={
-            <>
-              {t("Win+1 bis Win+9 und Win+0 öffnen die Apps der Leiste, Win+T springt zu ihren Apps und Win+B zum Infobereich. Beim Ein- und Ausschalten startet der Windows-Explorer neu, offene Explorer-Fenster können sich dabei schließen")}
-              {paused && (
-                <span className="mt-1 flex items-start gap-1 text-caution">
-                  <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
-                  {t("Pausiert, solange Crest läuft")}
-                </span>
-              )}
-              {enabled && winKeys && keysNote && (
-                <span className="mt-1 flex items-start gap-1 text-caution">
-                  <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
-                  {keysNote}
-                </span>
-              )}
-            </>
-          }
-        >
-          <Switch label={t("Windows-Tasten auf der Leiste")} checked={winKeys} onChange={(on) => setTaskbar({ winKeys: on })} />
-        </Row>
-      )}
+      <Row
+        icon="keyboard"
+        label={t("Windows-Tasten auf der Leiste")}
+        hint={
+          <>
+            {t("Win+1 bis Win+9 und Win+0 öffnen die Apps der Leiste, Win+T springt zu ihren Apps und Win+B zum Infobereich. Beim Ein- und Ausschalten startet der Windows-Explorer neu, offene Explorer-Fenster können sich dabei schließen")}
+            {paused && (
+              <span className="mt-1 flex items-start gap-1 text-caution">
+                <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
+                {t("Pausiert, solange Crest läuft")}
+              </span>
+            )}
+            {enabled && winKeys && keysNote && (
+              <span className="mt-1 flex items-start gap-1 text-caution">
+                <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
+                {keysNote}
+              </span>
+            )}
+          </>
+        }
+      >
+        <Switch label={t("Windows-Tasten auf der Leiste")} checked={winKeys} onChange={(on) => setTaskbar({ winKeys: on })} />
+      </Row>
       <Row icon="desktop_windows" label={t("Auf allen Bildschirmen anzeigen")}>
         <Switch label={t("Auf allen Bildschirmen anzeigen")} checked={allScreens} onChange={(on) => setTaskbar({ allScreens: on })} />
       </Row>
@@ -482,7 +470,7 @@ export function TaskbarLook() {
   const theme = activeTheme.use();
   const appDesign = design.use();
   // The glass's switch only where the live glass can run (src/notch/glass/live.ts), as in Notch → Themes.
-  const support = liveSupport.use(), live = !noWinApis && support?.supported === true;
+  const support = liveSupport.use(), live = support?.supported === true;
   // How much of the screen behind shows, as the notch's Transparency says it: the surface's veil (look.ts barVeil) on the Notch
   // surface's Dark tokens, unless the theme colours the closed notch too (useBarSurface).
   const veils = themeVeils(surface === "notch" && !theme.closedNotch ? darkInk() : theme.vars);

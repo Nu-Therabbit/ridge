@@ -1,12 +1,10 @@
 import { createStore, setAside } from "../lib/store";
 import type { LinePeek } from "../notch/preview";
-import { isMac, isLinux, noWinApis } from "../platform/native";
 import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
 import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
 import { normalizeFocusSound, type FocusSound } from "../features/timer/focusSound";
-import { WATER_DEFAULTS, normalizeWater, type WaterConfig } from "../features/water/water";
 import { BRIGHTNESS_STEP_DEFAULT, normalizeBrightnessStep, type BrightnessStep } from "../features/overview/brightness";
 import { normalizeOverviewPowerButtons, type OverviewPowerButton } from "../features/overview/powerActions";
 import { OVERVIEW_PARTS_DEFAULT, normalizeOverviewParts, type OverviewParts } from "../features/overview/parts";
@@ -26,7 +24,6 @@ import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
-import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { BASES } from "../features/convert/rates";
 
 
@@ -92,8 +89,6 @@ export interface Settings {
   gaming: { mode: "off" | "fullscreen" | "on" };
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
-  /** Discord call in the notch (local RPC, on = Discord tool enabled). The client secret is stored with the secrets. */
-  discord: { clientId: string };
   alarm: { sound: AlarmSound; volume: number; duration: AlarmDuration };
   /** Interface language: "system" follows Windows (English when it is not one of src/i18n/core.ts). */
   lang: LanguageSetting;
@@ -105,13 +100,13 @@ export interface Settings {
    * `hideFromCapture`: Ridge's windows stay out of other apps' screen sharing and recordings (src-tauri sharing.rs), off by default.
    */
   presentation: { manual: boolean; auto: boolean; hideFromCapture: boolean };
-  /** Check for a new version every 4 hours, anonymously (installs only on click). `count`: the anonymous daily count (src/lib/dailyCount.ts). */
-  updates: { auto: boolean; count: boolean };
+  /** Check for a new version every 4 hours (installs only on click). */
+  updates: { auto: boolean };
   /** Look of the big countdown in the Timer tool and the detached timer window; background sound while a focus timer runs, volume 0 to 1. */
   timer: { look: TimerLook; clockLook: ClockLook; color: LookColor; clockColor: LookColor; focusSound: FocusSound; focusVolume: number; longBreak: boolean };
-  /** To-do reminders (sound), dates in plain words in the new-task field, the water reminder and the quote line in Overview. */
+  /** To-do reminders (sound), dates in plain words in the new-task field, and Overview. */
   /** `search`: Overview's web search line and its engine, or "off". `overview`: which of Overview's other parts show (overview/parts.ts). */
-  productivity: { reminderSound: boolean; nlDates: boolean; quotes: boolean; search: SearchSetting; water: WaterConfig; overview: OverviewParts; overviewPowerButtons: OverviewPowerButton[] };
+  productivity: { reminderSound: boolean; nlDates: boolean; search: SearchSetting; overview: OverviewParts; overviewPowerButtons: OverviewPowerButton[] };
   /**
    * Music: the lyrics panel in Now Playing is open; the Song title part shows the current lyric line; the closed notch
    * shows only cover and line while synced lyrics play; the player shown whatever else plays (media app ID, null = automatic).
@@ -160,13 +155,6 @@ export interface Settings {
    * `hotkeyOffer`: the opt-in under the tiles, until its × hides it for good (the switch stays in Settings).
    */
   launcher: { favorites: Favorite[] | null; hotkeys: boolean; hotkeyOffer: boolean; iconSize: LauncherIconSize; names: boolean };
-  /** GitHub activity: the public username. An optional token is stored with the secrets. */
-  /** `repo`: the repo the GitHub widget's Overview reads (`owner/name`); empty for all of `user`'s own. */
-  github: { user: string; repo: string };
-  /** LeetCode activity: the public username. */
-  leetcode: { user: string };
-  /** The zone the bar's Cloudflare widget reads, with its name and account for the dashboard and the Workers; the token is with the secrets. */
-  cloudflare: CloudflareZone;
   /** Calendar: ICS links and CalDAV accounts (the link or app password is stored with the secrets), the notice before an event, the next-event part's horizon. */
   calendar: CalendarSettings;
   /** Live notices: Windows notifications and ridge-notify in the closed notch, with per-app rules and quiet hours. */
@@ -197,8 +185,6 @@ export interface Settings {
   translate: { target: string };
   /** Ridge's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
-  /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
-  screenTime: { on: boolean };
 }
 
 const defaults: Settings = {
@@ -216,14 +202,13 @@ const defaults: Settings = {
   closedSize: CLOSED_SIZE_DEFAULTS,
   gaming: { mode: "off" },
   privacyDots: false,
-  discord: { clientId: "" },
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
   lang: "system",
   units: regionUnits(),
   presentation: { manual: false, auto: true, hideFromCapture: false },
-  updates: { auto: true, count: false },
+  updates: { auto: true },
   timer: { look: "clean", clockLook: "standard", color: "orange", clockColor: "white", focusSound: "off", focusVolume: 0.3, longBreak: false },
-  productivity: { reminderSound: true, nlDates: true, quotes: false, search: "off", water: WATER_DEFAULTS, overview: OVERVIEW_PARTS_DEFAULT, overviewPowerButtons: normalizeOverviewPowerButtons(undefined) },
+  productivity: { reminderSound: true, nlDates: true, search: "off", overview: OVERVIEW_PARTS_DEFAULT, overviewPowerButtons: normalizeOverviewPowerButtons(undefined) },
   music: {
     lyricsOpen: false,
     titleLyrics: false,
@@ -247,9 +232,6 @@ const defaults: Settings = {
   themes: THEME_DEFAULTS,
   system: { colors: "calm", gpu: "", gpuIndex: 0, sort: "cpu", interval: 1, rowInterval: "auto", allGpus: false },
   launcher: { favorites: null, hotkeys: false, hotkeyOffer: true, iconSize: "medium", names: true },
-  github: { user: "", repo: "" },
-  leetcode: { user: "" },
-  cloudflare: { zone: "", zoneName: "", account: "" },
   calendar: CALENDAR_DEFAULTS,
   notices: NOTICE_DEFAULTS,
   behavior: WINDOW_DEFAULTS,
@@ -263,7 +245,6 @@ const defaults: Settings = {
   noteLists: false,
   translate: { target: "" },
   taskbar: TASKBAR_DEFAULTS,
-  screenTime: { on: false },
 };
 
 /** °F and 12 h where the Windows region uses them (US & co.), otherwise °C and 24 h. */
@@ -305,9 +286,9 @@ try {
   settings.set(defaults);
 }
 
-/** Ridge's bar is on. Windows only: a Mac, which has no bar, never reads it on from a restored backup. */
+/** Ridge's bar is on. */
 export function barOn(s: Settings): boolean {
-  return s.taskbar.enabled && !noWinApis;
+  return s.taskbar.enabled;
 }
 
 /** The screen edge Ridge's bar takes while it is on, null while it is off. */
@@ -329,12 +310,17 @@ interface Removed {
   wallpapers?: unknown;
   files?: unknown;
   pomelo?: unknown;
+  discord?: unknown;
+  github?: unknown;
+  leetcode?: unknown;
+  cloudflare?: unknown;
+  screenTime?: unknown;
 }
 
 /** A base currency Ridge offers, or "" for the region's. */
 const normalizeBase = (b: unknown): string => (typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "");
 
-function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, ...s }: Settings & Removed): Settings {
+function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Tools Ridge no longer has go, plugins' (`plugin:<id>`) among them.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id));
@@ -355,27 +341,25 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
     currency: { base: normalizeBase(s.currency ? s.currency.base : trading?.base) },
     usage: { ...defaults.usage, ...s.usage },
     aiUsage: normalizeCards(s.aiUsage),
-    // A saved y that is not a finite number (null, a string) would place the capsule nowhere; a Mac has no Follow or All modes (an older build offered them).
+    // A saved y that is not a finite number (null, a string) would place the capsule nowhere.
     display: {
       ...defaults.display,
       ...s.display,
       focusStyle: s.display?.focusStyle === "line" ? "line" : "dim",
-      // Linux has no click-through to go with it (the pointer is not polled there, see linux/input.rs).
-      focusClicks: !isLinux && s.display?.focusClicks === true,
+      focusClicks: s.display?.focusClicks === true,
       lineColor: normalizeLineColor(s.display?.lineColor),
       linePeek: s.display?.linePeek === "notch" || s.display?.linePeek === "capsule" ? s.display.linePeek : "line",
       keepMotion: s.display?.keepMotion === true,
       bounce: s.display?.bounce !== false,
       brightnessAll: s.display?.brightnessAll === true,
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
-      y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode) },
+      y: fitCapsuleTop(s.display?.y), monitorMode: normalizeMonitorMode(s.display?.monitorMode) },
     gaming: { ...defaults.gaming, ...s.gaming },
-    discord: { ...defaults.discord, ...s.discord },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
     presentation: { ...defaults.presentation, ...s.presentation },
-    updates: { ...defaults.updates, ...s.updates },
+    updates: { auto: s.updates?.auto ?? defaults.updates.auto },
     timer: {
       ...defaults.timer,
       ...s.timer,
@@ -387,11 +371,10 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       longBreak: s.timer?.longBreak === true,
     },
     productivity: {
-      ...defaults.productivity,
-      ...s.productivity,
+      reminderSound: s.productivity?.reminderSound ?? defaults.productivity.reminderSound,
+      nlDates: s.productivity?.nlDates ?? defaults.productivity.nlDates,
       search: normalizeSearch(s.productivity?.search),
-      water: normalizeWater(s.productivity?.water),
-      overview: normalizeOverviewParts(s.productivity?.overview, isMac),
+      overview: normalizeOverviewParts(s.productivity?.overview),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
     music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
@@ -406,9 +389,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
       iconSize: normalizeIconSize(s.launcher?.iconSize),
       names: s.launcher?.names !== false,
     },
-    github: { ...defaults.github, ...s.github, repo: typeof s.github?.repo === "string" ? s.github.repo : "" },
-    leetcode: { ...defaults.leetcode, ...s.leetcode },
-    cloudflare: normalizeCloudflare(s.cloudflare),
     calendar: normalizeCalendar(s.calendar),
     capture: { ...defaults.capture, ...s.capture },
     recorder: { ...defaults.recorder, ...s.recorder },
@@ -423,7 +403,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
     setup: { done: s.setup ? s.setup.done === true : true },
     taskbar: normalizeTaskbar(s.taskbar),
     // Only an explicit true records: the switch is the consent.
-    screenTime: { on: s.screenTime?.on === true },
   });
 }
 

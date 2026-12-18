@@ -10,7 +10,6 @@ import { closedLive } from "./ClosedResize";
 import { focusMode } from "./focus";
 import { spotFor } from "./follow";
 import { roomMonitors, roomReach } from "./room";
-import { noWinApis } from "../platform/native";
 import { monitorMetrics, monitors, placedMonitor, reloadMonitor, sharedSpan } from "./monitor";
 import { viewZoom } from "./viewZoom";
 import { holdOpen, type NotchStatus } from "./useNotchState";
@@ -54,8 +53,7 @@ export function windowY(y = pageCss(settings.get().display.y)): number {
 /** The window's length along its edge for the closed sizes (collapsed.ts) on the notch's monitor, in CSS px; `stale` as in applyDisplay. */
 export function windowLength(dock = settings.get().dock, stale = 1): number {
   const s = settings.get(), m = monitorMetrics(), style = shownStyle(s), side = across(edgeOf(style, dock));
-  const pet = s.closed.pet;
-  return windowAlong({ ...s.closedSize, ...closedLive.get() }, style, side, sharedSpan(side ? m.height : m.width, side) / stale, pet.id ? pet.size : 0);
+  return windowAlong({ ...s.closedSize, ...closedLive.get() }, style, side, sharedSpan(side ? m.height : m.width, side) / stale);
 }
 
 /** What Rust places the window by, beyond the saved display settings; for noticing changes. With "all" every monitor counts. */
@@ -70,7 +68,7 @@ export const placementKey = () => {
  * when it is saved.
  */
 export function roomStrips(s = settings.get()): { monitor: string; reach: number; top: boolean }[] {
-  if (noWinApis || !s.behavior.keepRoom) return [];
+  if (!s.behavior.keepRoom) return [];
   const style = s.display.idleStyle, edge = edgeOf(style, s.dock), all = monitors.get();
   const capsuleTop = pageCss(s.display.y), lineTop = pageCss(s.closedSize.lineTop);
   return roomMonitors(s.display.monitorMode, placedMonitor(), all).flatMap((name) => {

@@ -26,7 +26,6 @@ import { settings } from "../../settings/store";
 import { LiveArtwork } from "../../features/now-playing/LiveActivity";
 import { Equalizer, RELEASE_CAPTURE_MS } from "../../features/now-playing/Equalizer";
 import { timer } from "../../features/timer/store";
-import { useDiscordCall } from "../../features/discord/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
@@ -40,12 +39,8 @@ import { RING, Ring, ringProps, ringProviders } from "./parts/Rings";
 import { ReadingView, readingWidth, useReadings } from "./parts/Readings";
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
-import { DISCORD_WIDTH, DiscordPart } from "./parts/DiscordPart";
-import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
-import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { useBtPart } from "./parts/BtPart";
-import { isMac } from "../../platform/native";
 
 interface Line { id: string; w: number; h: number; draw: () => ReactNode }
 
@@ -59,7 +54,7 @@ const TONE: Record<StatusAlert["tone"], string> = { normal: "var(--color-label)"
 /**
  * The notice as an icon on its own line (the notice text is too wide for a column), by the same priority as NoticeLayer: a finished
  * timer's alarm, which dismisses it (after a running recording: its dot, time, pause and stop); the status alert's icon; a live notice's app logo; a due to-do's alarm, which opens the To-dos.
- * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, download, quota, track, calendar and water notices stay off the column.
+ * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, quota, track and calendar notices stay off the column.
  */
 function useNoticeLine(): Line | null {
   const finished = timer.use().finished;
@@ -72,7 +67,7 @@ function useNoticeLine(): Line | null {
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
-  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, ask: !!ask, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false });
+  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, ask: !!ask, saved: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, whatsnew: false });
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
@@ -170,7 +165,7 @@ function useNoticeLine(): Line | null {
 /**
  * The closed notch's content on a side edge: the row's parts one below the other, each centred on its own line, in the row's order with
  * the cover first and the privacy dots last, under the notice line if there is one. The song title is left out: a scrolling title does
- * not fit across a column, and neither does a lyric line, the next event or the downloads, so the title's lyric mode and the lyrics-only notch keep the column as it is.
+ * not fit across a column, and neither does a lyric line or the next event, so the title's lyric mode and the lyrics-only notch keep the column as it is.
  * Lines that do not fit in the longest notch are dropped from the end. `parts` false (the idle line or dimmed focus mode, opened only by
  * an urgent notice) shows the notice line alone and keeps the row's polling off. Reports its length and width, and whether a notice line shows; the shape is that plus
  * its insets and pads. Drawn at the content scale like the row (Notch.tsx): `room` is the longest it gets at its designed size.
@@ -179,16 +174,12 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   useRowVisible(parts);
   fontEpoch.use();
   const notice = useNoticeLine();
-  const gh = useGithubToday();
-  const lc = useLeetcodeToday();
   const s = settings.use(), closed = s.closed;
   const weather = useWeatherNow(parts && closed.parts.weather);
-  // Screen Time and the Day timeline stay out of the column: a 144 px strip would widen all of it.
-  const bt = useBtPart(parts && closed.parts.bluetooth && !isMac);
+  const bt = useBtPart(parts && closed.parts.bluetooth);
   const np = useNowPlaying();
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;
-  const call = useDiscordCall();
   const rings = ringProviders(usage.use().providers);
   const readings = useReadings(closed, useGamingLive());
   const dots = usePrivacyDots();
@@ -202,10 +193,7 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   for (const id of closed.order) {
     if (!closed.parts[id] && id !== "readings") continue;
     if (id === "timer" && running) fixed.push({ id, w: timerWidth(timer.get().duration), h: 20, draw: () => <TimerPart paused={false} /> });
-    else if (id === "discord" && call) fixed.push({ id, w: DISCORD_WIDTH, h: 20, draw: () => <DiscordPart call={call} paused={false} /> });
     else if (id === "equalizer" && np && playing) fixed.push({ id, w: 16, h: 16, draw: () => <Equalizer playing={np.isPlaying} /> });
-    else if (id === "github" && gh) fixed.push({ id, w: githubWidth(gh.count), h: 16, draw: () => <GithubPart count={gh.count} level={gh.level} /> });
-    else if (id === "leetcode" && lc) fixed.push({ id, w: leetcodeWidth(lc.count), h: 16, draw: () => <LeetcodePart count={lc.count} level={lc.level} /> });
     else if (id === "weather" && weather) fixed.push({ id, w: weatherWidth(), h: 16, draw: () => <WeatherPart now={weather} /> });
     else if (id === "bluetooth" && bt) fixed.push({ id, w: bt.width, h: 16, draw: bt.draw });
     else if (id === "clock") fixed.push({ id, w: clockWidth(closed.clockSeconds, h12), h: 16, draw: () => <Clock seconds={closed.clockSeconds} h12={h12} paused={false} /> });

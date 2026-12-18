@@ -302,7 +302,7 @@ fn parse_retry_after(value: &str, now: u64) -> Option<u64> {
 // ---------- Claude ----------
 
 async fn fetch_claude_cli() -> Result<Provider, Fail> {
-    let creds = read_json(&claude_dir().join(".credentials.json")).or_else(claude_keychain).ok_or("not-found")?;
+    let creds = read_json(&claude_dir().join(".credentials.json")).ok_or("not-found")?;
     let oauth = &creds["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or("not-signed-in")?;
     // The file is refreshed only by the Claude Code CLI; the desktop app keeps its own sign-in (fetch_claude tries it next).
@@ -342,7 +342,7 @@ fn claude_windows(body: &Value) -> Vec<Window> {
         .collect()
 }
 
-/// Where the claude.ai session key pasted in Settings lives (Credential Manager or Keychain).
+/// Where the claude.ai session key pasted in Settings lives (Credential Manager).
 const CLAUDE_WEB_KEY: &str = "usage.claude-web";
 
 /// The CLI's sign-in first. Without a valid one, the desktop app's (Windows), which the app renews by itself while in
@@ -404,12 +404,6 @@ fn claude_desktop_token() -> Option<(String, Option<String>)> {
     })
 }
 
-/// The Mac app seals its sign-in with a Keychain key ("Claude Safe Storage"); reading that asks the user, so it isn't.
-#[cfg(not(windows))]
-fn claude_desktop_token() -> Option<(String, Option<String>)> {
-    None
-}
-
 /// Where the desktop app keeps its profile: the classic install, the Store package, and the newer Claude-Data folders.
 #[cfg(windows)]
 fn claude_desktop_profiles() -> Vec<PathBuf> {
@@ -431,7 +425,6 @@ fn claude_desktop_profiles() -> Vec<PathBuf> {
 }
 
 /// Chromium's os_crypt value: "v10", a 12-byte nonce, then the AES-256-GCM ciphertext with its 16-byte tag.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn open_chromium_secret(key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
     use aes_gcm::aead::{Aead, KeyInit};
     let rest = sealed.strip_prefix(b"v10").filter(|r| r.len() >= 12 + 16)?;
@@ -441,7 +434,6 @@ fn open_chromium_secret(key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
 /// From the desktop app's token cache, a valid token for api.anthropic.com that can read the profile (the usage endpoint
 /// needs `user:profile`), of the account signed in now, and its plan. With several, the one with the fewest scopes.
 /// Keys look like "acct:<account>|<client>:<organization>:https://api.anthropic.com:<scopes>".
-#[cfg_attr(not(windows), allow(dead_code))]
 fn desktop_token(cache: &Value, account: &str, now: u64) -> Option<(String, Option<String>)> {
     const HOST: &str = ":https://api.anthropic.com:";
     cache
@@ -693,13 +685,9 @@ async fn fetch_antigravity_app(app: &AntigravityApp) -> Result<Provider, Fail> {
     Ok(Provider { plan, windows, ..Provider::new("gemini") })
 }
 
-/// Where apps keep their data: %APPDATA% on Windows, Application Support on a Mac.
+/// Where apps keep their data: %APPDATA%.
 fn app_data() -> Option<PathBuf> {
-    if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        Some(home().join("Library").join("Application Support"))
-    }
+    std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
 /// `agy.exe` in winget's package folder for the CLI (`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.AntigravityCLI_<source>`).
@@ -736,14 +724,10 @@ fn run_agy() -> Result<String, Fail> {
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let installed = local.as_ref().map(|dir| dir.join("agy").join("bin").join("agy.exe"));
     // winget's install adds its folder to PATH, which a Ridge started before it does not have yet.
-    let winget = local.as_deref().filter(|_| cfg!(windows)).and_then(winget_agy);
-    // A Mac app opened from the Finder has no shell PATH: also where Homebrew and installers put the CLI.
-    let mac: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin/agy", "/usr/local/bin/agy"] } else { &[] };
+    let winget = local.as_deref().and_then(winget_agy);
     let mut child = [Some(PathBuf::from("agy")), installed, winget]
         .into_iter()
         .flatten()
-        .chain(mac.iter().map(PathBuf::from))
-        .chain(cfg!(target_os = "macos").then(|| home().join(".local").join("bin").join("agy")))
         .find_map(|exe| agy_command(&exe).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok())
         .ok_or("not-found")?;
 
@@ -1089,19 +1073,6 @@ fn save_disk_cache(app: &AppHandle, state: &UsageState) {
 
 // ---------- Helpers ----------
 
-/// On a Mac, Claude Code keeps its sign-in in the Keychain ("Claude Code-credentials", the same JSON as the file on
-/// Windows). macOS asks once whether Ridge may read it.
-#[cfg(target_os = "macos")]
-fn claude_keychain() -> Option<Value> {
-    let user = std::env::var("USER").ok()?;
-    serde_json::from_slice(&security_framework::passwords::get_generic_password("Claude Code-credentials", &user).ok()?).ok()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn claude_keychain() -> Option<Value> {
-    None
-}
-
 fn read_json(path: &Path) -> Option<Value> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
@@ -1131,9 +1102,9 @@ fn newest_files(root: &Path, limit: usize) -> Vec<PathBuf> {
     out
 }
 
-/// The user's home: USERPROFILE on Windows, HOME on a Mac (which has no USERPROFILE, so every tool read as missing).
+/// The user's home.
 fn home() -> PathBuf {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default()
 }
 
 /// A folder a tool lets its users move with an environment variable, as the tools themselves resolve it.

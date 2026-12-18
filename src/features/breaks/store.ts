@@ -84,7 +84,7 @@ function held(): boolean {
 }
 
 /**
- * Windows' Do Not Disturb or focus session; a read that fails (a Mac has no such command) counts as off. Over a fullscreen app with breaks
+ * Windows' Do Not Disturb or focus session; a read that fails counts as off. Over a fullscreen app with breaks
  * allowed there it is not asked: Windows turns it on by itself for fullscreen apps, which would hold every such break back.
  */
 async function dnd(): Promise<boolean> {

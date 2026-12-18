@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { CaretDown, SpeakerHigh, SpeakerLow, SpeakerNone, SpeakerSimpleSlash } from "../../ui/iconset";
 import { content, springs } from "../../design/motion";
 import { holdOpen } from "../../notch/useNotchState";
-import { isMac } from "../../platform/native";
 import { mixer, systemControls, type AppVolume, type VolumeState } from "../../platform/services";
 import { t } from "../../i18n";
 import { sliderKey } from "../../ui/sliderKey";
@@ -61,14 +60,13 @@ export interface MixerData {
   hold: (on: boolean) => void;
 }
 
-/** `polling`: refresh every few seconds (the list is open); otherwise it is read once, and again when `player` changes, for the playing app's name. Nothing on a Mac, which has no mixer. */
+/** `polling`: refresh every few seconds (the list is open); otherwise it is read once, and again when `player` changes, for the playing app's name. */
 export function useMixer(polling: boolean, player?: string): MixerData {
   const [apps, setApps] = useState<AppVolume[]>([]);
   const [system, setSystem] = useState<VolumeState | null>(null);
   const held = useRef(0);
 
   useEffect(() => {
-    if (isMac) return;
     let alive = true;
     const load = () => {
       if (held.current > 0) return;

@@ -8,7 +8,6 @@ import { coverSize } from "./coverSize";
 import { useToolSize } from "../window/panel";
 import { livePosition, media, useNowPlaying, type NowPlaying } from "../../platform/media";
 import { holdOpen } from "../../notch/useNotchState";
-import { isMac, noWinApis } from "../../platform/native";
 import { requestExtra } from "../../notch/size";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { findTab } from "../../notch/tabs";
@@ -86,9 +85,7 @@ export function NowPlayingView() {
       <div className="flex items-center gap-3">
         <button
           onClick={() => void media.openSource()}
-          // Opening the playing app is Windows only.
-          disabled={noWinApis}
-          title={noWinApis ? undefined : source ? t("In {app} öffnen", { app: source }) : t("App öffnen")}
+          title={source ? t("In {app} öffnen", { app: source }) : t("App öffnen")}
           className="group/source pressable flex min-w-0 flex-1 items-center gap-3 rounded-[12px] text-start"
         >
           <Artwork np={np} size={cover} />
@@ -126,7 +123,7 @@ export function NowPlayingView() {
           >
             <MicrophoneStage size={14} weight="bold" />
           </button>
-          {!isMac && <MixerToggle open={shown === "mixer"} onToggle={() => toggle("mixer")} />}
+          {<MixerToggle open={shown === "mixer"} onToggle={() => toggle("mixer")} />}
         </div>
       </div>
       <AnimatePresence mode="popLayout">
@@ -185,11 +182,9 @@ function Artwork({ np, size }: { np: NowPlaying; size: number }) {
           transition={{ duration: 0.25 }}
         />
         {/* Hover: hint that a click opens the app. */}
-        {!noWinApis && (
-          <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[12px] bg-black/45 text-label opacity-0 transition-opacity duration-150 group-hover/source:opacity-100">
+        {<span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[12px] bg-black/45 text-label opacity-0 transition-opacity duration-150 group-hover/source:opacity-100">
             <ArrowUpRight size={20} weight="bold" />
-          </span>
-        )}
+          </span>}
       </motion.div>
     </motion.div>
   );
@@ -498,17 +493,14 @@ function IconButton(props: { label: string; onClick: () => void; children: React
   );
 }
 
-/** No player: what to check when one plays but Ridge does not see it, the commonest reason first (Spotify's overlay, the Mac's Automation permission). */
+/** No player: what to check when one plays but Ridge does not see it, the commonest reason first (Spotify's overlay). */
 function Empty() {
   return (
     <EmptyState
       icon={MusicNotesSimple}
       title={t("Gerade läuft nichts")}
       text={
-        isMac
-          ? t("Ridge folgt den Apps Spotify und Musik. Spielt eine davon, erlaube Ridge die Steuerung unter Datenschutz & Sicherheit → Automation.")
-          : // Windows 11 shows the media controls in Quick Settings (Win + A) and its volume key only the level; Windows 10 the other way round.
-            t("Ridge zeigt, was die Mediensteuerung von Windows zeigt (Win + A, unter Windows 10 eine Lautstärketaste). Spotify erscheint dort nur, wenn in Spotify das Desktop-Overlay für Medientasten eingeschaltet ist.")
+        t("Ridge zeigt, was die Mediensteuerung von Windows zeigt (Win + A, unter Windows 10 eine Lautstärketaste). Spotify erscheint dort nur, wenn in Spotify das Desktop-Overlay für Medientasten eingeschaltet ist.")
       }
     />
   );

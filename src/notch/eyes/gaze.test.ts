@@ -40,10 +40,9 @@ test("blinks come every few seconds, a little apart each time", () => {
 });
 
 test("the pointer is read only while the eyes are seen and can follow it", () => {
-  const shown = { still: false, covered: false, hidden: false, readable: true };
+  const shown = { still: false, covered: false, hidden: false };
   assert.equal(pollsPointer(shown), true);
   assert.equal(pollsPointer({ ...shown, still: true }), false);
   assert.equal(pollsPointer({ ...shown, covered: true }), false);
   assert.equal(pollsPointer({ ...shown, hidden: true }), false);
-  assert.equal(pollsPointer({ ...shown, readable: false }), false);
 });

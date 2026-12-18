@@ -113,15 +113,10 @@ pub async fn quick_radio(kind: String, on: bool) -> Result<(), String> {
     .await?
 }
 
-/// Dark or light for apps and for Windows itself, as Settings sets them. The Store package's registry writes land in its own
-/// copy of the user's hive, which Windows does not read for the theme: there it opens Settings, Colours, and says "settings".
+/// Dark or light for apps and for Windows itself, as Settings sets them.
 // `async`: runs off the main thread; the broadcast waits on every top-level window.
 #[tauri::command(async)]
 pub fn quick_dark(on: bool) -> Result<(), String> {
-    if cfg!(feature = "store") {
-        crate::open_url("ms-settings:colors")?;
-        return Err("settings".into());
-    }
     let light: u32 = if on { 0 } else { 1 };
     for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, name, REG_DWORD.0, Some(&light as *const u32 as *const _), 4) }.ok().map_err(|e| e.to_string())?;

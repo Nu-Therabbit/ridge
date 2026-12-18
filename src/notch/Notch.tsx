@@ -1,10 +1,10 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
+import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
-import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
+import { isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
 import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
@@ -16,7 +16,6 @@ import { CompactRow } from "./row/CompactRow";
 import { CompactColumn } from "./row/CompactColumn";
 import { NoticeLayer } from "./row/NoticeLayer";
 import { CARD_H, CARD_INSET } from "./row/NoticeCard";
-import { Nest } from "./pet/Nest";
 import { breakShown } from "../features/breaks/store";
 import { powerState, statusAlert } from "../features/status/store";
 import { effectiveIdleStyle, screen } from "../features/window/store";
@@ -91,7 +90,7 @@ const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: numb
 export function Notch() {
   const { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
   const focus = focusMode.use();
-  const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes, closed: closedSettings } = settings.use();
+  const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
   const editing = closedEdit.use();
   const liveSize = closedLive.use();
@@ -226,7 +225,7 @@ export function Notch() {
   const broken = glassBroken.use();
   const shot = snapshot.use();
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
-  const armed = (themes.glass || shot.ready) && !noWinApis && !broken;
+  const armed = (themes.glass || shot.ready) && !broken;
   // Each store hook runs on every render, as for `urgent` above.
   const presentingMode = usePresenting();
   const sharing = privacy.use().screen;
@@ -242,7 +241,7 @@ export function Notch() {
     saver: powerState.use()?.saver === true, fullscreen: fullscreen.use() || gaming, hidden: hiddenForFullscreen || windowHidden || focus,
     presenting, cover: backdrop && !darkTheme, dragging: drag.dragging, editing,
   };
-  const allowed = glassAllowed({ on: themes.glass, windows: !noWinApis, fits: glassFits, webgl: !broken, ...blocks });
+  const allowed = glassAllowed({ on: themes.glass, fits: glassFits, webgl: !broken, ...blocks });
   // A status alert fills the closed shape (NoticeLayer.tsx, `exact`). With Glass and its "Status alerts" switch on it is clear glass over the live copy,
   // which runs for it also with "Also the closed notch and capsule" off, and HUD_LIVE_LINGER_MS longer, so a run of keys keeps one session. With that
   // switch off it takes the closed notch's colour, also where the closed notch is glass.
@@ -263,7 +262,7 @@ export function Notch() {
   // it into); not while the session is locked, away on a remote client or asleep either.
   const support = liveSupport.use(), session = liveSession.use();
   const liveAllowed =
-    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, windows: !noWinApis, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
+    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
     !session.locked && !session.remote && !session.asleep;
   // The open panel draws over the copy taken as it opens (snapshot.ts) and keeps it as it closes, under the closed colour coming back;
   // the closed shapes and the peek draw over the live copy (live.ts). Whether a panel is closing is state set during render, React's way
@@ -292,7 +291,7 @@ export function Notch() {
   const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} name={nameW} />;
   const reduced = useReducedMotion();
   // The closed row over the closed glass (themes.ts closedGlassInk); its colours change with --shape's fade while the switch is on,
-  // where the live glass can run: elsewhere (a Mac with a Windows backup restored) the row keeps global.css's fade of the accent.
+  // where the live glass can run: elsewhere the row keeps global.css's fade of the accent.
   const closedGlass = useClosedGlassInk(closedInk?.["--accent"] ?? accent, glass === "shown" && closedLook);
   const inkFade = themes.glass && themes.glassLive && support?.supported === true && !reduced;
   // Under a window rule that hides the window, a status alert still draws: an indicator shown everywhere brings the window out for it.
@@ -352,10 +351,6 @@ export function Notch() {
   const bare = bareNotch(windowHidden, status, notice !== null);
   const transition = useTransitionFor(status, shape, exact, bare);
   const topValue = useSpringTop(top, transition, drag.dragging);
-  // The pet's nest stands beside the closed shape, its top a little below the shape's (topValue: as padding or margin, the shape's top).
-  const pet = closedSettings.pet;
-  const nestShown = !!pet.id && status !== "open" && !lineShape && !hiddenForFullscreen && !editing && !focus;
-  const nestTop = useTransform(topValue, (v) => v + 4);
 
   // "Follow the cursor" and "All monitors" (monitor.ts) move the notch only while it is closed, not dragged and not recording.
   const busy = status !== "closed" || drag.dragging || recordingOn;
@@ -588,7 +583,7 @@ export function Notch() {
   useEffect(() => {
     if (status !== "open") return;
     const onKey = (e: KeyboardEvent) => {
-      const step = toolArrow(e, isTextField(e.target), isMac, document.documentElement.dir === "rtl");
+      const step = toolArrow(e, isTextField(e.target), document.documentElement.dir === "rtl");
       if (step) {
         // Alt+Left would otherwise be WebView2's "back".
         e.preventDefault();
@@ -744,10 +739,6 @@ export function Notch() {
 
         {editing && status !== "open" && <ClosedResizeBar style={style} edge={edge} />}
       </motion.div>
-      {/* The pet's nest, beside the shape and outside its hit zone. */}
-      <AnimatePresence>
-        {nestShown && pet.id && <Nest key="nest" pet={{ ...pet, id: pet.id }} edge={edge} top={nestTop} shapeWidth={shape.w} shapeTransition={transition} notice={notice !== null || (showColumn && column.notice)} hovered={status === "peek"} />}
-      </AnimatePresence>
     </div>
   );
 }
@@ -1429,13 +1420,6 @@ function useNativeBridge(
     const onFocusIn = (e: FocusEvent) => {
       if (isTextField(e.target) && !typing) holdOpen((typing = true));
     };
-    // On Linux the notch only takes the keyboard when asked (linux/mod.rs refuse_keyboard). A click on a text field asks; a field the page
-    // focuses by itself (autoFocus in Find, Notes, the Launcher, a notch opened by hover) must not: it would take the keyboard from the window
-    // the user is typing in.
-    const onPointerDown = (e: PointerEvent) => {
-      if (isLinux && isTextField(e.target)) keyboardFocus(true);
-    };
-    el.addEventListener("pointerdown", onPointerDown, true);
     const onFocusOut = (e: FocusEvent) => {
       if (typing && !isTextField(e.relatedTarget)) holdOpen((typing = false));
     };
@@ -1454,7 +1438,6 @@ function useNativeBridge(
       offMetrics();
       offHover();
       mo.disconnect();
-      el.removeEventListener("pointerdown", onPointerDown, true);
       el.removeEventListener("focusin", onFocusIn);
       el.removeEventListener("focusout", onFocusOut);
       if (typing) holdOpen(false);

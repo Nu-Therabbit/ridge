@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { noWinApis, isNative } from "../platform/native";
+import { isNative } from "../platform/native";
 import { display } from "../platform/services";
 import { settings } from "../settings/store";
 import { monitors } from "./monitor";
@@ -34,7 +34,7 @@ export function useMirror(root: RefObject<HTMLElement | null>, closed: boolean) 
   const several = monitors.use().length > 1;
   const all = settings.use().display.monitorMode === "all" && several;
   useEffect(() => {
-    if (!isNative || noWinApis || !all || !closed) return;
+    if (!isNative || !all || !closed) return;
     let last = "";
     let sent: string[] | null = null;
     const take = () => {

@@ -1,15 +1,13 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { type CSSProperties, type KeyboardEvent } from "react";
 import { AnimatePresence } from "motion/react";
-import { Check, Plus, X } from "../../ui/iconset";
+import { Plus, X } from "../../ui/iconset";
 import { t } from "../../i18n";
 import { fontEpoch } from "../../notch/row/measure";
-import { nav } from "../../notch/nav";
-import { secrets } from "../../platform/services";
 import { PART_IDS, type PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { settings, type Settings } from "../../settings/store";
 import type { RowSymbol } from "../../ui/materialNames";
-import { Button, Group, Row, Select, Switch } from "../../ui/controls";
+import { Group, Row, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
 import { useClosedInk } from "../themes/store";
@@ -88,13 +86,8 @@ const VARIANT_LABEL: Record<string, string> = {
   devices: "Alle Geräte",
   left: "Mit Restzeit",
   badge: "Symbol mit Zähler",
-  // Unread's second version; `apps` is Screen Time's Top apps.
+  // Unread's second version.
   each: "Jede App einzeln",
-  total: "Gesamtzeit",
-  apps: "Top-Apps",
-  hourly: "Nach Stunden",
-  fullday: "Ganzer Tag",
-  ahead: "Nächste Stunden",
   mrr: "MRR",
   visits: "Besuche",
   traffic: "Datenverkehr",
@@ -103,17 +96,13 @@ const VARIANT_LABEL: Record<string, string> = {
 /** Each widget's row symbol under Material: the Material name of its partInfo icon, as the Content and Items lists draw it; the brand logos have none and keep a symbol of their own. */
 const SYMBOL: Record<PartId, RowSymbol> = {
   timer: "timer",
-  discord: "record_voice_over",
   rings: "donut_large",
   title: "music_note",
   readings: "memory",
   equalizer: "graphic_eq",
   clock: "schedule",
-  github: "trending_up",
-  leetcode: "data_object",
   calendar: "calendar_today",
   script: "terminal",
-  downloads: "download",
   weather: "partly_cloudy_day",
   disk: "storage",
   processes: "web_asset",
@@ -130,10 +119,6 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   bluetooth: "bluetooth",
   keepawake: "coffee",
   unread: "chat_bubble",
-  screentime: "hourglass_top",
-  timeline: "wb_twilight",
-  revenue: "attach_money",
-  cloudflare: "cloud",
 };
 /** Each Windows button's row symbol under Material: the Material glyph of its own icon (SysItems.tsx SYS_INFO). */
 const SYS_SYMBOL: Record<SysId, RowSymbol> = {
@@ -264,26 +249,14 @@ function AddRemove({ id, on }: { id: Removable; on: boolean }) {
   );
 }
 
-/**
- * A widget's previews: one alone, or its versions as a radio group, the saved one checked; the arrows move and pick. Downloads shows
- * itself during a download and with none, captioned (issue 72): between downloads the bar draws only its dimmed icon.
- */
+/** A widget's previews: one alone, or its versions as a radio group, the saved one checked; the arrows move and pick. */
 function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly string[] }) {
   const choices = widgetChoices(id, zones.length > 0);
   const chosen = chosenChoice(id, s.taskbar.variants, s.taskbar.clock.date, zones.length > 0);
   if (choices.length === 1)
     return (
       <div className="flex flex-wrap gap-3 px-3 pb-3">
-        {id === "downloads" ? (
-          [false, true].map((idle) => (
-            <div key={String(idle)} className="flex flex-col items-center gap-1">
-              <Preview id={id} choice={choices[0]} s={s} zones={zones} idle={idle} />
-              <span className="px-1.5 pb-1 text-caption text-label-2">{t(idle ? "Kein Download" : "Während eines Downloads")}</span>
-            </div>
-          ))
-        ) : (
-          <Preview id={id} choice={choices[0]} s={s} zones={zones} />
-        )}
+        <Preview id={id} choice={choices[0]} s={s} zones={zones} />
       </div>
     );
   // Decision 17: a pick that changes nothing saved writes nothing; the version shown may differ from the saved one (applyChoice).
@@ -320,78 +293,13 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
       ))}
     </div>
   );
-  if (id === "revenue" || id === "cloudflare")
-    return (
-      <>
-        {radios}
-        <KeyGuide service={id === "revenue" ? "stripe" : "cloudflare"} />
-      </>
-    );
   return radios;
-}
-
-/** Each service's key: its name in Ridge's store and the three steps, where to make it, what it may read, where it goes in Ridge. */
-const KEY_GUIDES = {
-  stripe: {
-    name: "Stripe",
-    secret: "stripe.key",
-    steps: [
-      "Öffne im Stripe-Dashboard Entwickler → API-Schlüssel und erstelle einen eingeschränkten Schlüssel",
-      "Gib ihm nur Leserechte für Balance und Subscriptions",
-      "Füge ihn in Ridge unter Einstellungen → Verbindungen → Stripe ein",
-    ],
-  },
-  cloudflare: {
-    name: "Cloudflare",
-    secret: "cloudflare.token",
-    steps: [
-      "Öffne im Cloudflare-Dashboard Mein Profil → API-Tokens und erstelle einen eigenen Token",
-      "Gib ihm nur Leserechte: Zone Read und Analytics Read, für Workers auch Account Analytics Read",
-      "Füge ihn in Ridge unter Einstellungen → Verbindungen → Cloudflare ein und wähle die Website",
-    ],
-  },
-} as const;
-
-/**
- * Under Revenue's and Cloudflare's versions: how to make the key the widget reads and where it goes in Ridge, with the way there,
- * and once it is saved, that it is.
- */
-function KeyGuide({ service }: { service: keyof typeof KEY_GUIDES }) {
-  const guide = KEY_GUIDES[service];
-  const [stored, setStored] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void secrets.has(guide.secret).then((has) => live && setStored(has), () => {});
-    return () => {
-      live = false;
-    };
-  }, [guide.secret]);
-  return (
-    <div className="mx-3 mb-3 flex flex-col gap-2 rounded-[10px] bg-fill-2 p-3">
-      <p className="text-footnote font-medium text-label">{t("{name} verbinden", { name: guide.name })}</p>
-      <ol className="flex list-decimal flex-col gap-1 ps-4 text-caption text-label-2">
-        {guide.steps.map((step) => (
-          <li key={step}>{t(step)}</li>
-        ))}
-      </ol>
-      <div className="flex items-center gap-3">
-        <Button onClick={() => nav.set({ tabId: "settings", section: service })}>{t("Zu den Verbindungen")}</Button>
-        {stored && (
-          <span className="flex items-center gap-1 text-caption text-label-2">
-            <Check size={12} weight="bold" className="text-green" />
-            {t("Schlüssel gespeichert")}
-          </span>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /**
  * One version on the bar's surface, as the bar draws it (decision 16): the bar's ink (previewInk: the
  * closed notch's with Background Notch, the theme's otherwise) on the surface's colour; 44 px tall, at scale 1, on the pill where the bar has one. Sample data only: the equalizer rests (paused),
  * the timer is SAMPLE_TIMER and the clocks show SAMPLE_AT, so the page never starts the audio capture, reads the real timer or ticks.
- * `idle` takes the downloads out of the sample, so Downloads draws its dimmed icon as the bar does with none.
  */
 /** A preview's ground: the bar's colour read through the ink's own tokens. */
 function usePreviewSurface({ taskbar }: Settings): CSSProperties {
@@ -400,13 +308,13 @@ function usePreviewSurface({ taskbar }: Settings): CSSProperties {
   return { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
 }
 
-function Preview({ id, choice, s, zones, idle }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[]; idle?: boolean }) {
+function Preview({ id, choice, s, zones }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[] }) {
   const { taskbar, units, music } = s;
   const surface = usePreviewSurface(s);
   // The network's line draws download and upload, so its sample has them with NET off for the notch too.
   const feed = sampleFeed(choice.variant === "net" ? { ...s.closed.readings, net: true } : s.closed.readings);
   const { node, width } = widgetBody(id, {
-    feed: idle ? { ...feed, downloads: [] } : feed,
+    feed,
     paused: true,
     hovered: false,
     clock: { ...taskbar.clock, date: choice.date ?? taskbar.clock.date },

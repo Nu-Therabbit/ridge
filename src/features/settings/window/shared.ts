@@ -14,10 +14,7 @@ import { isNative } from "../../../platform/native";
 import { backupFiles } from "../../../platform/services";
 import { calendar, refreshCalendar } from "../../calendar/store";
 import { coexistencePaused } from "../../coexistence/store";
-import { discordState, reconnectDiscord } from "../../discord/store";
-import { github, refreshGithub } from "../../github/store";
 import { hotkeysResting, shortcutResult } from "../../launcher/store";
-import { leetcode, refreshLeetcode } from "../../leetcode/store";
 import { clearHistory, deleteNotice, refreshStatus, sourceStatus } from "../../notices/store";
 import { syncOfflineStatus } from "../../now-playing/offlineEngine";
 import { startAwake, stopAwake } from "../../overview/store";
@@ -30,7 +27,7 @@ import { hotkeyStatus, pauseHotkeys, toolHotkeyStatus } from "../../window/store
 /*
  * What the settings window shows from the notch's memory. Only the notch's start functions fill these stores (update checks,
  * shortcut registration, readings, the monitor the notch is on), so the settings window takes them over the bridge
- * (src/lib/bridge.ts). Without them it would show Discord as off, hide the glass switches and size the closed notch on its own
+ * (src/lib/bridge.ts). Without them it would hide the glass switches and size the closed notch on its own
  * screen.
  */
 
@@ -45,11 +42,8 @@ export const sharedStores: Record<string, Shared> = {
   hotkeysResting,
   privacy,
   snoozed,
-  github,
-  leetcode,
   calendar,
   system,
-  discordState,
   liveSupport,
   monitor,
   monitors,
@@ -92,10 +86,7 @@ function run(action: BridgeAction) {
 
 const refreshers: Record<Extract<BridgeAction, { kind: "refresh" }>["what"], (force?: boolean) => unknown> = {
   usage: refreshUsage,
-  github: refreshGithub,
-  leetcode: refreshLeetcode,
   calendar: refreshCalendar,
-  discord: reconnectDiscord,
   offline: syncOfflineStatus,
   notices: refreshStatus,
 };

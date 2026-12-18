@@ -66,18 +66,6 @@ export function sampleAvatar(name: string, n = 0): string {
 /** Where the first track starts (seconds). */
 export const showcaseStartPosition = 72;
 
-// ---------- Discord ----------
-
-export const showcaseCall = {
-  channelName: "Launch Prep",
-  guildName: "Pixel Forge",
-  members: [
-    { id: "1", name: "alex", avatar: 0 },
-    { id: "2", name: "mira.codes", avatar: 1 },
-    { id: "3", name: "kenji_42", avatar: 2 },
-    { id: "4", name: "theo.wav", avatar: 3 },
-  ],
-};
 
 // ---------- Clipboard ----------
 

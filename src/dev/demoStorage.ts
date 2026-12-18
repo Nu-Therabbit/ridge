@@ -28,7 +28,7 @@ if (demo) {
       file("Budget-2027.xlsx", "table", 96_000, 30),
       file("voice-memo.m4a", "audio", 1_010_000, 55),
     ],
-    "notch:note": "Launch checklist\n\n- Check the closed row on a small screen\n- Record the demo video\n- Reply to the beta testers\n\nIdea: a pet that sleeps while the timer runs.",
+    "notch:note": "Launch checklist\n\n- Check the closed row on a small screen\n- Record the demo video\n- Reply to the beta testers",
     "notch:scratchpad": {
       lang: "typescript",
       texts: {
@@ -50,7 +50,6 @@ if (demo) {
         task(8, "Fix the closed row on small screens", { projectId: "work", done: true, doneAt: now - 90 * min }),
       ],
     },
-    "notch:water": { log: [{ at: at(0, 8, 10), ml: 500, prev: null }, { at: at(0, 10, 40), ml: 500, prev: at(0, 8, 10) }, { at: now - 30 * min, ml: 300, prev: at(0, 10, 40) }].filter((d) => d.at <= now), lastAt: now - 30 * min },
   };
 
   const mem = new Map<string, string>(Object.entries(seeds).map(([k, v]) => [k, JSON.stringify(v)]));

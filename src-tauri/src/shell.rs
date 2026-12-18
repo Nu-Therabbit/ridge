@@ -264,14 +264,10 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         // Only the bar binds these, and it is Windows-only.
         #[cfg(windows)]
         crate::taskbar::keys::pressed(app, &name);
-        #[cfg(not(windows))]
-        let _ = name;
     } else if let Some(app_id) = launch {
         // Only the launcher binds these, and it is Windows-only.
         #[cfg(windows)]
         crate::launcher::launch_from_key(app, app_id);
-        #[cfg(not(windows))]
-        let _ = app_id;
     } else if open {
         display::unhide(app);
         let _ = app.emit("notch://shortcut", ());
@@ -393,7 +389,5 @@ fn write_entry(dir: &Path, text: &str) -> std::io::Result<()> {
     let t = unsafe { GetLocalTime() };
     #[cfg(windows)]
     let stamp = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    #[cfg(not(windows))]
-    let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
     writeln!(file, "[{stamp}] Ridge {} {}", env!("CARGO_PKG_VERSION"), text.trim_end())
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { media, useNowPlaying } from "../platform/media";
 import { demoOpen } from "../platform/native";
-import { mockApps, mockDiscord, mockPrivacy, mockStatus } from "../platform/services";
+import { mockApps, mockPrivacy, mockStatus } from "../platform/services";
 import { settings, updateSettings, type Settings } from "../settings/store";
 import { demoBarOffered } from "../features/taskbar/store";
 import { bare, demo, framed, showcase, wall } from "./showcase-data";
@@ -66,7 +66,6 @@ export function DesktopMock() {
         <DevButton onClick={media.toggle}>{np?.isPlaying ? "Pause" : "Play"}</DevButton>
         <DevButton onClick={media.next}>Next song</DevButton>
         <DevButton onClick={switchSource}>Switch source</DevButton>
-        <DevButton onClick={() => mockDiscord.toggleCall()}>Discord call</DevButton>
         <DevButton onClick={() => (mockPrivacy.mic = !mockPrivacy.mic)}>Mic</DevButton>
         <DevButton onClick={() => (mockPrivacy.screen = !mockPrivacy.screen)}>Recording</DevButton>
         <DevButton onClick={mockStatus.unplug}>Unplug</DevButton>
@@ -201,7 +200,6 @@ const QUICK: Quick[] = [
     // Glass nearly clear, to show the wallpaper; without glass the plain bar nearly opaque.
     set: (v) => (s) => ({ taskbar: { ...s.taskbar, glass: v === "on", transparency: v === "on" ? 85 : 20 } }),
   },
-  { name: "Pet", choices: [["None", ""], ["Cat", "cat"]], now: (s) => s.closed.pet.id ?? "", set: (v) => (s) => ({ closed: { ...s.closed, pet: { ...s.closed.pet, id: (v || null) as Settings["closed"]["pet"]["id"] } } }) },
 ];
 
 /** The quick changes, a card on the right of the desktop: a row of choices for each, the one in use lit. */

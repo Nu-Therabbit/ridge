@@ -19,8 +19,6 @@ import { statusAlert } from "../../features/status/store";
 import { windowLabel } from "../../features/usage/UsageView";
 import { dueTasks } from "../../features/todos/store";
 import { reminderNotice } from "../../features/todos/ReminderNotice";
-import { waterDue } from "../../features/water/store";
-import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
 import { calendarDue } from "../../features/calendar/store";
@@ -41,8 +39,6 @@ import { askNotice } from "../../features/notices/AskNotice";
 import { noticePop } from "../../features/notices/NoticePop";
 import { presentingNow, usePresenting } from "../../features/privacy/store";
 import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/usage/reset";
-import { finishedDownload } from "../../features/downloads/store";
-import { downloadNotice } from "../../features/downloads/DownloadNotice";
 import { noticeCard } from "./NoticeCard";
 import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 
@@ -124,7 +120,7 @@ function useTrackCaption(on: boolean): string | null {
  * Covers the closed row with the most important notice: a running recording (time, pause and stop, until it ends),
  * a finished timer (until dismissed by a click), a screenshot or recording just saved, a status alert
  * (charger, network, headphones, the volume and brightness HUD), a live notice from Windows or ridge-notify (features/notices), a quota that crossed a level,
- * a new track while the title part is off, an event about to start, a due to-do, the water reminder or a new version.
+ * a new track while the title part is off, an event about to start, a due to-do or a new version.
  * Reports its content size while one shows, null otherwise; the shape takes that width, and a card's height. Mounted with the row, and on the idle line
  * while a finished timer, a recording, a status alert, an app's notice or a due to-do opens it into the notch, and in dimmed focus mode while one
  * of those waits (`urgentOnly`: the others wait).
@@ -133,7 +129,7 @@ function useTrackCaption(on: boolean): string | null {
 export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = false, mono = false }: { max: number; scale: number; onSize: (content: { width: number; height: number; exact: boolean } | null) => void; urgentOnly: boolean; breakAnyway?: boolean; mono?: boolean }) {
   fontEpoch.use();
   const timerHover = useNoticeHover();
-  const { closed, productivity } = settings.use();
+  const { closed } = settings.use();
   const finished = timer.use().finished;
   const ring = ringing.use();
   const rise = useQuotaRise();
@@ -142,7 +138,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const pop = popping.use();
   const ask = asks.use()[0];
   const due = dueTasks.use();
-  const drink = waterDue.use();
   const brk = breakShown.use();
   const meeting = calendarDue.use();
   const news = useWhatsNew();
@@ -150,8 +145,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
   const shot = useSaved();
-  const download = finishedDownload.use();
-  // The thumbnail can show anything that was on screen, and a file name can be private: not while presenting.
+  // The thumbnail can show anything that was on screen: not while presenting.
   const presenting = usePresenting();
   // On the idle line and in focus mode only what cannot wait: a recording, the finished timer, a status alert (its store skips focus mode), an app's notice and a due reminder.
   const kind = topNotice({
@@ -160,7 +154,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
     saved: !urgentOnly && !!shot && !presenting,
-    download: !urgentOnly && !!download && !presenting,
     status: !!status,
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
@@ -169,7 +162,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     reminder: due.length > 0,
     // `breakAnyway`: a break shown over a fullscreen app, in the notch hidden for it (#177).
     breaks: (!urgentOnly || breakAnyway) && !!brk,
-    water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
   });
 
@@ -223,8 +215,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
       },
       max,
     ));
-  } else if (kind === "download" && download) {
-    ({ width, height, key, body } = downloadNotice(download, max));
   } else if (kind === "timer") {
     const label = t("Abgelaufen");
     width = ICON + GAP + measureText(label);
@@ -325,7 +315,6 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   } else if (kind === "calendar" && meeting) ({ width, height, key, body } = calendarNotice(meeting, max));
   else if (kind === "reminder") ({ width, height, key, body } = reminderNotice(due, max));
   else if (kind === "breaks" && brk) ({ width, height, key, body } = breaksNotice(brk, max));
-  else if (kind === "water") ({ width, height, key, body } = waterNotice(productivity.water.goalMl, max));
   else if (kind === "whatsnew" && news) ({ width, height, key, body } = whatsNewNotice(news, max));
   const card = height > ROW_H;
   // A status alert keeps its own size whatever the notch's: drawn at its designed scale (`k` undoes the content scale it sits in),

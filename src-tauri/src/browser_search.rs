@@ -1,7 +1,6 @@
 //! The bar's web search in the default browser, with the search engine chosen in it (src/features/taskbar/search/run.ts). The
 //! browser is the one Windows opens https links with; it starts with "? text", which a Chromium browser's address bar reads as a
 //! search with its own engine, or Firefox's own -search switch. Overview's line keeps its fixed engines (lib.rs `web_search`).
-//! On macOS the fallback engine's address opens in the default browser: Safari takes no search from its command line.
 
 #[cfg(windows)]
 use std::path::Path;
@@ -133,7 +132,7 @@ fn search_in_browser(query: &str) -> bool {
     cmd.spawn().is_ok()
 }
 
-/// Searches the web for `query` in the default browser with its own engine; where it cannot (macOS, no browser found, or it does
+/// Searches the web for `query` in the default browser with its own engine; where it cannot (no browser found, or it does
 /// not start), `fallback`'s address in it instead (lib.rs `search_url`).
 #[tauri::command]
 pub fn web_search_browser(query: String, fallback: String) -> Result<(), String> {

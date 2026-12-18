@@ -18,29 +18,17 @@ mod clipboard;
 mod coexistence;
 #[cfg(windows)]
 mod controls;
-mod count;
 #[cfg(windows)]
 mod quick;
 pub mod convert;
-#[cfg(windows)]
-mod discord;
-// On a Mac these keep parts only Windows reads yet (screen rules, mirrors, the launcher keys).
-#[cfg_attr(not(windows), allow(dead_code))]
 mod display;
-// Only Windows watches the folder yet; the Mac keeps the command as a no-op.
-#[cfg_attr(not(windows), allow(dead_code))]
-mod downloads;
 #[cfg(windows)]
 mod drop;
 #[cfg(windows)]
 mod file_search;
 #[cfg(windows)]
 mod fps;
-mod github;
 mod map_tiles;
-mod leetcode;
-mod stripe;
-mod cloudflare;
 mod hit_test;
 #[cfg(windows)]
 mod resources;
@@ -80,16 +68,13 @@ mod phone_share;
 mod rates;
 mod qr;
 mod romanize;
-mod screentime;
 mod standby;
 mod translate;
-#[cfg_attr(not(windows), allow(dead_code))]
 mod screen_policy;
 pub mod secrets;
 mod settings_window;
 #[cfg(windows)]
 mod shelf;
-#[cfg_attr(not(windows), allow(dead_code))]
 mod shell;
 mod startup;
 #[cfg(windows)]
@@ -104,25 +89,6 @@ mod themes;
 pub mod usage;
 mod mic;
 mod sharing;
-
-// The Mac's own versions of what the shared modules call into (src/macos/); the other Windows modules have no Mac
-// counterpart yet and their tools are hidden there.
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-use macos::{audio, media, mirror};
-// Linux (src/linux/): the same stand-ins, until each tool has its own version there.
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-use linux::{audio, media, mirror};
-// The shared code calls whichever of the two this build has.
-#[cfg(target_os = "macos")]
-use macos as native;
-#[cfg(target_os = "linux")]
-use linux as native;
-#[cfg(target_os = "linux")]
-pub use linux::prefer_x11;
 
 use std::sync::Mutex;
 
@@ -167,9 +133,9 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
-    "notices_banners", "notices_sounds", "discord_configure", "downloads_configure", "sharing_hide", "keep_awake_set",
+    "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
@@ -178,7 +144,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
     "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
-    "taskbar_disk_scan", "taskbar_disk_scan_stop", "screentime_set",
+    "taskbar_disk_scan", "taskbar_disk_scan_stop",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
     "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
 ];
@@ -197,8 +163,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
 /// tools in its panel read or do on a click, the Converter's public rates among them (`currency_rates`), and the pinned tools that run
 /// there whole: which keys are stored (never a key's value), Agents, Colour's picker, the Clipboard's history, the Launcher's
-/// apps, the Recorder (sound only, capture/mod.rs `capture_start`) and Screen Time's days (`screentime_days`, never recording or
-/// deleting them). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
+/// apps and the Recorder (sound only, capture/mod.rs `capture_start`). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
 const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_hit_rects", "taskbar_windows", "taskbar_window", "taskbar_icons", "taskbar_release", "launcher_open", "launcher_icons",
@@ -206,8 +171,8 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
-    "calendar_open_link", "github_open_profile", "leetcode_open_profile", "discord_action", "usage_tokens", "usage_renew_claude",
-    "stripe_open_dashboard", "cloudflare_open_dashboard", "map_tile",
+    "calendar_open_link", "usage_tokens", "usage_renew_claude",
+    "map_tile",
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
     "convert_probe", "file_preview", "open_path", "copy_files", "shelf_drag_out", "clipboard_paste_files", "shelf_clipboard_text",
@@ -227,7 +192,6 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "clipboard_read", "clipboard_open_qr",
     "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
-    "screentime_days",
 ];
 
 /// The notch window may call every command; the settings, timer, mirror and bar windows only what they need. Tauri lets every
@@ -274,12 +238,6 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
         let ok = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) }.0 as isize > 32;
         if ok { Ok(()) } else { Err("open-failed".into()) }
     }
-    #[cfg(not(windows))]
-    {
-        let mut opener = opener();
-        opener.arg(url);
-        spawn_and_reap(opener).map_err(|e| e.to_string())
-    }
 }
 
 /// Starts a program and lets it go. A thread waits for it, because a child that is dropped without a wait stays a zombie until
@@ -293,21 +251,11 @@ pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Res
     Ok(())
 }
 
-/// Opens files and folders: Explorer on Windows, by its full path, since a bare "explorer" is looked up next
-/// to ridge.exe first, and a portable copy's folder may be one other users can write to. `open` on a Mac, `xdg-open` on Linux (where
-/// `open` is a different program: the virtual-terminal tool).
+/// Opens files and folders: Explorer, by its full path, since a bare "explorer" is looked up next to ridge.exe first, and a
+/// portable copy's folder may be one other users can write to.
 pub(crate) fn opener() -> std::process::Command {
-    if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        std::process::Command::new(std::path::Path::new(&root).join("explorer.exe"))
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-    } else {
-        let mut open = std::process::Command::new("xdg-open");
-        #[cfg(target_os = "linux")]
-        linux::own_environment_out(&mut open);
-        open
-    }
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    std::process::Command::new(std::path::Path::new(&root).join("explorer.exe"))
 }
 
 /// For main.rs: elevated "Unlock FPS" call (see fps::fps_unlock).
@@ -353,21 +301,15 @@ pub fn run() {
     let builder = tauri::Builder::default()
         // A second launch doesn't open a second notch; it opens the settings of this one.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _| shell::second_launch(app)));
-    // The Store build starts with Windows through its package (startup.rs) and only the Store may update it.
-    #[cfg(not(feature = "store"))]
     let builder = builder
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Updates: signed installers from GitHub, only on click in the settings.
         .plugin(tauri_plugin_updater::Builder::new().build());
-    #[cfg(target_os = "linux")]
-    let builder = builder.manage(linux::system::SystemState::default()).manage(linux::notices::NoticesState::default());
     #[cfg(windows)]
     let builder = builder
         .manage(mixer::MixerState::default())
         .manage(system::SystemState::default())
         .manage(resources::ResourcesState::default())
         .manage(mirror::MirrorState::default())
-        .manage(discord::DiscordState::default())
         .manage(launcher::LauncherState::default())
         .manage(notices::NoticesState::default())
         .manage(capture::CaptureState::default());
@@ -385,25 +327,14 @@ pub fn run() {
         .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
         .manage(display::DisplayState::default())
-        .manage(github::GithubState::default())
-        .manage(github::OverviewState::default())
-        .manage(stripe::SalesState::default())
-        .manage(stripe::PlansState::default())
-        .manage(cloudflare::ZoneStatsState::default())
-        .manage(cloudflare::WorkerStatsState::default())
-        .manage(leetcode::LeetcodeState::default())
         .manage(calendar::CalendarState::default())
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             hit_test::set_hit_rect,
-            hit_test::set_pet_rect,
             hit_test::set_pinned,
             hit_test::set_passthrough,
             hit_test::notch_pointer,
             idle::idle_seconds,
-            screentime::screentime_set,
-            screentime::screentime_days,
-            screentime::screentime_clear,
             media::media_get,
             media::media_control,
             media::media_pin,
@@ -458,7 +389,6 @@ pub fn run() {
             file_search::search_files,
             #[cfg(windows)]
             file_search::search_file_thumb,
-            downloads::downloads_configure,
             display::display_monitors,
             display::display_apply,
             display::display_rescale,
@@ -494,74 +424,6 @@ pub fn run() {
             mixer::mixer_set,
             #[cfg(windows)]
             mixer::media_open_source,
-            #[cfg(target_os = "linux")]
-            linux::mixer::mixer_list,
-            #[cfg(target_os = "linux")]
-            linux::mixer::mixer_set,
-            #[cfg(target_os = "linux")]
-            linux::controls::volume_get,
-            #[cfg(target_os = "linux")]
-            linux::controls::volume_set,
-            #[cfg(target_os = "linux")]
-            linux::controls::audio_outputs,
-            #[cfg(target_os = "linux")]
-            linux::controls::audio_set_output,
-            #[cfg(target_os = "linux")]
-            linux::controls::brightness_get,
-            #[cfg(target_os = "linux")]
-            linux::controls::brightness_set,
-            #[cfg(target_os = "linux")]
-            linux::controls::keep_awake_set,
-            #[cfg(target_os = "linux")]
-            linux::controls::focus_get,
-            #[cfg(target_os = "linux")]
-            linux::controls::focus_set,
-            #[cfg(target_os = "linux")]
-            linux::quick::quick_get,
-            #[cfg(target_os = "linux")]
-            linux::quick::quick_radio,
-            #[cfg(target_os = "linux")]
-            linux::quick::quick_dark,
-            #[cfg(target_os = "linux")]
-            linux::quick::quick_power,
-            #[cfg(target_os = "linux")]
-            linux::system::system_stats,
-            #[cfg(target_os = "linux")]
-            linux::system::system_icon,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_configure,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_status,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_request_access,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_remove_windows,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_open_app,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_answer,
-            #[cfg(target_os = "linux")]
-            linux::notices::notices_copy_code,
-            #[cfg(target_os = "linux")]
-            linux::capture::colour_pick,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_sources,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_shot,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_state,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_start,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_pause,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_stop,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_list,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_details,
-            #[cfg(target_os = "linux")]
-            linux::capture::capture_delete,
             tray_texts,
             #[cfg(windows)]
             controls::focus_get,
@@ -575,19 +437,11 @@ pub fn run() {
             power::power_plan_set,
             #[cfg(windows)]
             privacy::privacy_state,
-            #[cfg(windows)]
-            discord::discord_configure,
-            #[cfg(windows)]
-            discord::discord_action,
-            #[cfg(windows)]
-            discord::discord_state,
             autostart_get,
             autostart_set,
             app_quit,
             build_info,
-            count::daily_count,
             diagnostics_info,
-            open_store_review,
             web_search,
             browser_search::web_search_browser,
             open_bug_report,
@@ -595,10 +449,6 @@ pub fn run() {
             brightness::brightness_get,
             #[cfg(windows)]
             brightness::brightness_set,
-            #[cfg(target_os = "macos")]
-            macos::brightness::brightness_get,
-            #[cfg(target_os = "macos")]
-            macos::brightness::brightness_set,
             #[cfg(windows)]
             quick::quick_get,
             #[cfg(windows)]
@@ -609,26 +459,6 @@ pub fn run() {
             quick::quick_night_light,
             #[cfg(windows)]
             quick::quick_power,
-            #[cfg(target_os = "macos")]
-            macos::quick::quick_get,
-            #[cfg(target_os = "macos")]
-            macos::quick::quick_radio,
-            #[cfg(target_os = "macos")]
-            macos::quick::quick_dark,
-            #[cfg(target_os = "macos")]
-            macos::quick::quick_power,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::memory_low,
-            #[cfg(target_os = "macos")]
-            native::status_configure,
-            #[cfg(target_os = "macos")]
-            native::privacy_state,
-            #[cfg(target_os = "linux")]
-            linux::status::status_configure,
-            #[cfg(target_os = "linux")]
-            linux::status::privacy_state,
-            #[cfg(target_os = "linux")]
-            linux::status::status_seed,
             translate::translate_status,
             translate::translate_download,
             translate::translate_remove,
@@ -802,19 +632,7 @@ pub fn run() {
             taskbar::tasks::taskbar_app_volume,
             #[cfg(windows)]
             taskbar::screens::taskbar_spread,
-            github::github_contributions,
-            github::github_overview,
             map_tiles::map_tile,
-            github::github_open_profile,
-            stripe::stripe_sales,
-            stripe::stripe_plans,
-            stripe::stripe_open_dashboard,
-            cloudflare::cloudflare_zones,
-            cloudflare::cloudflare_zone_stats,
-            cloudflare::cloudflare_workers,
-            cloudflare::cloudflare_open_dashboard,
-            leetcode::leetcode_stats,
-            leetcode::leetcode_open_profile,
             calendar::calendar_fetch,
             calendar::calendar_open_link,
             lyrics::lyrics_fetch,
@@ -882,16 +700,6 @@ pub fn run() {
             capture::glass_live::glass_live_start,
             #[cfg(windows)]
             capture::glass_live::glass_live_stop,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::glass_live_supported,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::glass_live_exclude,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::glass_live_start,
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::glass_live_stop,
-            #[cfg(target_os = "macos")]
-            macos::colour::colour_pick,
             agents::agents_list,
             mic::mic_mute,
             sharing::sharing_hide,
@@ -928,9 +736,6 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            // A menu bar app: no Dock icon, like skipTaskbar on Windows.
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             shell::init(app);
             let window = portable::create_window(app)?;
             // Setup runs on the main thread, so this is in place before the first show.
@@ -940,34 +745,13 @@ pub fn run() {
                 display::keep_below(&window);
             }
             display::place(&window, &app.state::<display::DisplayState>())?;
-            // Before show(): a window that is shown first takes the keyboard, and then has to be unmapped to give it up.
-            #[cfg(target_os = "linux")]
-            linux::refuse_keyboard(&window);
-            // Before show(): the window manager reads the type when the window is mapped.
-            #[cfg(target_os = "linux")]
-            linux::apply_window_hints(&window);
             window.show()?;
-            // On every workspace, like the Mac's CanJoinAllSpaces.
-            #[cfg(target_os = "linux")]
-            window.set_visible_on_all_workspaces(true)?;
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            native::raise(&window);
             // Only after show(): this fails on a window that was never shown.
-            #[cfg(not(target_os = "linux"))]
             window.set_ignore_cursor_events(true)?;
-            // Nothing takes the pointer until the page reports its zone (linux/input.rs).
-            #[cfg(target_os = "linux")]
-            {
-                linux::input::install(&window);
-                linux::clipboard::install();
-                linux::camera::install(&window);
-                linux::input::apply(&window, Some(Vec::new()));
-            }
             #[cfg(windows)]
             drop::install(&window);
             #[cfg(windows)]
             camera::install(&window);
-            #[cfg(not(target_os = "linux"))]
             hit_test::spawn(app.handle().clone(), window.clone());
             #[cfg(windows)]
             display::spawn(app.handle().clone(), window);
@@ -1008,11 +792,6 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(windows)]
                 on_exit(app);
-                #[cfg(not(windows))]
-                {
-                    screentime::stop();
-                    usage::save_tokens(app);
-                }
             }
         });
 }
@@ -1033,8 +812,6 @@ fn on_exit(app: &AppHandle) {
     // Nothing pops notices up once Ridge is gone; the next start hides the banners again.
     banners::restore();
     clipboard::clear_on_exit();
-    // What Screen Time counted since its last write, a few KB.
-    screentime::stop();
     // Last, after what shows on screen: on a busy PC this writes some MB.
     usage::save_tokens(app);
 }
@@ -1068,52 +845,6 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
     display::closed(window.app_handle());
 }
 
-/// The same on a Mac, with the frontmost app's process id in place of the foreground window.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-#[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
-    let own = std::process::id() as isize;
-    let foreground = native::frontmost_pid() as isize;
-    let mut previous = state.0.lock().unwrap();
-
-    if focus {
-        if foreground != own {
-            *previous = foreground;
-        } else if settings_window::focused() {
-            *previous = SETTINGS_KEYBOARD;
-        }
-        #[cfg(target_os = "linux")]
-        linux::take_keyboard(&window);
-        let _ = window.set_focus();
-        return;
-    }
-    #[cfg(target_os = "linux")]
-    if linux::give_keyboard_back(&window) {
-        // Mapped again, the window is where the compositor chose: back to its place, on every workspace, on top.
-        let _ = display::place(&window, &window.app_handle().state::<display::DisplayState>());
-        let _ = window.set_visible_on_all_workspaces(true);
-        native::raise(&window);
-    }
-    if foreground == own {
-        match std::mem::take(&mut *previous) {
-            0 => {}
-            SETTINGS_KEYBOARD => {
-                if let Some(settings) = window.get_webview_window("settings") {
-                    let _ = settings.set_focus();
-                }
-            }
-            pid => {
-                native::activate_pid(pid as i32);
-            }
-        }
-    }
-    display::closed(window.app_handle());
-}
-
-/// On a Mac, FocusState's value when Ridge's own settings window had the keyboard (a process id cannot name a window).
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-const SETTINGS_KEYBOARD: isize = -1;
-
 /// A paste from the clipboard history (clipboard.rs): gives the keyboard back to the app that had it before the notch
 /// opened, as closing the notch does. Returns that app's window, or None when there is none (0, or closed since).
 #[cfg(windows)]
@@ -1123,19 +854,12 @@ pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
     (previous != 0 && unsafe { IsWindow(Some(window)) }.as_bool() && unsafe { SetForegroundWindow(window) }.as_bool()).then_some(previous)
 }
 
-/// The same on a Mac, with the app's process id.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
-    let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
-    (previous > 0 && native::activate_pid(previous as i32)).then_some(previous)
-}
-
 /// The settings window opens: the notch closing behind it must not give the keyboard to the app it had before.
 pub(crate) fn forget_focus(app: &AppHandle) {
     *app.state::<FocusState>().0.lock().unwrap() = 0;
 }
 
-/// The pointer came onto the notch or the pet: a click there activates the window, so note the app it takes the keyboard
+/// The pointer came onto the notch: a click there activates the window, so note the app it takes the keyboard
 /// from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process: `hwnd()` waits for the main
 /// thread, which the poll in hit_test.rs must not do. Ridge's own settings window counts as an app here; the notch itself
 /// keeps the app noted before it.
@@ -1147,19 +871,6 @@ fn remember_foreground(window: &WebviewWindow) {
     unsafe { GetWindowThreadProcessId(foreground, Some(&mut pid)) };
     if pid != 0 && (pid != std::process::id() || settings_window::focused()) {
         *window.state::<FocusState>().0.lock().unwrap() = foreground.0 as isize;
-    }
-}
-
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn remember_foreground(window: &WebviewWindow) {
-    let foreground = native::frontmost_pid() as isize;
-    let state = window.state::<FocusState>();
-    let mut previous = state.0.lock().unwrap();
-    if foreground != std::process::id() as isize {
-        *previous = foreground;
-    } else if settings_window::focused() {
-        *previous = SETTINGS_KEYBOARD;
     }
 }
 
@@ -1184,11 +895,10 @@ fn app_quit(app: AppHandle) {
     app.exit(0)
 }
 
-/// Which build runs: the Microsoft Store one leaves updates to the Store. `taskbar`: the build offers Ridge's taskbar, every
-/// Windows build.
+/// What this build offers. `taskbar`: Ridge's taskbar, every Windows build.
 #[tauri::command]
 fn build_info() -> serde_json::Value {
-    serde_json::json!({ "store": cfg!(feature = "store"), "taskbar": cfg!(windows) })
+    serde_json::json!({ "taskbar": cfg!(windows) })
 }
 
 /// For Copy diagnostics (Settings, General): Windows edition and build, the architecture of this build and of the PC
@@ -1244,23 +954,11 @@ pub(crate) fn native_machine() -> Option<&'static str> {
     }
 }
 
-/// Not read on a Mac yet (a Rosetta process would need sysctl.proc_translated).
-#[cfg(not(windows))]
-fn native_machine() -> Option<&'static str> {
-    None
-}
-
 /// The bug report form on GitHub, with this version already filled in (issue forms take field ids as query parameters).
 #[tauri::command]
 fn open_bug_report() -> Result<(), String> {
     let url = concat!("https://github.com/Nu-Therabbit/ridge/issues/new?template=bug_report.yml&version=", env!("CARGO_PKG_VERSION"));
     open_url(url)
-}
-
-/// Ridge's rating page in the Microsoft Store app; the buttons that call it show in the Store build only.
-#[tauri::command]
-fn open_store_review() -> Result<(), String> {
-    open_url("ms-windows-store://review/?ProductId=9N2KXJ2924KS")
 }
 
 /// The search engines of Overview's search line, by the id the settings save.
@@ -1289,19 +987,9 @@ fn web_search(engine: String, query: String) -> Result<(), String> {
 
 /// Enables autostart on the very first launch; after that the tray check and settings decide.
 fn enable_autostart_once(app: &AppHandle) {
-    // A portable copy writes nothing outside its folder unless asked to (tray or settings); in the Store build the user turns it on.
-    if portable::is_portable() || cfg!(feature = "store") {
+    // A portable copy writes nothing outside its folder unless asked to (tray or settings).
+    if portable::is_portable() {
         return;
-    }
-    // The login item stores the running binary's path: one run from a dmg or Downloads would leave it dead after the move.
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Applications"));
-        let installed = std::env::current_exe()
-            .is_ok_and(|p| p.starts_with("/Applications") || home.is_some_and(|h| p.starts_with(h)));
-        if !installed {
-            return;
-        }
     }
     let Ok(dir) = crate::portable::app_data_dir(app) else { return };
     let marker = dir.join("autostart-initialized");
@@ -1415,10 +1103,9 @@ fn build_tray(app: &App) -> tauri::Result<()> {
 #[cfg(all(test, windows))]
 mod tests {
     #[test]
-    fn every_windows_build_offers_the_taskbar_the_store_one_too() {
+    fn every_windows_build_offers_the_taskbar() {
         let info = super::build_info();
         assert_eq!(info["taskbar"], serde_json::json!(cfg!(windows)));
-        assert_eq!(info["store"], serde_json::json!(cfg!(feature = "store")));
     }
 
     #[test]
@@ -1465,20 +1152,17 @@ mod tests {
         assert!(!ok("settings", "taskbar_panel") && !ok("settings", "taskbar_ask") && !ok("timer", "taskbar_ask"));
         // The tools' code reads the installed translation pairs as it loads in the bar (offlineEngine.ts).
         assert!(ok("taskbar", "translate_status"));
-        // A click in the bar's Calendar, GitHub, LeetCode or Discord (join, the two profiles, mute, deafen, leave), and the tokens
+        // A click in the bar's Calendar, and the tokens
         // Usage reads from the local logs while a card that shows them is on screen.
-        assert!(ok("taskbar", "calendar_open_link") && ok("taskbar", "github_open_profile") && ok("taskbar", "leetcode_open_profile"));
-        assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
+        assert!(ok("taskbar", "calendar_open_link"));
+        assert!(ok("taskbar", "usage_tokens"));
         // Usage's "Renew in the terminal" opens a terminal of Windows' own, from the notch or the bar's panel.
         assert!(ok("notch", "usage_renew_claude") && ok("taskbar", "usage_renew_claude") && !ok("timer", "usage_renew_claude"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
-        assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "github_overview") && !ok("taskbar", "leetcode_stats"));
-        // The Revenue and Cloudflare widgets: the bar opens their dashboards, the notch alone reads the accounts.
-        assert!(ok("taskbar", "stripe_open_dashboard") && ok("taskbar", "cloudflare_open_dashboard"));
+        assert!(!ok("taskbar", "usage_fetch"));
         // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
-        assert!(["stripe_sales", "stripe_plans", "cloudflare_zones", "cloudflare_zone_stats", "cloudflare_workers"].iter().all(|c| !ok("taskbar", c) && !ok("taskbar-1", c) && ok("notch", c)));
-        assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "discord_state"));
+        assert!(!ok("taskbar", "calendar_fetch"));
         // The Terminal and Genie are gone: the taskbar's allow-list no longer names their commands (the settings window's deny-list
         // passes any name, and with no handler left an invoke of one fails anyway).
         assert!(["terminal_start", "terminal_write", "taskbar_buttons", "taskbar_window_animation"].iter().all(|c| !ok("taskbar", c)));
@@ -1600,10 +1284,6 @@ mod tests {
         assert!(ok("taskbar", "taskbar_preview") && ok("taskbar-1", "taskbar_preview") && !ok("settings", "taskbar_preview") && !ok("timer", "taskbar_preview"));
         // Resizing and moving the notch's window follows the notch's own page.
         assert!(!ok("settings", "display_rescale"));
-        // Screen Time: the bar's panel reads the days; recording is the notch's (the user's switch), deleting the settings'.
-        assert!(ok("taskbar", "screentime_days") && ok("taskbar-1", "screentime_days") && ok("settings", "screentime_days"));
-        assert!(!ok("taskbar", "screentime_set") && !ok("settings", "screentime_set") && ok("notch", "screentime_set"));
-        assert!(!ok("taskbar", "screentime_clear") && ok("settings", "screentime_clear"));
         // The Unread widget's app icons: an icon is no data to keep from the bar.
         assert!(ok("taskbar", "notices_icon") && ok("taskbar-1", "notices_icon"));
         // The desktop's icons, ejecting a drive and the hotspot: the bars' Windows buttons, never the settings window's.

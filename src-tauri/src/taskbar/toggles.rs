@@ -311,11 +311,9 @@ fn night_read() -> Option<Vec<u8>> {
 
 /// Packaged Windows builds write to a virtualized registry, so only unpackaged builds can switch Night Light.
 fn night_writes_supported() -> bool {
-    !cfg!(feature = "store") && {
-        let mut length = 0;
-        let status = unsafe { GetCurrentPackageFullName(&mut length, None) };
-        status == APPMODEL_ERROR_NO_PACKAGE
-    }
+    let mut length = 0;
+    let status = unsafe { GetCurrentPackageFullName(&mut length, None) };
+    status == APPMODEL_ERROR_NO_PACKAGE
 }
 
 pub(crate) fn night_light() -> Option<bool> {
@@ -415,11 +413,7 @@ mod tests {
 
     #[test]
     fn night_light_availability_matches_the_build_in_an_unpacked_process() {
-        assert_eq!(night_writes_supported(), !cfg!(feature = "store"));
-        if cfg!(feature = "store") {
-            assert_eq!(night_light(), None);
-            assert_eq!(tauri::async_runtime::block_on(taskbar_night_set(true)), Err("settings".into()));
-        }
+        assert!(night_writes_supported());
     }
 
     #[test]

@@ -1,7 +1,6 @@
 import "../styles/global.css";
-// The copy draws the notch's markup, whose pet, theme and notch-shape rules live in these sheets.
+// The copy draws the notch's markup, whose theme and notch-shape rules live in these sheets.
 import "../features/themes/themes.css";
-import "../notch/pet/pet.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { MirrorPicture } from "../platform/services";

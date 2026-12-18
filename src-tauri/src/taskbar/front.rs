@@ -61,7 +61,7 @@ pub struct Rect {
     h: f64,
 }
 
-/// The foreground window as the rule sees it; Screen Time reads the app in front the same way (screentime.rs).
+/// The foreground window as the rule sees it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Fg {
     /// The desktop (`display::is_desktop`), which spans every monitor.

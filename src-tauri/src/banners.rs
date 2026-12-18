@@ -70,14 +70,7 @@ static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let hide = hide && !crate::coexistence::is_paused();
-    // The Store build's banners go off in Settings, which leaves the same empty window behind.
     empty_banner::watch(hide);
-    if cfg!(feature = "store") {
-        if hide {
-            crate::open_url("ms-settings:notifications")?;
-        }
-        return Err("settings".into());
-    }
     set(SETTINGS, &BANNERS, hide, apps)
 }
 
@@ -87,9 +80,6 @@ pub fn notices_banners(hide: bool, apps: Vec<String>) -> Result<(), String> {
 pub fn notices_sounds(mute: bool, apps: Vec<String>) -> Result<(), String> {
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let mute = mute && !crate::coexistence::is_paused();
-    if cfg!(feature = "store") {
-        return Err("store".into());
-    }
     set(SETTINGS, &SOUNDS, mute, apps)
 }
 
@@ -119,9 +109,7 @@ fn set(root: &str, s: &Switch, off: bool, apps: Vec<String>) -> Result<(), Strin
 /// Every banner and sound Ridge turned off comes back: on exit, and from the uninstaller (`ridge.exe --restore-banners`).
 pub fn restore() {
     empty_banner::release();
-    if !cfg!(feature = "store") {
-        restore_in(SETTINGS);
-    }
+    restore_in(SETTINGS);
 }
 
 /// Another notch app started (coexistence.rs): `restore`, one at a time with the notch's own changes.

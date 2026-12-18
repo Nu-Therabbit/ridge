@@ -54,11 +54,6 @@ fn read() -> Option<u32> {
     found.then_some(value)
 }
 
-#[cfg(not(windows))]
-fn read() -> Option<u32> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::factor;

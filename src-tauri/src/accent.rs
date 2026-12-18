@@ -15,14 +15,13 @@ pub fn system_accent() -> Option<SystemAccent> {
     read()
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 fn hex(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// Sends the new value only when it differs: the system reports one change several times, and changes of colours the card
 /// does not use.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn send_if_changed(app: &AppHandle, last: &std::sync::Mutex<Option<SystemAccent>>) {
     use tauri::Emitter;
     let now = read();
@@ -59,47 +58,6 @@ pub(crate) fn watch(app: AppHandle) {
         Err(e) => eprintln!("accent: no change events: {e}"),
     }
 }
-
-#[cfg(target_os = "macos")]
-fn read() -> Option<SystemAccent> {
-    use objc2_app_kit::NSColor;
-    use objc2_foundation::{NSString, NSUserDefaults};
-    let accent = crate::macos::colour::srgb_hex(&NSColor::controlAccentColor())?;
-    let style = NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str("AppleInterfaceStyle"));
-    Some(SystemAccent { accent, dark: style.is_some_and(|s| s.isEqualToString(&NSString::from_str("Dark"))) })
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn watch(app: AppHandle) {
-    use std::ptr::NonNull;
-    use std::sync::Mutex;
-
-    use block2::RcBlock;
-    use objc2_app_kit::NSSystemColorsDidChangeNotification;
-    use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue};
-    let last = Mutex::new(read());
-    let block = RcBlock::new(move |_: NonNull<NSNotification>| send_if_changed(&app, &last));
-    // SAFETY: AppKit's own notification name, no object filter; on the main queue the block runs on the main thread, where
-    // AppKit's colours are read.
-    let observer = unsafe {
-        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-            Some(NSSystemColorsDidChangeNotification),
-            None,
-            Some(&NSOperationQueue::mainQueue()),
-            &block,
-        )
-    };
-    // Registered for the app's lifetime: nothing ever removes it.
-    std::mem::forget(observer);
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn read() -> Option<SystemAccent> {
-    None
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-pub(crate) fn watch(_app: AppHandle) {}
 
 #[cfg(test)]
 mod tests {

@@ -408,11 +408,6 @@ fn set_status(app: &AppHandle, status: &'static str) {
 /// Answers the status.
 #[tauri::command]
 pub async fn taskbar_keys(on: bool, start: bool, app: AppHandle) -> String {
-    // The Store package's registry writes land in its own copy of the user's hive, which Explorer never reads for
-    // DisabledHotkeys: the keys stay with Windows there, and the settings hide the switch.
-    if cfg!(feature = "store") {
-        return "off".into();
-    }
     tauri::async_runtime::spawn_blocking(move || {
         let _one = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
         // Read under the lock: a hand-over to another notch app (coexistence.rs) takes it too, after setting the flag.
@@ -428,9 +423,6 @@ pub async fn taskbar_keys(on: bool, start: bool, app: AppHandle) -> String {
 /// Another notch app started (coexistence.rs): the value back without restarting Explorer, which would take the keys from
 /// the other app too.
 pub(crate) fn pause_for_coexistence(app: &AppHandle) {
-    if cfg!(feature = "store") {
-        return;
-    }
     let _one = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let status = apply(app, false, true);
     set_status(app, status);

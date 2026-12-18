@@ -97,7 +97,6 @@ test("en.json has every Rust error text the patterns know", () => {
     ["Schlüssel abgelehnt (401): x", "Key rejected (401): x"],
     ["Fehler 500: x", "Error 500: x"],
     ["Keine Verbindung: x", "No connection: x"],
-    ["Von Windows ausgeschaltet. Ridge im Task-Manager unter Autostart-Apps einschalten", "Turned off in Windows. Switch Ridge on in Task Manager under Startup apps"],
   ]) assert.equal(backendText(msg, tEn), want);
 });
 

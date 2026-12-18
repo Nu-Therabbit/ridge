@@ -8,7 +8,7 @@ import { navigate } from "../../notch/nav";
 import { requestSize } from "../../notch/size";
 import { findTab } from "../../notch/tabs";
 import { renewClaude, type UsageBalance, type UsageId, type UsageProvider, type UsageWindow } from "../../platform/services";
-import { noWinApis, isNative } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { settings } from "../../settings/store";
 import { BrandLogo, brandName } from "../../ui/brands";
 import { Button, Empty, Skeleton } from "../../ui/controls";
@@ -92,7 +92,7 @@ export function UsageView() {
   useUsageViewer();
   const s = settings.use();
   // Claude's sign-in is renewed in a terminal of Windows' own (Rust usage.rs): Windows only.
-  const canRenew = isNative && !noWinApis;
+  const canRenew = isNative;
   const ids = shownIds(s.aiUsage.order, s.usage);
   const { providers, loading, updatedAt } = usage.use();
   const [page, setPage] = useState<"cards" | "models">("cards");

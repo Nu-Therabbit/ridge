@@ -1,4 +1,4 @@
-//! API keys in Windows Credential Manager (on a Mac in the login Keychain, service "Ridge", account "Ridge/<name>").
+//! API keys in Windows Credential Manager.
 //!
 //! The frontend can only set, delete and check whether a key exists. Only Rust can
 //! read them (for HTTP calls), so no secret ever reaches the WebView.
@@ -12,7 +12,7 @@ use windows::Win32::Security::Credentials::{
 };
 
 /// Allowed names, so the frontend can't create arbitrary entries.
-const ALLOWED: &[&str] = &["ai.openrouter", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web", "github.token", "stripe.key", "cloudflare.token"];
+const ALLOWED: &[&str] = &["ai.openrouter", "usage.deepseek", "usage.zai", "usage.claude-web"];
 
 const PREFIX: &str = "Ridge/";
 
@@ -63,40 +63,6 @@ fn delete_target(target: &str) {
     let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
 }
 
-#[cfg(target_os = "macos")]
-const SERVICE: &str = "Ridge";
-
-#[cfg(target_os = "macos")]
-fn read_target(target: &str) -> Option<String> {
-    String::from_utf8(security_framework::passwords::get_generic_password(SERVICE, target).ok()?).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn write_target(target: &str, value: &str) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(SERVICE, target, value.as_bytes()).map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "macos")]
-fn delete_target(target: &str) {
-    let _ = security_framework::passwords::delete_generic_password(SERVICE, target);
-}
-
-// Linux: the desktop's secret store (GNOME Keyring, KWallet, KeePassXC), through the Secret Service.
-#[cfg(target_os = "linux")]
-fn read_target(target: &str) -> Option<String> {
-    crate::linux::secrets::read(target)
-}
-
-#[cfg(target_os = "linux")]
-fn write_target(target: &str, value: &str) -> Result<(), String> {
-    crate::linux::secrets::write(target, value)
-}
-
-#[cfg(target_os = "linux")]
-fn delete_target(target: &str) {
-    crate::linux::secrets::delete(target)
-}
-
 pub fn read(name: &str) -> Option<String> {
     read_target(&target_name(name).ok()?)
 }
@@ -129,7 +95,7 @@ mod tests {
     #[test]
     fn targets_use_the_ridge_prefix() {
         assert_eq!(target_name("ai.openrouter").unwrap(), "Ridge/ai.openrouter");
-        assert_eq!(target_name("discord.token").unwrap(), "Ridge/discord.token");
+        assert_eq!(target_name("usage.zai").unwrap(), "Ridge/usage.zai");
         assert_eq!(target_name("calendar.k3x9a").unwrap(), "Ridge/calendar.k3x9a");
     }
 

@@ -1,8 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretDown, Coffee, Eye, EyeSlash, Moon, MusicNoteSimple, SkipForward, Timer } from "../../ui/iconset";
-import { DiscordLogo } from "../../ui/brands";
-import { isMac, noWinApis } from "../../platform/native";
 import { content, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
@@ -12,8 +10,6 @@ import { togglePresentation, usePresenting } from "../privacy/store";
 import { media, useNowPlaying } from "../../platform/media";
 import { systemControls, type FocusState } from "../../platform/services";
 import { MIXER_MAX_ROWS, MIXER_ROW } from "../now-playing/Mixer";
-import { discordToolOn, useDiscordCall } from "../discord/store";
-import { Equalizer } from "../now-playing/Equalizer";
 import { ARTWORK_LAYOUT_ID, PlayPauseIcon } from "../now-playing/NowPlayingView";
 import { formatClock, timer, useRemaining } from "../timer/store";
 import { Look, clockFace } from "../timer/Look";
@@ -25,7 +21,6 @@ import { WeatherIcon } from "../weather/WeatherView";
 import { settings } from "../../settings/store";
 import { formatAgo, formatTemp, formatTimeParts } from "../../lib/format";
 import { locale, t } from "../../i18n";
-import { QuoteLine } from "../quotes/QuoteLine";
 import { SearchLine } from "./SearchLine";
 import { Select } from "../../ui/controls";
 import { AWAKE_MINUTES, awakeLeft, awakeOn, formatLeft } from "./awake";
@@ -48,7 +43,7 @@ import { RecycleRow, useRecycle } from "./RecycleRow";
 export function OverviewView() {
   const presenting = usePresenting();
   // `parts`: which parts show (parts.ts, Settings > Tools); a hidden one reads nothing, and the size getter (tabs.ts) leaves out its row.
-  const { quotes, search, overview: parts, overviewPowerButtons } = settings.use().productivity;
+  const { search, overview: parts, overviewPowerButtons } = settings.use().productivity;
 
   const { outputs, listOpen: listWanted, device, toggle, pick } = useOutputs(parts.volume);
   // The output list hangs from the volume tile.
@@ -58,7 +53,7 @@ export function OverviewView() {
   // The open list grows the notch by its rows, like the player menu in Now Playing; the brightness row by its height and gap.
   const [quick, reloadQuick] = useQuick(parts.controls);
   // Windows only (taskbar/recycle.rs); its row is counted in the tab's size (parts.ts overviewHeight), as it shows before the count is in.
-  const recycleOn = parts.recycle && !noWinApis;
+  const recycleOn = parts.recycle;
   const [bin, reloadBin] = useRecycle(recycleOn);
   // The list gets the rows left under the window's maximum (it scrolls past them).
   const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick ? CONTROLS_ROW : 0);
@@ -68,7 +63,7 @@ export function OverviewView() {
     if (!extra) return requestSize("overview", null);
     const base = findTab("overview")!.size;
     requestSize("overview", { w: base.w, h: base.h + extra });
-  }, [extra, quotes, search, parts]);
+  }, [extra, search, parts]);
   useEffect(() => () => requestSize("overview", null), []);
 
   return (
@@ -80,8 +75,8 @@ export function OverviewView() {
       </HeaderActions>
       {(parts.clock || parts.weather) && <Header clock={parts.clock} weather={parts.weather} />}
       {parts.activity && <Activity />}
-      {/* Focus, keep awake and volume have no backend on a Mac yet. Without the volume, the others share its room. */}
-      {!isMac && TILES.some((id) => parts[id]) && (
+      {/* Without the volume, focus and keep awake share its room. */}
+      {TILES.some((id) => parts[id]) && (
         <div className="flex gap-2">
           {parts.focus && <FocusTile grow={!parts.volume} />}
           {parts.awake && <AwakeTile grow={!parts.volume} />}
@@ -92,7 +87,6 @@ export function OverviewView() {
       {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
       {quick && <QuickControls state={quick} reload={reloadQuick} powerButtons={overviewPowerButtons} />}
       {recycleOn && <RecycleRow bin={bin} reload={reloadBin} />}
-      {quotes && <QuoteLine />}
       {search !== "off" && <SearchLine engine={search} />}
     </div>
   );
@@ -165,12 +159,9 @@ function Header({ clock, weather: weatherOn }: { clock: boolean; weather: boolea
 
 const ROW_CONTROL = "pressable pressable-fill flex size-8 items-center justify-center rounded-full text-label";
 
-/** What's running, in the same priority as the closed notch: timer, call, music. */
+/** What's running, in the same priority as the closed notch: timer, music. */
 function Activity() {
   const np = useNowPlaying();
-  // The bar's Discord widget can hold a call with the tool off; then the row keeps the music, as opening the notch does (live.tsx).
-  const discordOn = discordToolOn(settings.use());
-  const call = useDiscordCall();
   const tm = timer.use();
   const remaining = useRemaining();
   const timerLive = tm.endsAt !== null || tm.finished;
@@ -183,15 +174,6 @@ function Activity() {
       icon: <Timer size={18} weight="bold" className={tm.mode === "focus" ? "text-orange" : "text-green"} />,
       title: tm.finished ? t(tm.mode === "focus" ? "Fokus abgelaufen" : "Pause abgelaufen") : t(tm.mode === "focus" ? "Fokus" : "Pause"),
       detail: tm.finished ? t("Zum Schließen öffnen") : t("noch {time}", { time: formatClock(remaining) }),
-    };
-  } else if (call && discordOn) {
-    item = {
-      key: "discord",
-      tab: "discord",
-      icon: <DiscordLogo size={18} weight="fill" className="text-label" />,
-      title: call.channelName,
-      detail: [call.guildName, t(call.members.length === 1 ? "{n} Person" : "{n} Personen", { n: call.members.length })].filter(Boolean).join(" · "),
-      trailing: <Equalizer playing={call.members.some((m) => m.speaking)} tint="bg-green" levels={false} />,
     };
   } else if (np) {
     item = {

@@ -12,14 +12,14 @@ test("a widget's preview wears the bar's ink: the closed notch's on Notch, the t
   assert.equal(previewInk("theme", closed), undefined);
 });
 
-test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
+test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake and Unread have none", () => {
   // The clock's panel, the drives and the Bluetooth page are the bar's own panels; the microphone's click mutes, the
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
-  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
-  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
+  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread"];
+  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread">, string> = {
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", weather: "weather", calendar: "calendar",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
-    temps: "system", screentime: "screentime", timeline: "screentime",
+    temps: "system",
   };
   for (const id of PART_IDS) assert.equal(widgetTool(id), none.includes(id) ? null : tools[id as keyof typeof tools], id);
   assert.ok(isWidget("clock") && !isWidget("apps") && !isWidget("crest"));
@@ -66,10 +66,10 @@ test("a removed widget leaves the bar", () => {
   assert.deepEqual(barWidgets(TASKBAR_DEFAULTS.zones), ["weather", "clock"]);
 });
 
-test("the stores run the bar's widgets while it shows, only Discord while it hides, none while it is off", () => {
-  const widgets: PartId[] = ["weather", "discord", "clock"];
+test("the stores run the bar's widgets while it shows, none while it hides or is off", () => {
+  const widgets: PartId[] = ["weather", "clock"];
   assert.deepEqual(barPartsFor(widgets, true, true), widgets);
-  assert.deepEqual(barPartsFor(widgets, true, false), ["discord"]);
+  assert.deepEqual(barPartsFor(widgets, true, false), []);
   assert.deepEqual(barPartsFor(["weather", "clock"], true, false), []);
   assert.deepEqual(barPartsFor(widgets, false, true), []);
   assert.deepEqual(barPartsFor(widgets, false, false), []);
@@ -184,7 +184,7 @@ test("Add tool offers the tools not on the bar, those of the notch only while on
   assert.ok(offered.includes("notes") && offered.includes("media") && offered.includes("find"));
   const factory = TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) }));
   // The Calculator, off in the notch by default, opens in the panel all the same.
-  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 22);
+  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 20);
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).includes("calc"));
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).every((id) => TOOL_BUTTONS.includes(id)));
 });
@@ -217,10 +217,6 @@ test("the clock's versions: time and date, time alone, analog, flip, segments, t
   assert.deepEqual(versions("bluetooth"), ["lowest", "devices"]);
   assert.deepEqual(versions("keepawake"), ["icon", "left"]);
   assert.deepEqual(versions("unread"), ["badge", "each"]);
-  assert.deepEqual(versions("screentime"), ["total", "apps", "hourly"]);
-  assert.deepEqual(versions("timeline"), ["fullday", "ahead"]);
-  assert.deepEqual(versions("revenue"), ["today", "month", "mrr"]);
-  assert.deepEqual(versions("cloudflare"), ["visits", "traffic", "workers"]);
   assert.deepEqual(widgetChoices("equalizer", true), [{ variant: null }]);
 });
 

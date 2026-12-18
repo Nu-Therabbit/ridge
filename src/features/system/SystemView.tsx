@@ -6,7 +6,6 @@ import { Segmented, Select } from "../../ui/controls";
 import { content, springs } from "../../design/motion";
 import { t } from "../../i18n";
 import { openBatteryReport, openIpconfig, powerPlans, revealFile, type GpuReading, type PowerPlans, type ProcReading } from "../../platform/services";
-import { noWinApis } from "../../platform/native";
 import { demo } from "../../dev/showcase-data";
 import { settings, updateSettings } from "../../settings/store";
 import { batteryLevel, healthLevel } from "./battery";
@@ -411,14 +410,12 @@ const CHIP = "pressable tabular flex shrink-0 items-center gap-0.5 rounded-[4px]
 const copyLabel = (done: { ok: boolean } | null) => (done ? (done.ok ? t("Kopiert") : t("Kopieren fehlgeschlagen")) : t("Kopieren"));
 const Copied = ({ done }: { done: { ok: boolean } | null }) => (done ? done.ok ? <Check size={9} weight="bold" /> : <X size={9} weight="bold" className="text-red" /> : null);
 
-/** This PC's address on its network. A click opens ipconfig in a Command Prompt on Windows and copies the address on a Mac. */
+/** This PC's address on its network. A click opens ipconfig in a Command Prompt. */
 export function LocalIpChip({ ip }: { ip: string }) {
-  const [done, copy] = useCopy();
-  const label = `${t("Lokale IP")} ${ip} · ${noWinApis ? copyLabel(done) : t("Klicken für ipconfig in der Eingabeaufforderung")}`;
+  const label = `${t("Lokale IP")} ${ip} · ${t("Klicken für ipconfig in der Eingabeaufforderung")}`;
   return (
-    <button type="button" dir="ltr" className={CHIP} aria-label={label} title={label} onClick={() => (noWinApis ? copy("ip", ip) : void openIpconfig().catch(() => {}))}>
+    <button type="button" dir="ltr" className={CHIP} aria-label={label} title={label} onClick={() => void openIpconfig().catch(() => {})}>
       {ip}
-      <Copied done={done} />
     </button>
   );
 }
@@ -470,12 +467,6 @@ export function BatteryHealth({ health, className }: { health: { text: string; c
   const [state, setState] = useState<"idle" | "working" | "failed">("idle");
   const reset = useRef(0);
   useEffect(() => () => window.clearTimeout(reset.current), []);
-  if (noWinApis)
-    return (
-      <span className={className} style={{ color: health.color }}>
-        {health.text}
-      </span>
-    );
   const run = () => {
     window.clearTimeout(reset.current);
     setState("working");

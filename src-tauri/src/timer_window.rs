@@ -48,13 +48,8 @@ pub async fn timer_window_open(x: Option<i32>, y: Option<i32>, dpr: Option<f64>,
     // Queued ahead of the show() below, which comes from this same thread.
     #[cfg(windows)]
     crate::display::keep_out_of_alt_tab(&window);
-    #[cfg(not(windows))]
-    crate::sharing::protect_new(&app);
 
     // A saved spot on a connected monitor, with the size the timer had there; else the default spot on the primary monitor.
-    // Off Windows the Text size is always 100 % and the displays' rects in physical px can overlap (each is its origin in points
-    // times its own scale on a Mac), so the saved ratio is left out there: the timer opens where it was saved, as it always did.
-    let dpr = if cfg!(windows) { dpr } else { None };
     let base = (config.width, config.height);
     let screens: Vec<Screen> = window.available_monitors().unwrap_or_default().iter().map(Screen::of).collect();
     let spot = x

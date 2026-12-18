@@ -185,17 +185,16 @@ test("the bar's clock has its own date and seconds", () => {
 });
 
 test("each widget with versions starts on today's look", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", github: "today", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", revenue: "today", cloudflare: "visits" });
+  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge" });
   assert.deepEqual(TASKBAR_DEFAULTS.variants, {});
 });
 
 test("the second group's versions are kept as saved, anything else dropped", () => {
-  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each", screentime: "hourly", timeline: "ahead" };
+  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each" };
   assert.deepEqual(normalizeTaskbar({ variants: all }).variants, all);
-  // Unread's second version is `each`: `apps` is Screen Time's, and VARIANT_LABEL names a version once for every widget.
-  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", timeline: "big", keepawake: "x", screentime: "apps" } }).variants, { screentime: "apps" });
+  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", temps: "big", keepawake: "x", bluetooth: "devices" } }).variants, { bluetooth: "devices" });
   assert.equal(variantOf(undefined, "unread"), "badge");
-  assert.equal(variantOf({}, "timeline"), "fullday");
+  assert.equal(variantOf({}, "temps"), "history");
 });
 
 test("the Unread widget counts WhatsApp until another pick, and a list emptied stays empty", () => {
@@ -458,17 +457,16 @@ test("the preview card's tiles step with Right and Left along the bar, mirrored 
 });
 
 test("the taskbar settings show only where the bar can run", () => {
-  const p = { native: true, mac: false, dev: false, offered: false, enabled: false, demo: false };
+  const p = { native: true, dev: false, offered: false, enabled: false, demo: false };
   assert.equal(taskbarShown(p), false); // Rust not answered yet
   assert.equal(taskbarShown({ ...p, offered: true }), true);
   assert.equal(taskbarShown({ ...p, dev: true }), true);
   assert.equal(taskbarShown({ ...p, enabled: true }), true); // turned on through a backup: it can be turned off
-  assert.equal(taskbarShown({ ...p, mac: true, dev: true }), false);
   assert.equal(taskbarShown({ ...p, native: false, dev: true }), false);
 });
 
 test("the site's full-screen demo shows the taskbar settings in the browser, only where it offers its bar", () => {
-  const browser = { native: false, mac: false, dev: false, offered: false, enabled: false };
+  const browser = { native: false, dev: false, offered: false, enabled: false };
   assert.equal(taskbarShown({ ...browser, demo: true }), true);
   assert.equal(taskbarShown({ ...browser, demo: false }), false);
   assert.equal(taskbarShown({ ...browser, enabled: true, demo: false }), false);
@@ -573,9 +571,9 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
   assert.equal(barShowsBattery({ ...TASKBAR_DEFAULTS, enabled: false, zones: stato }), false);
 });
 
-test("the bar offers every tool but the seven whose widget opens the same panel, and Find on screen last", () => {
-  assert.equal(TOOL_BUTTONS.length, 24);
-  for (const id of ["timer", "discord", "github", "leetcode", "calendar", "weather", "screentime"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
+test("the bar offers every tool but the three whose widget opens the same panel, and Find on screen last", () => {
+  assert.equal(TOOL_BUTTONS.length, 21);
+  for (const id of ["timer", "calendar", "weather"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
   for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "translate"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");
 });
@@ -600,7 +598,7 @@ test("a drop where the item already is changes nothing, so nothing is written", 
   const z = Z([], ["start", "apps"], ["weather", "tray", "clock", "crest"]);
   assert.equal(moveBefore(z, "weather", "right", "tray"), z);
   assert.equal(moveBefore(z, "weather", "right", "weather"), z);
-  assert.equal(moveBefore(z, "github", "right", "tray"), z); // not on the bar
+  assert.equal(moveBefore(z, "calendar", "right", "tray"), z); // not on the bar
   assert.equal(moveBefore(z, "clock", "left", "tray"), z); // its neighbour is not in that zone
 });
 
@@ -618,7 +616,7 @@ test("Up and Down move an item one row among the ones the page lists, and stop a
   assert.deepEqual(stepItem(z, z.right, "clock", 1).right, ["weather", "tray", "crest", "clock"]);
   assert.equal(stepItem(z, z.right, "weather", -1), z);
   assert.equal(stepItem(z, z.right, "crest", 1), z);
-  assert.equal(stepItem(z, z.right, "github", 1), z);
+  assert.equal(stepItem(z, z.right, "calendar", 1), z);
   // A saved tool the page does not list never swallows a step.
   const h = Z([], [], ["weather", "tool:notes", "tray"]);
   assert.deepEqual(stepItem(h, ["weather", "tray"], "weather", 1).right, ["tool:notes", "tray", "weather"]);

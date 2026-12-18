@@ -226,7 +226,6 @@ function statusIcons(v: unknown, legacy: unknown): StatusIcons {
 /** The versions a widget offers on the bar, today's first; the id stays bare in the zones, so the fit, the sources and `barParts` do not change. */
 export type WidgetVariants = {
   weather: "temp" | "icon" | "condition" | "hours" | "details" | "forecast" | "sun";
-  github: "today" | "overview";
   clock: "digital" | "analog" | "zones" | "flip" | "segment" | "weather";
   readings: "dials" | "bars" | "line" | "net";
   timer: "countdown" | "ring";
@@ -242,14 +241,9 @@ export type WidgetVariants = {
   bluetooth: "lowest" | "devices";
   keepawake: "icon" | "left";
   unread: "badge" | "each";
-  screentime: "total" | "apps" | "hourly";
-  timeline: "fullday" | "ahead";
-  revenue: "today" | "month" | "mrr";
-  cloudflare: "visits" | "traffic" | "workers";
 };
 export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVariants[K][] } = {
   weather: ["temp", "icon", "condition", "hours", "details", "forecast", "sun"],
-  github: ["today", "overview"],
   clock: ["digital", "analog", "zones", "flip", "segment", "weather"],
   readings: ["dials", "bars", "line", "net"],
   timer: ["countdown", "ring"],
@@ -265,10 +259,6 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   bluetooth: ["lowest", "devices"],
   keepawake: ["icon", "left"],
   unread: ["badge", "each"],
-  screentime: ["total", "apps", "hourly"],
-  timeline: ["fullday", "ahead"],
-  revenue: ["today", "month", "mrr"],
-  cloudflare: ["visits", "traffic", "workers"],
 };
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -863,11 +853,11 @@ export const previewKey = (key: string, rtl: boolean): string =>
   key === "ArrowRight" ? (rtl ? "ArrowUp" : "ArrowDown") : key === "ArrowLeft" ? (rtl ? "ArrowDown" : "ArrowUp") : key;
 
 /**
- * The Taskbar settings show in the Windows app only: in a dev build, in a build that offers the bar (not the Store one), and while the
+ * The Taskbar settings show in the Windows app only: in a dev build, in a build that offers the bar and while the
  * bar is on, so it can be turned off. In the browser, only the site's full-screen demo, which offers a bar of its own (src/dev/demoBar.tsx).
  */
-export const taskbarShown = (p: { native: boolean; mac: boolean; dev: boolean; offered: boolean; enabled: boolean; demo: boolean }): boolean =>
-  p.demo || (p.native && !p.mac && (p.dev || p.offered || p.enabled));
+export const taskbarShown = (p: { native: boolean; dev: boolean; offered: boolean; enabled: boolean; demo: boolean }): boolean =>
+  p.demo || (p.native && (p.dev || p.offered || p.enabled));
 
 /** A window's state for its menu (Shift+right-click), as Rust reads it (tasks.rs `taskbar_window_menu`). */
 export type WindowState = { minimized: boolean; maximized: boolean; canMinimize: boolean; canMaximize: boolean; canSize: boolean };

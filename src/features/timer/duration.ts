@@ -1,7 +1,7 @@
 // The Timer's durations: typed as minutes, M:SS or H:MM:SS, moved by the wheel, and the last ones started remembered per mode. Pure,
 // so the rules are tested without the app around them.
 
-import { formatClock } from "../teleprompter/model.ts";
+import { formatClock } from "./formatClock.ts";
 
 export const MIN_SECONDS = 5;
 export const MAX_SECONDS = 24 * 3600;

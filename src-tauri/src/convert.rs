@@ -2,7 +2,7 @@
 //! previewing and revealing them. Originals are never modified.
 
 use std::path::{Path, PathBuf};
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 use std::process::Command;
 
 use serde::Serialize;
@@ -63,9 +63,7 @@ pub async fn open_path(path: String) -> Result<(), String> {
         // thread was, since shell extensions expect one.
         #[cfg(windows)]
         return crate::launcher::on_sta(move || crate::open_url(&path)).unwrap_or_else(|| Err("open-failed".into()));
-        #[cfg(not(windows))]
-        crate::open_url(&path)
-    })
+})
     .await
     .map_err(|e| e.to_string())?
 }
@@ -92,7 +90,7 @@ pub async fn file_preview(path: String) -> Option<String> {
     .flatten()
 }
 
-/// Shows the file selected in Explorer (Finder, the file manager).
+/// Shows the file selected in Explorer.
 #[tauri::command(async)]
 pub fn reveal_file(path: String) -> Result<(), String> {
     // Explorer opens Documents for a path it cannot find.
@@ -109,12 +107,6 @@ pub fn reveal_file(path: String) -> Result<(), String> {
         // and Explorer then falls back to opening Documents.
         crate::opener().raw_arg(format!("/select,\"{path}\"")).spawn()
     };
-    #[cfg(target_os = "macos")]
-    let opened = Command::new("open").arg("-R").arg(&path).spawn();
-    // The file manager's own interface, so the file is selected in whichever one the desktop uses.
-    #[cfg(target_os = "linux")]
-    return crate::linux::files::reveal(&path);
-    #[cfg(not(target_os = "linux"))]
     opened.map(|_| ()).map_err(|e| e.to_string())
 }
 

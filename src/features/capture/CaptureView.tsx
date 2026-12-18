@@ -13,7 +13,6 @@ import { wheelSideways } from "../window/panel";
 import { locale, t } from "../../i18n";
 import { elapsedAt, formatElapsed } from "./clock";
 import { libraryEpoch, pauseRecording, recording, startRecording, stopRecording, takeShot } from "./store";
-import { isLinux } from "../../platform/native";
 
 /*
  * Capture: screenshots (all screens, one monitor, or a region) and screen recordings
@@ -68,17 +67,14 @@ export function CaptureView() {
 
   return (
     <div className="flex h-full flex-col gap-2 px-4 pt-1 pb-2">
-      {/* The shelf and the recording frame are Windows' (recording has no Linux version yet). */}
-      {!isLinux && (
-        <HeaderActions>
+      {<HeaderActions>
           <HeaderButton label={t("Bildschirmfotos auch in die Ablage")} active={cfg.shelf} onClick={() => setCapture({ shelf: !cfg.shelf })}>
             <Tray size={14} weight={cfg.shelf ? "fill" : "bold"} />
           </HeaderButton>
           <HeaderButton label={cfg.border ? t("Gelben Aufnahmerahmen ausblenden") : t("Gelben Aufnahmerahmen zeigen")} active={cfg.border} onClick={() => setCapture({ border: !cfg.border })}>
             <BoundingBox size={14} weight="bold" />
           </HeaderButton>
-        </HeaderActions>
-      )}
+        </HeaderActions>}
 
       <div className="flex items-center gap-2">
         <span className="min-w-[84px] shrink-0 whitespace-nowrap text-footnote text-label-2">{t("Bildschirmfoto")}</span>
@@ -98,9 +94,7 @@ export function CaptureView() {
         </Button>
       </div>
 
-      {/* Screen recording needs a screencast session and an encoder: not on Linux yet. */}
-      {!isLinux && (
-        <div className="flex h-7 items-center gap-2">
+      {<div className="flex h-7 items-center gap-2">
           <span className="min-w-[84px] shrink-0 whitespace-nowrap text-footnote text-label-2">{t("Video")}</span>
           {idle || rec.audio ? (
             <>
@@ -120,8 +114,7 @@ export function CaptureView() {
           ) : (
             <Running />
           )}
-        </div>
-      )}
+        </div>}
 
       <AnimatePresence>
         {warning && (

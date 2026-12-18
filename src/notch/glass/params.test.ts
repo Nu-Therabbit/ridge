@@ -8,7 +8,7 @@ import {
 const near = (a: readonly number[], b: readonly number[]) => assert.ok(a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-9), `${a} vs ${b}`);
 
 const BASE: GlassInput = {
-  on: true, windows: true, fits: true, webgl: true,
+  on: true, fits: true, webgl: true,
   forcedColors: false, contrastMore: false, reducedTransparency: false, saver: false,
   fullscreen: false, hidden: false, presenting: false, cover: false, dragging: false, editing: false,
 };
@@ -25,7 +25,7 @@ test("settings say which Windows setting keeps the glass and the bar's transpare
 
 test("glass: on with everything it needs, off with any one thing missing or in the way", () => {
   assert.equal(glassAllowed(BASE), true);
-  // Each field flipped on its own: the four it needs turn false, the others turn true.
+  // Each field flipped on its own: the three it needs turn false, the others turn true.
   for (const key of Object.keys(BASE) as (keyof GlassInput)[]) assert.equal(glassAllowed({ ...BASE, [key]: !BASE[key] }), false, key);
 });
 

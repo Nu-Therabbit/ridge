@@ -1,11 +1,9 @@
 import { askNotch } from "../lib/tauriTransport";
 import { isNotchWindow, isTaskbarWindow } from "../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
-import type { GithubOverview } from "../features/github/overview";
-import type { PlanItem, Sale } from "../features/revenue/revenue";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { noWinApis, isNative } from "./native";
+import { isNative } from "./native";
 import { settings } from "../settings/store";
 import type { BluetoothEvent, DisplayEvent, FocusEvent, LevelEvent, LockEvent, MicEvent, ModeEvent, OutputEvent, PowerState } from "../notch/row/status";
 import type { TokenReport } from "../features/usage/tokens";
@@ -23,7 +21,7 @@ import type { BtDevice, WifiList } from "../features/taskbar/quickPages";
 import type { BarSeen } from "../features/taskbar/widgets";
 import type { Favorite } from "../features/launcher/apps";
 import bundledChangelog from "../changelog.json";
-import { demo, photo, sample, sampleAvatar, screenshot, showcaseCall, showcaseFileSizes } from "../dev/showcase-data";
+import { demo, photo, sample, screenshot, showcaseFileSizes } from "../dev/showcase-data";
 import { demoFiles, demoPaste } from "./drop";
 
 /*
@@ -33,7 +31,7 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "ai.openrouter" | "discord.secret" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | "github.token" | "stripe.key" | "cloudflare.token" | CalendarSecret;
+export type SecretName = "ai.openrouter" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
@@ -344,11 +342,6 @@ export function openBugReport() {
   else window.open("https://github.com/Nu-Therabbit/ridge/issues/new?template=bug_report.yml", "_blank", "noopener");
 }
 
-/** Ridge's rating page in the Microsoft Store app (Store build only). */
-export function openStoreReview() {
-  if (isNative) void invoke("open_store_review");
-}
-
 /** Puts files on the clipboard (Ctrl+V in Explorer pastes them). */
 export function copyFiles(paths: string[]): Promise<void> {
   return isNative ? invoke("copy_files", { paths }) : Promise.resolve();
@@ -368,21 +361,17 @@ function samplePicture(path: string): string {
 
 // ---------- Updates ----------
 
-/** `taskbar`: the build offers Ridge's taskbar, every Windows build but the Store one. */
+/** `taskbar`: the build offers Ridge's taskbar, every Windows build. */
 interface BuildInfo {
-  store: boolean;
   taskbar: boolean;
 }
 
 let buildInfo: Promise<BuildInfo> | undefined;
 
-/** Which build runs, asked once: the Microsoft Store build (Cargo feature `store`) is updated by the Store only. */
+/** What this build offers, asked once. */
 export const build = {
-  info: (): Promise<BuildInfo> => (buildInfo ??= isNative ? invoke<BuildInfo>("build_info") : Promise.resolve({ store: false, taskbar: false })),
+  info: (): Promise<BuildInfo> => (buildInfo ??= isNative ? invoke<BuildInfo>("build_info") : Promise.resolve({ taskbar: false })),
 };
-
-/** The anonymous daily count (src-tauri count.rs): true once crestisland.app counted this install today. */
-export const dailyCount = (): Promise<boolean> => (isNative ? invoke<boolean>("daily_count") : Promise.resolve(false));
 
 export interface SystemDiagnostics {
   os: string | null;
@@ -575,10 +564,10 @@ export const display = {
    */
   /** The notch on screen or off (#137, display.rs `display_island`): off, it shows only while opened on purpose or for an alert. */
   island: (on: boolean) => {
-    if (isNative && !noWinApis) void invoke("display_island", { on }).catch(() => {});
+    if (isNative) void invoke("display_island", { on }).catch(() => {});
   },
   alert: (on: boolean) => {
-    if (isNative && !noWinApis) void invoke("display_alert", { on }).catch(() => {});
+    if (isNative) void invoke("display_alert", { on }).catch(() => {});
   },
   /** true while an app covers the notch's monitor in fullscreen. */
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {
@@ -678,50 +667,6 @@ export const status = {
    */
   barOn: (on: boolean, mic = false): Promise<void> => (isNative ? invoke("status_bar", { on, mic }) : Promise.resolve()),
 };
-
-// ---------- Downloads in progress (downloads.rs) ----------
-
-/** A partial file in the Downloads folder: `name` is "" until Chrome names it, `speed` in bytes per second. */
-export interface DownloadProgress { name: string; size: number; speed: number }
-export interface DownloadFinished { name: string; path: string }
-
-export const downloadWatch = {
-  /** Rust watches the Downloads folder only while `on`. */
-  configure: (on: boolean) => {
-    if (isNative) void invoke("downloads_configure", { on });
-  },
-  on: (progress: (list: DownloadProgress[]) => void, finished: (d: DownloadFinished) => void): (() => void) => {
-    if (!isNative) {
-      const h = { progress, finished };
-      mockDownloadHandlers.add(h);
-      return () => void mockDownloadHandlers.delete(h);
-    }
-    const offs = [listen<DownloadProgress[]>("downloads://progress", (e) => progress(e.payload)), listen<DownloadFinished>("downloads://finished", (e) => finished(e.payload))];
-    return () => offs.forEach((off) => void off.then((f) => f()));
-  },
-};
-
-const mockDownloadHandlers = new Set<{ progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }>();
-
-/** Browser: a download that runs for three seconds, then finishes (the demo's "download" notice). Returns a way to call it off. */
-export function mockDownload(name = "Ridge-report.pdf") {
-  const each = (f: (h: { progress: (list: DownloadProgress[]) => void; finished: (d: DownloadFinished) => void }) => void) => mockDownloadHandlers.forEach(f);
-  let size = 0;
-  const id = window.setInterval(() => {
-    size += 9_000_000 + Math.random() * 3_000_000;
-    each((h) => h.progress([{ name: `${name}.crdownload`, size, speed: 9_500_000 + Math.random() * 1_500_000 }]));
-  }, 500);
-  const end = window.setTimeout(() => {
-    window.clearInterval(id);
-    each((h) => h.progress([]));
-    each((h) => h.finished({ name, path: `C:/Users/demo/Downloads/${name}` }));
-  }, 3200);
-  return () => {
-    window.clearInterval(id);
-    window.clearTimeout(end);
-    each((h) => h.progress([]));
-  };
-}
 
 const MOCK_BT = ["Audio.Headphone", "Input.Mouse", "Input.Keyboard", "Input.Gaming.Gamepad", "Audio.Speaker", "Communication.Phone", "Wearable.Watch", "Other"];
 
@@ -834,110 +779,6 @@ export function fetchPrivacy(): Promise<PrivacyState> {
   return isNative ? invoke<PrivacyState>("privacy_state") : Promise.resolve({ ...mockPrivacy });
 }
 
-// ---------- Discord ----------
-
-export interface DiscordMember {
-  id: string;
-  name: string;
-  avatar: string;
-  speaking: boolean;
-  muted: boolean;
-}
-
-export interface DiscordCall {
-  channelId: string;
-  channelName: string;
-  guildName: string | null;
-  guildIcon: string | null;
-  mute: boolean;
-  deaf: boolean;
-  /** You are speaking right now. */
-  speaking: boolean;
-  members: DiscordMember[];
-}
-
-export interface DiscordSnapshot {
-  /** off | no-config | no-client | connecting | authorizing | ready | error */
-  status: string;
-  error: string | null;
-  call: DiscordCall | null;
-}
-
-export type DiscordAction = "mute" | "deafen" | "leave";
-
-export const discord = {
-  configure: (enabled: boolean, clientId: string) => {
-    if (isNative) void invoke("discord_configure", { enabled, clientId });
-  },
-  state: (): Promise<DiscordSnapshot> => (isNative ? invoke<DiscordSnapshot>("discord_state") : Promise.resolve(mockDiscord.get())),
-  action: (action: DiscordAction) => {
-    if (isNative) return void invoke("discord_action", { action });
-    mockDiscord.act(action);
-  },
-  onState: (handler: (s: DiscordSnapshot) => void): (() => void) => {
-    if (!isNative) return mockDiscord.subscribe(handler);
-    const off = listen<DiscordSnapshot>("discord://state", (e) => handler(e.payload));
-    return () => void off.then((f) => f());
-  },
-};
-
-/** Browser: a sample call, started/ended from the dev panel. */
-export const mockDiscord = (() => {
-  // The demo draws its own avatars: nothing is fetched from Discord's servers.
-  const avatar = (n: number, name = "") => (demo ? sampleAvatar(name, n) : `https://cdn.discordapp.com/embed/avatars/${n}.png`);
-  let state: DiscordSnapshot = { status: "ready", error: null, call: null };
-  const listeners = new Set<(s: DiscordSnapshot) => void>();
-  const emit = () => listeners.forEach((l) => l(state));
-  let talk: ReturnType<typeof setInterval> | undefined;
-  const set = (call: DiscordCall | null) => {
-    state = { ...state, call };
-    emit();
-  };
-  return {
-    get: () => state,
-    subscribe(l: (s: DiscordSnapshot) => void) {
-      listeners.add(l);
-      return () => void listeners.delete(l);
-    },
-    toggleCall() {
-      clearInterval(talk);
-      if (state.call) return set(null);
-      set({
-        channelId: "1",
-        channelName: sample ? showcaseCall.channelName : "Zocken",
-        guildName: sample ? showcaseCall.guildName : "Die Runde",
-        guildIcon: null,
-        mute: false,
-        deaf: false,
-        speaking: false,
-        members: sample
-          ? showcaseCall.members.map((m) => ({ id: m.id, name: m.name, avatar: avatar(m.avatar, m.name), speaking: false, muted: m.id === "3" }))
-          : [
-              { id: "1", name: "Du", avatar: avatar(0), speaking: false, muted: false },
-              { id: "2", name: "Mara", avatar: avatar(1), speaking: false, muted: false },
-              { id: "3", name: "Jonas", avatar: avatar(2), speaking: false, muted: true },
-              { id: "4", name: "Lea", avatar: avatar(3), speaking: false, muted: false },
-            ],
-      });
-      // Take turns speaking so the rings are visible.
-      let i = 0;
-      talk = setInterval(() => {
-        if (!state.call) return;
-        i++;
-        const who = (sample ? ["2", "4", "2", "1"] : ["1", "2", "4", ""])[i % 4];
-        set({ ...state.call, speaking: who === "1" && !state.call.mute, members: state.call.members.map((m) => ({ ...m, speaking: m.id === who && !m.muted && !(m.id === "1" && state.call!.mute) })) });
-      }, 1400);
-    },
-    act(action: DiscordAction) {
-      const c = state.call;
-      if (!c) return;
-      if (action === "leave") return this.toggleCall();
-      if (action === "mute") set({ ...c, mute: !c.mute, members: c.members.map((m) => (m.id === "1" ? { ...m, muted: !c.mute || c.deaf } : m)) });
-      if (action === "deafen") set({ ...c, deaf: !c.deaf, mute: !c.deaf ? true : c.mute });
-    },
-  };
-})();
-
 // ---------- Overview: volume + Windows focus ----------
 
 export interface VolumeState {
@@ -977,7 +818,7 @@ export interface QuickState {
   micMuted: boolean | null;
   /** Night light; null when Ridge cannot control it. */
   nightLight: boolean | null;
-  /** Hibernation is on in Windows, so Overview shows its button (#103); always false on a Mac. */
+  /** Hibernation is on in Windows, so Overview shows its button (#103). */
   hibernate: boolean;
 }
 export type PowerAction = "lock" | "sleep" | "hibernate" | "restart" | "shutdown" | "displayOff";
@@ -1081,9 +922,9 @@ export const mixer = {
 /** Ridge's own processes now (src-tauri/src/resources.rs): RAM as Task Manager counts it, CPU of all cores, GPU's busiest engine. */
 export interface ResourcesNow { ramMb: number; cpuPercent: number; gpuPercent: number; crestMb: number; webviewMb: number; graphicsMb: number }
 
-/** Settings → Resources' live figures; null where nothing reads them (a Mac, Linux, the browser). */
+/** Settings → Resources' live figures; null where nothing reads them (the browser). */
 export const resources = {
-  now: (): Promise<ResourcesNow | null> => (isNative && !noWinApis ? invoke<ResourcesNow | null>("resources_now") : Promise.resolve(null)),
+  now: (): Promise<ResourcesNow | null> => (isNative ? invoke<ResourcesNow | null>("resources_now") : Promise.resolve(null)),
 };
 
 export const systemControls = {
@@ -1133,7 +974,6 @@ export const systemControls = {
   },
   /** Turns the displays off without suspending Windows; only the Windows native build supports this action. */
   power: (action: PowerAction): Promise<void> => {
-    if (isNative && noWinApis && action === "displayOff") return Promise.reject(new Error("unsupported"));
     return isNative ? invoke("quick_power", { action }) : Promise.resolve();
   },
   outputs: (): Promise<AudioOutput[]> => (isNative ? invoke<AudioOutput[]>("audio_outputs") : Promise.resolve(mockOutputs.map((o) => ({ ...o })))),
@@ -1703,93 +1543,6 @@ export const taskbar = {
   },
 };
 
-// ---------- GitHub ----------
-
-export interface GithubDay {
-  date: string;
-  count: number;
-  /** GitHub's shade, 0 to 4. */
-  level: number;
-}
-
-export interface GithubContributions {
-  user: string;
-  /** Contributions in the last year, as GitHub states it. */
-  total: number;
-  days: GithubDay[];
-  source: "page" | "api";
-  fetchedAt: number;
-}
-
-/** The user's profile on github.com in the browser; Rust refuses anything that is not a valid login, and there is nothing to show for it. */
-export function openGithubProfile(user: string) {
-  if (isNative) invoke("github_open_profile", { user }).catch(() => {});
-  else window.open(`https://github.com/${encodeURIComponent(user)}`, "_blank", "noopener");
-}
-
-/** Errors from Rust: no-user, not-found, rate-limited, offline, parse, failed. `force` skips the hour's cache (once a minute at most). */
-export function fetchGithub(user: string, force: boolean): Promise<GithubContributions> {
-  if (isNative) return invoke<GithubContributions>("github_contributions", { user, force });
-  if (!user.trim()) return Promise.reject("no-user");
-  const today = new Date();
-  const days = Array.from({ length: 371 }, (_, i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() - 370 + i);
-    const count = Math.max(0, Math.round(Math.sin(i * 0.7) * 4 + Math.sin(i * 0.13) * 5 + (i % 7 === 0 ? -6 : 1)));
-    return { date: localDate(d), count, level: count === 0 ? 0 : Math.min(4, Math.ceil(count / 3)) };
-  });
-  return new Promise((r) => setTimeout(() => r({ user, total: days.reduce((s, d) => s + d.count, 0), days, source: "page", fetchedAt: Date.now() }), 300));
-}
-/** The GitHub widget's Overview (github.rs `github_overview`): `repo` as `owner/name`, or empty for all of `user`'s own. Same errors. */
-export function fetchGithubOverview(user: string, repo: string, force: boolean): Promise<GithubOverview> {
-  if (isNative) return invoke<GithubOverview>("github_overview", { user, repo, force });
-  if (!repo.trim() && !user.trim()) return Promise.reject("no-user");
-  return new Promise((r) => setTimeout(() => r({ stars: 1240, prs: 3, issues: 18, fetchedAt: Date.now() }), 300));
-}
-// ---------- Revenue and Cloudflare (src-tauri/src/stripe.rs, cloudflare.rs) ----------
-
-/** Errors from Rust for both: no-key, not-found, token-rejected, rate-limited, offline, parse, failed. `force` skips the 5 minute cache. */
-export function fetchStripeSales(since: number, force: boolean): Promise<{ sales: Sale[]; fetchedAt: number }> {
-  if (isNative) return invoke("stripe_sales", { since, force });
-  const now = Date.now() / 1000;
-  // A sale every few hours since `since`, a little more each day.
-  const sales = Array.from({ length: Math.floor((now - since) / 10_800) }, (_, i) => ({ amount: 900 + ((i * 37) % 2400), currency: "eur", created: Math.floor(now - i * 10_800) }));
-  return new Promise((r) => setTimeout(() => r({ sales, fetchedAt: Date.now() }), 300));
-}
-export function fetchStripePlans(force: boolean): Promise<{ items: PlanItem[]; fetchedAt: number }> {
-  if (isNative) return invoke("stripe_plans", { force });
-  const items = [{ amount: 900, currency: "eur", interval: "month", intervalCount: 1, quantity: 52 }, { amount: 9000, currency: "eur", interval: "year", intervalCount: 1, quantity: 21 }];
-  return new Promise((r) => setTimeout(() => r({ items, fetchedAt: Date.now() }), 300));
-}
-/** The Stripe dashboard's payments in the browser. */
-export function openStripeDashboard() {
-  if (isNative) invoke("stripe_open_dashboard").catch(() => {});
-  else window.open("https://dashboard.stripe.com/payments", "_blank", "noopener");
-}
-export interface CloudflareZoneItem {
-  id: string;
-  name: string;
-  account: string;
-}
-/** The zones the token reaches, for the picker in Settings. */
-export function fetchCloudflareZones(): Promise<CloudflareZoneItem[]> {
-  if (isNative) return invoke("cloudflare_zones");
-  if (!mockSecrets.has("cloudflare.token")) return Promise.reject("no-key");
-  return Promise.resolve([{ id: "0".repeat(32), name: "example.com", account: "1".repeat(32) }]);
-}
-export function fetchCloudflareZone(zone: string, since: string, force: boolean): Promise<{ requests: number; bytes: number; pageViews: number; uniques: number; fetchedAt: number }> {
-  if (isNative) return invoke("cloudflare_zone_stats", { zone, since, force });
-  return new Promise((r) => setTimeout(() => r({ requests: 48_200, bytes: 1_380_000_000, pageViews: 3_400, uniques: 1_240, fetchedAt: Date.now() }), 300));
-}
-export function fetchCloudflareWorkers(account: string, since: string, force: boolean): Promise<{ requests: number; errors: number; fetchedAt: number }> {
-  if (isNative) return invoke("cloudflare_workers", { account, since, force });
-  return new Promise((r) => setTimeout(() => r({ requests: 12_600, errors: 3, fetchedAt: Date.now() }), 300));
-}
-/** The zone's page of the Cloudflare dashboard in the browser; Rust refuses an account or zone name that is not one. */
-export function openCloudflareDashboard(account: string, zone: string) {
-  if (isNative) invoke("cloudflare_open_dashboard", { account, zone }).catch(() => {});
-  else window.open(`https://dash.cloudflare.com/${encodeURIComponent(account)}/${encodeURIComponent(zone)}`, "_blank", "noopener");
-}
 // ---------- Calendar (src-tauri/src/calendar.rs) ----------
 
 /** A source as Rust needs it; an ICS link is not here, it is the source's secret. */
@@ -1927,20 +1680,20 @@ export const noticeSource = {
    * Turns Windows' own banners off (or back on) for these apps; their notices still reach Ridge (banners.rs).
    * Rejects with "settings" in the Store build, which opened Windows' notification settings instead.
    */
-  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
+  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
   /** Windows' own notification sound off for these apps while Ridge plays its own (banners.rs); rejects in the Store build. */
-  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
+  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
   /** Asks for a sound file and keeps a copy in Ridge's data folder; its name, or null when cancelled. Rejects with "format" or "size". */
-  pickSound: (): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
+  pickSound: (): Promise<string | null> => (isNative ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
   /** The kept sound file's bytes; rejects with "none" when there is no copy. */
-  readSound: (): Promise<ArrayBuffer> => (isNative && !noWinApis ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
+  readSound: (): Promise<ArrayBuffer> => (isNative ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
   /**
    * Opens the app a Windows notice came from, on its start page; false when Windows has no app by that id (a system notification, a tray icon's balloon).
    * With the notice's time, Snipping Tool opens on the capture taken with it (issue #198).
    */
   openApp: (appId: string, at?: number): Promise<boolean> => (isNative ? invoke("notices_open_app", { appId, at }).then(() => true, () => false) : Promise.resolve(true)),
-  /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none, on a Mac and in the browser. */
-  icon: (appId: string): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
+  /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none and in the browser. */
+  icon: (appId: string): Promise<string | null> => (isNative ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
   /** A notice's one-time code on the clipboard, kept out of every clipboard history and emptied after 30 s unless something else was copied. The browser has only the plain clipboard. */
   copyCode: (code: string): Promise<void> => (isNative ? invoke<void>("notices_copy_code", { code }) : navigator.clipboard.writeText(code)),
   onNotice: (handler: (n: IncomingNotice) => void): (() => void) => {
@@ -2119,48 +1872,17 @@ export const windowShell = {
 
 /** Whether Ridge pauses the features that change Windows while another notch app runs (src-tauri/src/coexistence.rs). */
 export const coexistence = {
-  paused: (): Promise<boolean> => (isNative && !noWinApis ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
+  paused: (): Promise<boolean> => (isNative ? invoke<boolean>("coexistence_paused") : Promise.resolve(false)),
   /** Resolves once listening. */
   onPaused: async (handler: (paused: boolean) => void): Promise<() => void> => {
-    if (!isNative || noWinApis) return () => {};
+    if (!isNative) return () => {};
     return listen<boolean>("coexistence://paused", (e) => handler(e.payload));
   },
 };
-// ---------- Screen Time (src-tauri/src/screentime.rs) ----------
-
-/** One app's day: its name, its exe's path (null on a Mac) and its seconds in front for each local hour, 24 of them. */
-export interface ScreenApp { name: string; path: string | null; h: number[] }
-/** A local day ("YYYY-MM-DD") of Screen Time, its apps by the exe's lower-case file name ("" for the others past 300). */
-export interface ScreenDay { date: string; apps: Record<string, ScreenApp> }
-
-/** A sample day in the browser: three apps from 8 to 14. */
-const sampleScreenDay = (date: string): ScreenDay => {
-  const hours = (secs: number[]) => Array.from({ length: 24 }, (_, i) => (i >= 8 && i < 8 + secs.length ? secs[i - 8] : 0));
-  return {
-    date,
-    apps: {
-      "code.exe": { name: "Visual Studio Code", path: null, h: hours([1200, 3100, 2900, 1800, 0, 2400]) },
-      "chrome.exe": { name: "Google Chrome", path: null, h: hours([900, 400, 600, 1500, 1200, 700]) },
-      "spotify.exe": { name: "Spotify", path: null, h: hours([300, 0, 0, 0, 900, 0]) },
-    },
-  };
-};
-
-/** Screen Time's recording (screentime.rs): errors are short codes ("bad-range", "app-data", "unsupported"). */
-export const screenTime = {
-  /** Starts or stops recording; also deletes the days past the 30 kept. The notch only. */
-  set: (on: boolean): Promise<void> => (isNative ? invoke("screentime_set", { on }) : Promise.resolve()),
-  /** The days from `from` to `to` ("YYYY-MM-DD", 31 at most), the days without a record left out; in the browser the last day as a sample. */
-  days: (from: string, to: string): Promise<ScreenDay[]> => (isNative ? invoke<ScreenDay[]>("screentime_days", { from, to }) : Promise.resolve([sampleScreenDay(to)])),
-  /** Deletes every day kept; the count goes on from now while it records. */
-  clear: (): Promise<void> => (isNative ? invoke("screentime_clear") : Promise.resolve()),
-};
-
 // ---------- Colour ----------
 
 /**
- * The Colour tool's pick from the screen: Ridge's own eyedropper on Windows (capture/eyedropper.rs), AppKit's colour sampler on
- * a Mac (macos/colour.rs). "#rrggbb", or null when cancelled. Not in the browser, which has its own (src/features/colour/store.ts).
+ * The Colour tool's pick from the screen: Ridge's own eyedropper (capture/eyedropper.rs). "#rrggbb", or null when cancelled. Not in the browser, which has its own (src/features/colour/store.ts).
  */
 export const screenColour = {
   pick: (): Promise<string | null> => (isNative ? invoke<string | null>("colour_pick") : Promise.resolve(null)),
@@ -2357,64 +2079,3 @@ export const capture = {
   },
 };
 
-export interface LeetcodeSolved {
-  all: number;
-  easy: number;
-  medium: number;
-  hard: number;
-}
-
-export interface LeetcodeStats {
-  user: string;
-  ranking: number | null;
-  solved: LeetcodeSolved;
-  days: { date: string; count: number; level: number }[];
-  fetchedAt: number;
-}
-
-export function openLeetcodeProfile(user: string) {
-  if (isNative) invoke("leetcode_open_profile", { user }).catch(() => {});
-  else
-    window.open(
-      `https://leetcode.com/u/${encodeURIComponent(user)}`,
-      "_blank",
-      "noopener",
-    );
-}
-
-export function fetchLeetcode(
-  user: string,
-  force: boolean,
-): Promise<LeetcodeStats> {
-  if (isNative) return invoke<LeetcodeStats>("leetcode_stats", { user, force });
-  const trimmed = user.trim();
-  if (!trimmed) return Promise.reject("no-user");
-
-  const today = new Date();
-  const days = Array.from({ length: 371 }, (_, i) => {
-    const d = new Date(today);
-    d.setUTCDate(d.getUTCDate() - 370 + i);
-    const count = Math.max(
-      0,
-      Math.round(Math.sin(i * 0.5) * 3 + (i % 5 === 0 ? 2 : -1)),
-    );
-    return {
-      date: d.toISOString().slice(0, 10),
-      count,
-      level: count === 0 ? 0 : Math.min(4, count),
-    };
-  });
-  return new Promise((r) =>
-    setTimeout(
-      () =>
-        r({
-          user: trimmed,
-          ranking: 142050,
-          solved: { all: 412, easy: 180, medium: 192, hard: 40 },
-          days,
-          fetchedAt: Date.now(),
-        }),
-      300,
-    ),
-  );
-}

@@ -4,7 +4,7 @@ import { MotionConfig } from "motion/react";
 import "./styles/global.css";
 import { Notch } from "./notch/Notch";
 import { DesktopMock } from "./dev/DesktopMock";
-import { noWinApis, isNative } from "./platform/native";
+import { isNative } from "./platform/native";
 import { startDropListener } from "./platform/drop";
 import { clipboard } from "./platform/clipboard";
 import { settings } from "./settings/store";
@@ -17,24 +17,18 @@ import { startUsagePolling } from "./features/usage/store";
 import { startGamingWatch } from "./features/system/gaming";
 import { startStatusWatch } from "./features/status/store";
 import { startCoexistenceWatch } from "./features/coexistence/store";
-import { startDiscord } from "./features/discord/store";
 import { startNotices } from "./features/notices/store";
 import { startUpdateWatch } from "./lib/update";
 import { startTodoReminders } from "./features/todos/store";
-import { startWaterReminders } from "./features/water/store";
 import { startBreaks } from "./features/breaks/store";
 import { startMusic } from "./features/now-playing/music";
 import { startThemes } from "./features/themes/store";
 import { startGlassLive } from "./notch/glass/live";
 import { startSnapshots } from "./notch/glass/snapshot";
 import { startLauncher } from "./features/launcher/store";
-import { startGithub } from "./features/github/store";
-import { startLeetcode } from "./features/leetcode/store";
 import { startCalendar } from "./features/calendar/store";
-import { startScreenTime } from "./features/screentime/store";
 import { screen, startWindowBehavior } from "./features/window/store";
 import { startCapture } from "./features/capture/store";
-import { startDownloads } from "./features/downloads/store";
 import { startMeeting } from "./features/meeting/store";
 import { startTaskbar } from "./features/taskbar/store";
 import { startBarPanels } from "./features/taskbar/barPanels";
@@ -57,24 +51,18 @@ startUsagePolling();
 startGamingWatch();
 startCoexistenceWatch();
 startStatusWatch();
-startDiscord();
 startNotices();
 startUpdateWatch();
 startTodoReminders();
-startWaterReminders();
 startBreaks();
 startMusic();
 startThemes();
 startSnapshots();
 startGlassLive();
 startLauncher();
-startGithub();
-startLeetcode();
 startCalendar();
-startScreenTime();
 startWindowBehavior();
 startCapture();
-startDownloads();
 startMeeting();
 startTaskbar();
 startBarPanels();
@@ -121,7 +109,7 @@ settings.subscribe(syncClipboardMode);
 
 // The tray menu is Rust's; its texts follow the language from here.
 language.subscribe(() =>
-  setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Ridge beenden") }),
+  setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: t("Mit Windows starten"), quit: t("Ridge beenden") }),
 );
 const languageReady = startLanguage(settings);
 
@@ -145,7 +133,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       {!isNative && <DesktopMock />}
       <Notch />
-      {isNative && !noWinApis && <WidgetSources />}
+      {isNative && <WidgetSources />}
     </MotionConfig>
   );
 }

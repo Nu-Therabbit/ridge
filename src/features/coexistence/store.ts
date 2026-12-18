@@ -1,10 +1,10 @@
 import { createStore } from "../../lib/store";
 import { isNotchWindow } from "../../lib/windowKind";
-import { isNative, noWinApis } from "../../platform/native";
+import { isNative } from "../../platform/native";
 import { coexistence } from "../../platform/services";
 import { followPaused, startingPaused } from "./follow";
 
-const watches = isNative && !noWinApis && isNotchWindow;
+const watches = isNative && isNotchWindow;
 
 /**
  * True while another notch app (Crest) runs and Ridge pauses the features that change Windows (Rust coexistence.rs); null in the

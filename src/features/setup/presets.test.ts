@@ -25,15 +25,15 @@ test("each preset switches exactly its tools and parts", () => {
   const base = fresh();
   const music = applyPreset(base, "music", base);
   assert.deepEqual(enabled(music), ["overview", "media", "timer"]);
-  assert.deepEqual(partsOn(music), ["timer", "title", "equalizer", "downloads"]);
+  assert.deepEqual(partsOn(music), ["timer", "title", "equalizer"]);
   assert.equal(music.music.titleLyrics, true);
   const prod = applyPreset(base, "productivity", base);
   assert.deepEqual(enabled(prod), ["overview", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather"]);
-  assert.deepEqual(partsOn(prod), ["timer", "equalizer", "downloads"]);
+  assert.deepEqual(partsOn(prod), ["timer", "equalizer"]);
   assert.equal(prod.music.titleLyrics, false);
   const ai = applyPreset(base, "ai", base);
   assert.deepEqual(enabled(ai), ["overview", "usage"]);
-  assert.deepEqual(partsOn(ai), ["rings", "equalizer", "downloads"]);
+  assert.deepEqual(partsOn(ai), ["rings", "equalizer"]);
 });
 
 test("order and other options survive, custom undoes a preset", () => {
@@ -60,7 +60,6 @@ test("matchPreset finds the applied preset, defaults are custom", () => {
 });
 
 test("the setup asks about the bar and notifications only where Windows has them, before how to open", () => {
-  assert.deepEqual(setupSteps({ bar: true, notices: true }), ["preset", "look", "bar", "notices", "open"]);
-  assert.deepEqual(setupSteps({ bar: false, notices: true }), ["preset", "look", "notices", "open"]);
-  assert.deepEqual(setupSteps({ bar: false, notices: false }), ["preset", "look", "open"]);
+  assert.deepEqual(setupSteps({ bar: true }), ["preset", "look", "bar", "notices", "open"]);
+  assert.deepEqual(setupSteps({ bar: false }), ["preset", "look", "notices", "open"]);
 });

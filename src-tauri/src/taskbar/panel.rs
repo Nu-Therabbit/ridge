@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// What the bridge may refresh (`REFRESH` in src/lib/bridge.ts).
-const REFRESH: [&str; 7] = ["usage", "github", "leetcode", "calendar", "discord", "offline", "notices"];
+const REFRESH: [&str; 4] = ["usage", "calendar", "offline", "notices"];
 
 /// The tool the bar's panel shows, or None once it closes or shows something else (the tray, the apps behind …, the quick panel).
 #[tauri::command]
@@ -68,8 +68,8 @@ mod tests {
     fn the_bar_asks_only_what_it_may() {
         let kept = |v: Value| assert_eq!(bar_ask(&v), Some(v.clone()), "{v}");
         let refused = |v: Value| assert_eq!(bar_ask(&v), None, "{v}");
-        kept(json!({ "kind": "refresh", "what": "github" }));
-        kept(json!({ "kind": "refresh", "what": "github", "force": true }));
+        kept(json!({ "kind": "refresh", "what": "calendar" }));
+        kept(json!({ "kind": "refresh", "what": "calendar", "force": true }));
         refused(json!({ "kind": "refresh", "what": "evil" }));
         for minutes in [json!(1), json!(30), json!(1440), json!(null)] {
             kept(json!({ "kind": "awake", "minutes": minutes }));

@@ -9,14 +9,11 @@ import {
   CloudSun,
   Code,
   Cpu,
-  Drop,
   Gauge,
   GearSix,
   Gift,
   HandWaving,
-  Hourglass,
   MagnifyingGlass,
-  GithubLogo,
   RocketLaunch,
   SquaresFour,
   MusicNotesSimple,
@@ -26,7 +23,6 @@ import {
   type Icon,
 } from "../ui/iconset";
 import type { Hue } from "../features/themes/hues";
-import { DiscordLogo, LeetcodeLogo } from "../ui/brands";
 import { OverviewView } from "../features/overview/OverviewView";
 import { NowPlayingView } from "../features/now-playing/NowPlayingView";
 import { MIN_HEIGHT as MUSIC_MIN_H } from "../features/now-playing/coverSize";
@@ -40,18 +36,13 @@ import { ConvertView } from "../features/convert/ConvertView";
 import { UsageView } from "../features/usage/UsageView";
 import { WeatherView } from "../features/weather/WeatherView";
 import { SystemView } from "../features/system/SystemView";
-import { DiscordView } from "../features/discord/DiscordView";
-import { WaterView } from "../features/water/WaterView";
 import { ScratchpadView } from "../features/scratchpad/ScratchpadView";
-import { QUOTE_LINE_H } from "../features/quotes/QuoteLine";
 import { SEARCH_LINE_H } from "../features/overview/SearchLine";
 import { overviewHeight } from "../features/overview/parts";
 import { settings } from "../settings/store";
 import { NoticesView } from "../features/notices/NoticesView";
 import { SettingsView } from "../features/settings/SettingsView";
 import { LauncherView } from "../features/launcher/LauncherView";
-import { GithubView } from "../features/github/GithubView";
-import { LeetcodeView } from "../features/leetcode/LeetcodeView";
 import { CalendarView } from "../features/calendar/CalendarView";
 import { CaptureView } from "../features/capture/CaptureView";
 import { SetupView } from "../features/setup/SetupView";
@@ -60,29 +51,17 @@ import { Camera, VideoCamera, Waveform } from "../ui/iconset";
 import { RecorderView } from "../features/recorder/RecorderView";
 import { CameraView } from "../features/camera/CameraView";
 import { FindView } from "../features/find/FindView";
-import { CalendarCheck } from "../ui/iconset";
-import { HabitsView } from "../features/habits/HabitsView";
 import { ColourView } from "../features/colour/ColourView";
 import { Eyedropper } from "../ui/iconset";
 import { GlobeHemisphereWest } from "../ui/iconset";
 import { ClocksView } from "../features/clocks/ClocksView";
-import { Scroll } from "../ui/iconset";
-import { TeleprompterView } from "../features/teleprompter/TeleprompterView";
 import { Robot } from "../ui/iconset";
 import { AgentsView } from "../features/agents/AgentsView";
 import { CalcView } from "../features/calc/CalcView";
-import { ScreenTimeView } from "../features/screentime/ScreenTimeView";
 import { Translate } from "../ui/iconset";
 import { TranslateView } from "../features/translate/TranslateView";
-import { isMac, isLinux, noWinApis } from "../platform/native";
 
-/** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
-/** Tools whose backend has no Linux version yet (screen time answers "unsupported" there). */
-const NOT_ON_LINUX = new Set(["screentime"]);
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "launcher", "notices", "capture", "recorder", "camera"]);
 
-/** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
-const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
 
 /**
  * Registry of all tools in the open notch. New tool = new entry here
@@ -109,11 +88,11 @@ export const tabs: NotchTab[] = ([
     hue: "blue",
     label: "Übersicht",
     icon: SquaresFour,
-    // Taller while the quote line or the search line is on, shorter for each part switched off; read on every render, so the shape
+    // Taller while the search line is on, shorter for each part switched off; read on every render, so the shape
     // follows the settings.
     get size() {
-      const { quotes, search, overview } = settings.get().productivity;
-      return { w: 520, h: overviewHeight(overview, isMac, !noWinApis) + (quotes ? QUOTE_LINE_H : 0) + (search !== "off" ? SEARCH_LINE_H : 0) };
+      const { search, overview } = settings.get().productivity;
+      return { w: 520, h: overviewHeight(overview) + (search !== "off" ? SEARCH_LINE_H : 0) };
     },
     View: OverviewView,
   },
@@ -127,27 +106,20 @@ export const tabs: NotchTab[] = ([
   { id: "usage", hue: "purple", label: "AI-Nutzung", icon: Gauge, size: { w: 600, h: 320 }, View: UsageView },
   { id: "weather", hue: "sky", label: "Wetter", icon: CloudSun, size: { w: 640, h: 330 }, View: WeatherView },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: SystemView },
-  { id: "discord", hue: "indigo", label: "Discord", icon: DiscordLogo, size: { w: 520, h: 210 }, View: DiscordView },
-  { id: "water", hue: "cyan", label: "Wasser", icon: Drop, size: { w: 520, h: 236 }, View: WaterView },
   { id: "scratchpad", hue: "lime", label: "Code-Notizblock", icon: Code, size: { w: 600, h: 320 }, View: ScratchpadView },
   { id: "launcher", hue: "orange", label: "Launcher", icon: RocketLaunch, size: { w: 520, h: 210 }, View: LauncherView },
-  { id: "github", hue: "violet", label: "GitHub", icon: GithubLogo, size: { w: 520, h: 236 }, View: GithubView },
-  { id: "leetcode", hue: "amber", label: "LeetCode", icon: LeetcodeLogo, size: { w: 520, h: 248 }, View: LeetcodeView },
   // Its size is the bar clock's Calendar half too (CLOCK_CALENDAR, taskbar/panelModel.ts): change both.
   { id: "calendar", hue: "red", label: "Kalender", icon: CalendarBlank, size: { w: 560, h: 340 }, View: CalendarView },
   { id: "notices", hue: "amber", label: "Mitteilungen", icon: BellSimple, size: { w: 560, h: 320 }, View: NoticesView },
   { id: "capture", hue: "cyan", label: "Erfassen", icon: Camera, size: { w: 620, h: 336 }, View: CaptureView },
   { id: "recorder", hue: "rose", label: "Rekorder", icon: Waveform, size: { w: 520, h: 280 }, View: RecorderView },
   { id: "camera", hue: "pink", label: "Kamera", icon: VideoCamera, size: { w: 520, h: 330 }, View: CameraView },
-  { id: "habits", hue: "teal", label: "Gewohnheiten", icon: CalendarCheck, size: { w: 520, h: 260 }, View: HabitsView },
   { id: "colour", hue: "purple", label: "Farbe", icon: Eyedropper, size: { w: 620, h: 420 }, View: ColourView },
   { id: "clocks", hue: "indigo", label: "Uhren", icon: GlobeHemisphereWest, size: { w: 620, h: 372 }, View: ClocksView },
-  { id: "teleprompter", hue: "amber", label: "Prompter", icon: Scroll, size: { w: 560, h: 340 }, View: TeleprompterView },
   { id: "agents", hue: "indigo", label: "Agents", icon: Robot, size: { w: 560, h: 320 }, View: AgentsView },
   { id: "calc", hue: "indigo", label: "Rechner", icon: Calculator, size: { w: 600, h: 320 }, View: CalcView },
-  { id: "screentime", hue: "purple", label: "Bildschirmzeit", icon: Hourglass, size: { w: 600, h: 340 }, View: ScreenTimeView },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
-] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id) || (isLinux && LINUX_TOOLS.has(t.id))) && !(isLinux && NOT_ON_LINUX.has(t.id)));
+] satisfies NotchTab[]);
 
 /** Settings: reached via the gear, not in the tool bar. */
 export const settingsTab: NotchTab = { id: "settings", label: "Einstellungen", icon: GearSix, size: { w: 660, h: 460 }, View: SettingsView };
