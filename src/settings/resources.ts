@@ -72,8 +72,20 @@ export function cappedFrameMs(mode: ResourceMode, desiredMs = 16): number {
   return Math.max(desiredMs, animationCapMs(RESOURCE_POLICY[mode].animationFps));
 }
 
+/** Phase-locked frame gate: draws at most once per `stepMs` over time at any monitor refresh rate. */
+export function advanceFrame(now: number, last: number, stepMs: number): { draw: boolean; last: number } {
+  const gap = now - last;
+  if (stepMs <= 0 || gap > 2 * stepMs) return { draw: true, last: now };
+  if (gap < stepMs - 1) return { draw: false, last };
+  return { draw: true, last: last + stepMs };
+}
+
 export function weatherFreshMs(baseFreshMs: number, mode: ResourceMode): number {
   return mode === "saver" ? Math.max(baseFreshMs, RESOURCE_POLICY.saver.weatherMinMs) : baseFreshMs;
+}
+
+export function weatherRetryMs(baseRetryMs: number, mode: ResourceMode): number {
+  return mode === "saver" ? Math.max(baseRetryMs, RESOURCE_POLICY.saver.weatherMinMs) : baseRetryMs;
 }
 
 /** Continuous spin transition capped to the active resource mode's animation frame rate (even on > 60 Hz displays). */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
 import { useStill } from "../../design/still";
-import { animationCapMs, resourcePolicy } from "../../settings/resources";
+import { advanceFrame, resourcePolicy } from "../../settings/resources";
 import { settings } from "../../settings/store";
 import { glideCycle, planTurn, type Cycle } from "./cycles";
 import type { CarouselWindow } from "./layout";
@@ -13,7 +13,7 @@ import type { CarouselWindow } from "./layout";
  */
 export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: number) => boolean) {
   const resourceMode = settings.use().resourceMode;
-  const frameMs = animationCapMs(resourcePolicy(resourceMode).animationFps);
+  const stepMs = 1000 / resourcePolicy(resourceMode).animationFps;
   const cycle = useStill() ? null : wanted;
   const x = useMotionValue(0), opacity = useMotionValue(1), time = useMotionValue(0);
   const played = useRef(0), last = useRef(cycle);
@@ -28,9 +28,9 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
       opacity.set(cycle ? cycle.opacity(t) : 1);
     };
     const offTime = time.on("change", (t) => {
-      const now = performance.now();
-      if (now - lastDraw < frameMs - 1) return;
-      lastDraw = now;
+      const next = advanceFrame(performance.now(), lastDraw, stepMs);
+      lastDraw = next.last;
+      if (!next.draw) return;
       show(t);
     });
     if (!cycle || paused) {
@@ -65,7 +65,7 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
       if (last.current === cycle) played.current = performance.now() / 1000 - origin;
       offTime();
     };
-  }, [cycle, paused, done, x, opacity, time, frameMs]);
+  }, [cycle, paused, done, x, opacity, time, stepMs]);
   return { x, opacity };
 }
 

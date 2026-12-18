@@ -13,7 +13,7 @@ import {
   type Icon,
 } from "../../ui/iconset";
 import { settings, updateSettings } from "../../settings/store";
-import { weatherFreshMs } from "../../settings/resources";
+import { weatherFreshMs, weatherRetryMs } from "../../settings/resources";
 import { lang, t } from "../../i18n";
 import type { Hue } from "../themes/hues";
 import { createStore } from "../../lib/store";
@@ -279,20 +279,35 @@ function useLoadedForecast(everyMs = 0, on = true): Forecast | null | "error" {
     if (!place || !on) return;
     let alive = true;
     let retry = 0;
+    const scheduleRetry = () => {
+      const wait = weatherRetryMs(30_000, settings.get().resourceMode);
+      const started = Date.now();
+      const attempt = () => {
+        if (!alive) return;
+        const needed = weatherRetryMs(30_000, settings.get().resourceMode);
+        const left = needed - (Date.now() - started);
+        if (left > 0) {
+          retry = window.setTimeout(attempt, left);
+          return;
+        }
+        void load();
+      };
+      retry = window.setTimeout(attempt, wait);
+    };
     const load = () => {
       window.clearTimeout(retry);
       return loadForecast(place.lat, place.lon)
         .then((v) => {
           if (!alive) return;
           setGot({ key, v });
-          // The saved forecast stands in for a failed read: try again soon too.
-          if (v.savedAt) retry = window.setTimeout(load, 30_000);
+          // The saved forecast stands in for a failed read: try again later, respecting Saver's 30m minimum.
+          if (v.savedAt) scheduleRetry();
         })
         .catch(() => {
           if (!alive) return;
-          // A later failure keeps the reading there is for this place; try again soon.
+          // A later failure keeps the reading there is for this place; try again later, respecting Saver's 30m minimum.
           setGot((cur) => (cur && cur.key === key && cur.v !== "error" ? cur : { key, v: "error" }));
-          retry = window.setTimeout(load, 30_000);
+          scheduleRetry();
         });
     };
     void load();

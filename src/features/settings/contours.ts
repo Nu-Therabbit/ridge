@@ -119,16 +119,14 @@ export function fieldOf(id: string): [x: number, y: number, scale: number] {
   return [(h % 6000) / 100, ((h >>> 8) % 5000) / 100, (21 + ((h >>> 16) % 19)) / 10];
 }
 
-import { cappedFrameMs, type ResourceMode } from "../../settings/resources.ts";
+import { advanceFrame, resourcePolicy, type ResourceMode } from "../../settings/resources.ts";
 
 export const FRAME = 1000 / 30;
 
-/** Whether to draw at `now`, and the time the next interval counts from: every frame while `busy`, else `frameMs` at any refresh rate. */
-export function nextDraw(now: number, last: number, busy: boolean, frameMs = FRAME): { draw: boolean; last: number } {
-  const gap = now - last;
-  if (busy || gap > 2 * frameMs) return { draw: true, last: now };
-  if (gap < frameMs - 1) return { draw: false, last };
-  return { draw: true, last: last + frameMs };
+/** Whether to draw at `now`, and the time the next interval counts from: every frame while `busy` (up to `capMs`), else `frameMs` at any refresh rate. */
+export function nextDraw(now: number, last: number, busy: boolean, frameMs = FRAME, capMs = 0): { draw: boolean; last: number } {
+  const step = busy ? capMs : Math.max(frameMs, capMs);
+  return advanceFrame(now, last, step);
 }
 
 /** The settings window's limits on the canvas: Stellaria's 1.5 pixels per CSS px, and 1.2 million pixels in all. */
@@ -247,8 +245,8 @@ export function startContours(canvas: HTMLCanvasElement, opts: ContourOpts): Con
     if (wasBusy && !busy) pending = true;
     wasBusy = busy;
     if (running || busy || pending) {
-      const frameMs = cappedFrameMs(opts.getMode?.() ?? "balanced", FRAME);
-      const next = pending ? { draw: true, last: now } : nextDraw(now, last, busy, frameMs);
+      const capMs = 1000 / resourcePolicy(opts.getMode?.() ?? "balanced").animationFps;
+      const next = pending ? { draw: true, last: now } : nextDraw(now, last, busy, FRAME, capMs);
       last = next.last;
       if (next.draw) {
         // Only the running loop moves the field, at most two frames' worth: back after minutes without focus, it goes on from where it was.

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_RESOURCE_MODE,
+  advanceFrame,
   animationCapMs,
   barLivePauses,
   cappedFrameMs,
@@ -12,6 +13,7 @@ import {
   spinTransition,
   weatherFreshMs,
   weatherIntervalMs,
+  weatherRetryMs,
 } from "./resources.ts";
 
 test("normalizeResourceMode defaults unknown or missing values to balanced", () => {
@@ -100,4 +102,33 @@ test("barLivePauses pauses Glass only in Saver when not hovered", () => {
   assert.equal(barLivePauses("balanced", true), false);
   assert.equal(barLivePauses("smooth", false), false);
   assert.equal(barLivePauses("smooth", true), false);
+});
+
+test("weatherRetryMs enforces at least 30 min in Saver", () => {
+  assert.equal(weatherRetryMs(30_000, "saver"), 30 * 60_000);
+  assert.equal(weatherRetryMs(30_000, "balanced"), 30_000);
+  assert.equal(weatherRetryMs(30_000, "smooth"), 30_000);
+});
+
+test("advanceFrame caps frame rate across high-refresh displays", () => {
+  const stepFor = (fps: 20 | 30 | 60) => 1000 / fps;
+  for (const hz of [60, 66, 75, 100, 120, 144, 165, 200, 240, 360]) {
+    for (const [fps, maxDraws] of [
+      [20, 201],
+      [30, 301],
+      [60, 601],
+    ] as const) {
+      let last = -Infinity;
+      let count = 0;
+      const step = stepFor(fps);
+      for (let i = 0; ; i++) {
+        const now = (i * 1000) / hz;
+        if (now >= 10_000) break;
+        const r = advanceFrame(now, last, step);
+        last = r.last;
+        if (r.draw) count++;
+      }
+      assert.ok(count <= maxDraws, `${hz} Hz at ${fps} fps: drew ${count} > ${maxDraws}`);
+    }
+  }
 });
