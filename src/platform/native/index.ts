@@ -187,8 +187,32 @@ export function setPassthrough(on: boolean) {
   if (isNative) void invoke("set_passthrough", { on });
 }
 
+/** Pass-through and Focus mode hit-test config, plus the watched single hold key. */
+export function setPassthroughConfig(active: boolean, tripleClickExit: boolean, holdKey: string) {
+  if (isNative) void invoke("set_passthrough_config", { active, tripleClickExit, holdKey });
+}
+
+/** Updates the tray menu's Mouse pass-through checkmark. */
+export function setTrayPassthrough(on: boolean) {
+  if (isNative) void invoke("tray_set_passthrough", { on });
+}
+
+/** Tray menu "Mouse pass-through" clicked. */
+export function onTrayPassthrough(handler: () => void): () => void {
+  if (!isNative) return () => {};
+  const off = listen("notch://tray-passthrough", handler);
+  return () => void off.then((f) => f());
+}
+
+/** Watched single hold key pressed or released (`GetAsyncKeyState` in hit_test.rs). */
+export function onPassthroughHold(handler: (held: boolean) => void): () => void {
+  if (!isNative) return () => {};
+  const off = listen<boolean>("notch://passthrough-hold", (e) => handler(e.payload));
+  return () => void off.then((f) => f());
+}
+
 /** The tray menu's texts in the interface language (Rust starts in English). */
-export function setTrayTexts(texts: { open: string; settings: string; autostart: string; quit: string }) {
+export function setTrayTexts(texts: { open: string; settings: string; passthrough?: string; autostart: string; quit: string }) {
   if (isNative) void invoke("tray_texts", { texts });
 }
 

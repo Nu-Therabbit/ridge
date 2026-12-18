@@ -1,5 +1,6 @@
 import { createStore } from "../../lib/store";
 import { focusMode } from "../../notch/focus";
+import { passthroughActive } from "../../notch/passthroughStore";
 import { onSessionState } from "../../platform/native";
 import { noticeSource, windowShell, type HookAnswer, type HookIn } from "../../platform/services";
 import { settings } from "../../settings/store";
@@ -44,6 +45,7 @@ function visibility(): HookVisibility {
     windowHidden,
     screenHide: screen.get() === "hide",
     focusLine: focusMode.get() && s.display.focusStyle === "line",
+    passthrough: passthroughActive.get(),
     fullscreen: fullscreen.get(),
     presenting: presentingNow(),
     screenSharing: privacy.get().screen,
@@ -202,4 +204,5 @@ export function startHookWatch() {
   fullscreen.subscribe(enforceHandBack);
   screen.subscribe(enforceHandBack);
   focusMode.subscribe(enforceHandBack);
+  passthroughActive.subscribe(enforceHandBack);
 }

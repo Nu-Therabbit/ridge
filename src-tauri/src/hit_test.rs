@@ -17,7 +17,7 @@
 
 #[cfg(windows)]
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -86,8 +86,12 @@ pub struct HitState {
     pinned: Mutex<bool>,
     /// Set after show(): reapply click-through on the next poll.
     refresh: AtomicBool,
-    /// Focus mode: always click-through, no hover.
+    /// Focus mode or pass-through: always click-through, no hover.
     passthrough: AtomicBool,
+    /// Only Focus mode exits on triple-click over the notch; pass-through ignores it.
+    triple_click_exit: AtomicBool,
+    /// Optional Win32 VK code for a held-key pass-through (polled without registering so games keep the key).
+    hold_vk: AtomicU16,
     /// Panel scale (the page's zoom) as f64 bits; 0 = 1.0.
     zoom: AtomicU64,
     /// The screen edge the notch hangs from, for the drop zone (see HitRect::grown).
@@ -133,6 +137,90 @@ pub fn set_hit_rect(rect: HitRect, window: WebviewWindow, state: State<'_, HitSt
 #[tauri::command]
 pub fn set_passthrough(on: bool, state: State<'_, HitState>) {
     state.passthrough.store(on, Ordering::Relaxed);
+    state.triple_click_exit.store(on, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn set_passthrough_config(active: bool, triple_click_exit: bool, hold_key: String, state: State<'_, HitState>) {
+    state.passthrough.store(active, Ordering::Relaxed);
+    state.triple_click_exit.store(triple_click_exit, Ordering::Relaxed);
+    state.hold_vk.store(vk_from_code(&hold_key), Ordering::Relaxed);
+}
+
+/// Maps a DOM `KeyboardEvent.code` string to a Windows virtual-key code (0 when unset or unknown).
+pub fn vk_from_code(code: &str) -> u16 {
+    let c = code.trim();
+    if let Some(ch) = c.strip_prefix("Key").filter(|s| s.len() == 1) {
+        let b = ch.as_bytes()[0].to_ascii_uppercase();
+        if b.is_ascii_uppercase() {
+            return u16::from(b);
+        }
+    }
+    if let Some(d) = c.strip_prefix("Digit").filter(|s| s.len() == 1) {
+        let b = d.as_bytes()[0];
+        if b.is_ascii_digit() {
+            return u16::from(b);
+        }
+    }
+    if let Some(d) = c.strip_prefix("Numpad").filter(|s| s.len() == 1) {
+        let b = d.as_bytes()[0];
+        if b.is_ascii_digit() {
+            return 0x60 + u16::from(b - b'0');
+        }
+    }
+    if let Some(f) = c.strip_prefix('F') {
+        if let Ok(n) = f.parse::<u16>() {
+            if (1..=24).contains(&n) {
+                return 0x70 + (n - 1);
+            }
+        }
+    }
+    match c {
+        "AltLeft" => 0xA4,
+        "AltRight" => 0xA5,
+        "Alt" => 0x12,
+        "ControlLeft" => 0xA2,
+        "ControlRight" => 0xA3,
+        "Ctrl" | "Control" => 0x11,
+        "ShiftLeft" => 0xA0,
+        "ShiftRight" => 0xA1,
+        "Shift" => 0x10,
+        "MetaLeft" | "WinLeft" => 0x5B,
+        "MetaRight" | "WinRight" => 0x5C,
+        "Space" => 0x20,
+        "Tab" => 0x09,
+        "CapsLock" => 0x14,
+        "Backquote" => 0xC0,
+        "Minus" => 0xBD,
+        "Equal" => 0xBB,
+        "BracketLeft" => 0xDB,
+        "BracketRight" => 0xDD,
+        "Backslash" => 0xDC,
+        "Semicolon" => 0xBA,
+        "Quote" => 0xDE,
+        "Comma" => 0xBC,
+        "Period" => 0xBE,
+        "Slash" => 0xBF,
+        "Insert" => 0x2D,
+        "Delete" => 0x2E,
+        "Home" => 0x24,
+        "End" => 0x23,
+        "PageUp" => 0x21,
+        "PageDown" => 0x22,
+        "Pause" => 0x13,
+        "ScrollLock" => 0x91,
+        "NumLock" => 0x90,
+        "NumpadMultiply" => 0x6A,
+        "NumpadAdd" => 0x6B,
+        "NumpadSubtract" => 0x6D,
+        "NumpadDecimal" => 0x6E,
+        "NumpadDivide" => 0x6F,
+        _ => 0,
+    }
+}
+
+pub fn should_emit_focus_exit(passthrough: bool, triple_click_exit: bool, clicked_in_rect: bool, triple_hit: bool) -> bool {
+    passthrough && triple_click_exit && clicked_in_rect && triple_hit
 }
 
 /// The pointer anywhere on the desktop in the page's CSS px, as the poll below reads it, for the eyes in the closed notch (#91):
@@ -399,6 +487,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         // `None` forces a defined state on the first pass.
         let mut last_inside: Option<bool> = None;
         let mut last_ignore: Option<bool> = None;
+        let mut last_held = false;
         let mut was_down = false;
         // Where the current press started; None = button up or the press began near the notch.
         let mut drag_from: Option<(f64, f64)> = None;
@@ -417,8 +506,21 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             }
             // The screen is off (standby.rs): nothing to hit.
             if crate::standby::asleep() {
+                if last_held {
+                    last_held = false;
+                    let _ = window.emit("notch://passthrough-hold", false);
+                }
                 far = true;
                 continue;
+            }
+            let hold_vk = state.hold_vk.load(Ordering::Relaxed);
+            #[cfg(windows)]
+            let held = hold_vk != 0 && unsafe { GetAsyncKeyState(i32::from(hold_vk)) as u16 & 0x8000 != 0 };
+            #[cfg(not(windows))]
+            let held = false;
+            if held != last_held {
+                last_held = held;
+                let _ = window.emit("notch://passthrough-hold", held);
             }
             // The other windows before the notch, whose pass below ends early in places.
             #[cfg(windows)]
@@ -448,8 +550,11 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             far = !dragging && !was_down && near > FAR;
 
             if passthrough {
-                // Only count clicks (button edges), never swallow them.
-                if dragging && !was_down && rect.contains(x, y) && clicks.click(Instant::now()) {
+                // Only count clicks (button edges) in Focus mode, never swallow them; pass-through ignores triple-click exit.
+                let triple_exit = state.triple_click_exit.load(Ordering::Relaxed);
+                let clicked_in_rect = dragging && !was_down && rect.contains(x, y);
+                let triple_hit = triple_exit && clicked_in_rect && clicks.click(Instant::now());
+                if should_emit_focus_exit(passthrough, triple_exit, clicked_in_rect, triple_hit) {
                     let _ = window.emit("notch://focus-exit", ());
                 }
                 was_down = dragging;
@@ -605,5 +710,25 @@ mod tests {
         assert!(zoned.len() == 1 && zoned[0].hwnd == 2 && zoned[0].zones.len() == 1);
         untrack(&state, "taskbar");
         assert_eq!(set_zones(&state, "taskbar", vec![bar]), 0); // a late report from a page that closed
+    }
+
+    #[test]
+    fn vk_from_code_maps_single_keys_and_ignores_unknown() {
+        assert_eq!(vk_from_code("KeyG"), u16::from(b'G'));
+        assert_eq!(vk_from_code("Digit4"), u16::from(b'4'));
+        assert_eq!(vk_from_code("F12"), 0x7B);
+        assert_eq!(vk_from_code("AltLeft"), 0xA4);
+        assert_eq!(vk_from_code("Space"), 0x20);
+        assert_eq!(vk_from_code(""), 0);
+        assert_eq!(vk_from_code("UnknownKey"), 0);
+    }
+
+    #[test]
+    fn triple_click_exits_focus_mode_only_when_allowed() {
+        assert!(should_emit_focus_exit(true, true, true, true));
+        assert!(!should_emit_focus_exit(true, false, true, true));
+        assert!(!should_emit_focus_exit(false, true, true, true));
+        assert!(!should_emit_focus_exit(true, true, false, true));
+        assert!(!should_emit_focus_exit(true, true, true, false));
     }
 }

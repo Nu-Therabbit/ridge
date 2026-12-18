@@ -4,9 +4,10 @@
 
 import { normalize, type HotkeyKind } from "./hotkeys.ts";
 import { fitScale, normalizeSizes, normalizeTextSizes, type PanelScale, type Size } from "./panelSize.ts";
+import { PASSTHROUGH_DEFAULTS, normalizePassthrough, type PassthroughSettings } from "../../notch/passthrough.ts";
 
-/** What the notch does in a context: keep its style, switch to the line, or hide. */
-export type Behavior = "normal" | "line" | "hide";
+/** What the notch does in a context: keep its style, switch to the line, hide, or pass clicks through. */
+export type Behavior = "normal" | "line" | "hide" | "passthrough";
 export type ScreenContext = "maximized" | "borderless" | "exclusive";
 export const CONTEXTS: ScreenContext[] = ["maximized", "borderless", "exclusive"];
 
@@ -59,6 +60,8 @@ export interface WindowSettings {
   island: boolean;
   /** With the notch off: alerts (volume, brightness, notifications, reminders) still bring it out while they show (src/notch/revealer.ts). */
   islandAlerts: boolean;
+  /** Mouse pass-through (#26): every click reaches the app below; toggled by switch, shortcut, tray, held key, or window rule. */
+  passthrough: PassthroughSettings;
 }
 
 export const MAX_APP_RULES = 32;
@@ -69,7 +72,7 @@ export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
 export const WINDOW_DEFAULTS: WindowSettings = {
   rules: { maximized: "normal", borderless: "normal", exclusive: "normal", background: true },
   apps: [],
-  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "" },
+  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", passthrough: "" },
   toolHotkeys: {},
   sizes: {},
   textSizes: {},
@@ -87,9 +90,10 @@ export const WINDOW_DEFAULTS: WindowSettings = {
   keepRoom: false,
   island: true,
   islandAlerts: true,
+  passthrough: PASSTHROUGH_DEFAULTS,
 };
 
-const BEHAVIORS: Behavior[] = ["normal", "line", "hide"];
+const BEHAVIORS: Behavior[] = ["normal", "line", "hide", "passthrough"];
 const behavior = (v: unknown, fallback: Behavior): Behavior => (BEHAVIORS.includes(v as Behavior) ? (v as Behavior) : fallback);
 const follow = (v: unknown): Behavior | null => (BEHAVIORS.includes(v as Behavior) ? (v as Behavior) : null);
 const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
@@ -171,6 +175,7 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
       // Unset unless asked for: the offer in the bar's search panel sets Alt+Space, which Windows and PowerToys Run use too.
       search: normalize("search", text(h.search)),
       todoDone: normalize("todoDone", text(h.todoDone)),
+      passthrough: normalize("passthrough", text(h.passthrough)),
     },
     toolHotkeys: toolHotkeys(s.toolHotkeys),
     sizes: normalizeSizes(s.sizes),
@@ -189,6 +194,7 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
     keepRoom: bool(s.keepRoom, d.keepRoom),
     island: bool(s.island, d.island),
     islandAlerts: bool(s.islandAlerts, d.islandAlerts),
+    passthrough: normalizePassthrough(s.passthrough),
   };
 }
 
