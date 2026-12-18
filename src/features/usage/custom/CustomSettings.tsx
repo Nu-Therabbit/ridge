@@ -1,29 +1,37 @@
-import { useEffect, useRef, useState } from "react";
-import { Reorder } from "motion/react";
-import { Check, DotsSixVertical, PencilSimple, Plus } from "../../../ui/iconset";
-import { springs } from "../../../design/motion";
+import { useEffect, useState } from "react";
+import { Plus } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { customUsage, type CustomReading } from "../../../platform/services";
 import { settings, updateSettings } from "../../../settings/store";
 import { Button, Group, Row, Switch, TextField } from "../../../ui/controls";
 import { CodeEditor } from "../../scratchpad/CodeEditor";
 import { SecretRow } from "../../settings/SettingsView";
+import { ProviderList } from "../ProviderList";
 import { refreshUsage } from "../store";
 import { ProviderLogo } from "./look";
-import { hostList, moveProvider, NAME_MAX, newProvider, removeProvider, renameProvider, reorderProviders, usageIdOf, type CustomProvider } from "./model";
+import { cleanName, hostList, moveProvider, newProvider, removeProvider, renameProvider, reorderProviders, usageIdOf, type CustomProvider } from "./model";
 import template from "./template.js?raw";
+
+interface DraftState {
+  provider: CustomProvider;
+  hosts: string;
+}
+
+const normalizedDraft = (draft: DraftState): CustomProvider => ({
+  ...draft.provider,
+  name: cleanName(draft.provider.name),
+  site: draft.provider.site.trim(),
+  hosts: hostList(draft.hosts),
+});
+
+const isDraftDirty = (saved: CustomProvider, draft: DraftState | undefined): boolean =>
+  !!draft && JSON.stringify(normalizedDraft(draft)) !== JSON.stringify(saved);
 
 /** The quota sources the user writes: their order, names, scripts, allowed hosts, keys, and confirmations. */
 export function CustomSettings() {
   const providers = settings.use().customProviders;
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [nameDraft, setNameDraft] = useState("");
-  // While dragging, the order lives here and is saved once on drop, not on every step.
-  const [moving, setMovingState] = useState<string[] | null>(null);
-  const movingRef = useRef<string[] | null>(null);
-  const setMoving = (next: string[] | null) => setMovingState((movingRef.current = next));
+  const [drafts, setDrafts] = useState<Record<string, DraftState>>({});
 
   const add = () => {
     const created = newProvider(template, undefined, settings.get().customProviders.map((p) => p.id));
@@ -40,116 +48,93 @@ export function CustomSettings() {
       </Group>
     );
 
-  const shown = moving ? reorderProviders(providers, moving) : providers;
   const saveOrder = (ids: string[]) => updateSettings((s) => ({ customProviders: reorderProviders(s.customProviders, ids) }));
   const move = (id: string, by: number) => updateSettings((s) => ({ customProviders: moveProvider(s.customProviders, id, by) }));
-  const commitRename = () => {
-    if (!renaming) return;
-    const id = renaming;
-    updateSettings((s) => ({ customProviders: renameProvider(s.customProviders, id, nameDraft) }));
-    setRenaming(null);
+  const rename = (id: string, name: string) => {
+    const oldSaved = settings.get().customProviders.find((p) => p.id === id);
+    const cleaned = cleanName(name);
+    updateSettings((s) => ({ customProviders: renameProvider(s.customProviders, id, cleaned) }));
+    setDrafts((cur) => {
+      const existing = cur[id];
+      if (!existing || !oldSaved || existing.provider.name !== oldSaved.name) return cur;
+      return { ...cur, [id]: { ...existing, provider: { ...existing.provider, name: cleaned } } };
+    });
   };
+  const clearDraft = (id: string) =>
+    setDrafts((cur) => {
+      if (!(id in cur)) return cur;
+      const next = { ...cur };
+      delete next[id];
+      return next;
+    });
   const editing = providers.find((p) => p.id === editingId) ?? null;
 
   return (
     <>
       <Group title={t("Custom providers")}>
-        <Reorder.Group as="div" axis="y" values={shown.map((p) => p.id)} onReorder={setMoving} className="divide-y divide-separator">
-          {shown.map((p) => {
+        <ProviderList
+          items={providers.map((p) => {
             const open = editing?.id === p.id;
-            return (
-              <Reorder.Item
-                key={p.id}
-                value={p.id}
-                as="div"
-                transition={springs.snappy}
-                onDragStart={() => setDragging(p.id)}
-                onDragEnd={() => {
-                  setDragging(null);
-                  if (movingRef.current) saveOrder(movingRef.current);
-                  setMoving(null);
-                }}
-                whileDrag={{ scale: 1.02 }}
-                tabIndex={0}
-                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                onKeyDown={(e) => {
-                  if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-                  e.preventDefault();
-                  move(p.id, e.key === "ArrowUp" ? -1 : 1);
-                }}
-                className={`group relative flex min-h-11 cursor-grab items-center gap-2.5 px-3 py-1.5 outline-none focus-visible:bg-fill-2 active:cursor-grabbing ${
-                  dragging === p.id ? "z-10 rounded-[10px] bg-elevated shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level4 m3-dragged" : ""
-                }`}
-              >
-                <span title={t("Drag or Alt+Up/Down to reorder")} className="-ms-1 shrink-0">
-                  <DotsSixVertical size={13} weight="bold" className="text-label-4 transition-colors group-hover:text-label-3" />
-                </span>
-                <ProviderLogo id={usageIdOf(p.id)} size={14} className="shrink-0 text-label-2" />
-                <div className="min-w-0 flex-1 select-none">
-                  {renaming === p.id ? (
-                    <div
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === "Escape") setRenaming(null);
-                      }}
-                    >
-                      <TextField autoFocus value={nameDraft} onChange={setNameDraft} onSubmit={commitRename} placeholder={t("Custom provider")} width="w-40" />
-                    </div>
-                  ) : (
-                    <div className="truncate text-body text-label">{p.name || t("Custom provider")}</div>
-                  )}
-                  <div className="truncate text-caption text-label-3">{p.site || t("No site set")}</div>
-                </div>
-                <div className="flex items-center gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-                  <button
-                    aria-label={renaming === p.id ? t("Save") : t("Rename")}
-                    title={renaming === p.id ? t("Save") : t("Rename")}
-                    onClick={() => {
-                      if (renaming === p.id) return commitRename();
-                      setNameDraft(p.name);
-                      setRenaming(p.id);
-                    }}
-                    className={`pressable flex size-6 items-center justify-center rounded-full text-label-3 hover:text-label-2 ${renaming === p.id ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
-                  >
-                    {renaming === p.id ? <Check size={12} weight="bold" /> : <PencilSimple size={12} weight="bold" />}
-                  </button>
-                  <Button onClick={() => setEditingId(open ? null : p.id)}>{open ? t("Done") : t("Edit")}</Button>
-                </div>
-              </Reorder.Item>
-            );
+            const dirty = isDraftDirty(p, drafts[p.id]);
+            return {
+              id: p.id,
+              name: p.name || t("Custom provider"),
+              renameInitial: p.name,
+              placeholder: t("Custom provider"),
+              hint: [p.site || t("No site set"), dirty ? t("Unsaved changes") : ""].filter(Boolean).join(" · "),
+              icon: <ProviderLogo id={usageIdOf(p.id)} size={14} className="shrink-0 text-label-2" />,
+              trailing: <Button onClick={() => setEditingId(open ? null : p.id)}>{open ? t("Done") : t("Edit")}</Button>,
+            };
           })}
-        </Reorder.Group>
+          onReorder={saveOrder}
+          onMove={move}
+          onRename={rename}
+        />
         <Row icon="add" label="">
           <Button icon={Plus} onClick={add}>
             {t("Add custom provider")}
           </Button>
         </Row>
       </Group>
-      {editing && <Editor key={editing.id} saved={editing} onRemoved={() => setEditingId((cur) => (cur === editing.id ? null : cur))} />}
+      {editing && (
+        <Editor
+          key={editing.id}
+          saved={editing}
+          draftState={drafts[editing.id]}
+          onChangeDraft={(next) => setDrafts((cur) => ({ ...cur, [editing.id]: next }))}
+          onClearDraft={() => clearDraft(editing.id)}
+          onRemoved={() => setEditingId((cur) => (cur === editing.id ? null : cur))}
+        />
+      )}
     </>
   );
 }
 
-function Editor({ saved, onRemoved }: { saved: CustomProvider; onRemoved: () => void }) {
+function Editor({
+  saved,
+  draftState,
+  onChangeDraft,
+  onClearDraft,
+  onRemoved,
+}: {
+  saved: CustomProvider;
+  draftState: DraftState | undefined;
+  onChangeDraft: (next: DraftState) => void;
+  onClearDraft: () => void;
+  onRemoved: () => void;
+}) {
   // Edited here and saved in one step: a script half typed is not a change to confirm.
-  const [draft, setDraft] = useState(saved);
-  const prevSavedName = useRef(saved.name);
-  const [hosts, setHosts] = useState(saved.hosts.join(", "));
+  const draft = draftState?.provider ?? saved;
+  const hosts = draftState?.hosts ?? saved.hosts.join(", ");
+  const setDraft = (provider: CustomProvider) => onChangeDraft({ provider, hosts });
+  const setHosts = (nextHosts: string) => onChangeDraft({ provider: draft, hosts: nextHosts });
+
   const [confirmed, setConfirmed] = useState<boolean | null>(null);
   const [reached, setReached] = useState<string[]>([]);
   const [asked, setAsked] = useState(0);
   const [trial, setTrial] = useState<(CustomReading & { log: string[] }) | "running" | null>(null);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (saved.name !== prevSavedName.current) {
-      const oldName = prevSavedName.current;
-      prevSavedName.current = saved.name;
-      setDraft((cur) => (cur.name === oldName ? { ...cur, name: saved.name } : cur));
-    }
-  }, [saved.name]);
 
   // "Remove for good" is for the click that follows, not for one made much later.
   useEffect(() => {
@@ -176,11 +161,12 @@ function Editor({ saved, onRemoved }: { saved: CustomProvider; onRemoved: () => 
     };
   }, [saved, asked]);
 
-  const next: CustomProvider = { ...draft, name: draft.name.trim().slice(0, NAME_MAX), site: draft.site.trim(), hosts: hostList(hosts) };
+  const next = normalizedDraft({ provider: draft, hosts });
   const dirty = JSON.stringify(next) !== JSON.stringify(saved);
   const save = () => {
     setTrial(null);
     updateSettings((s) => ({ customProviders: s.customProviders.map((p) => (p.id === saved.id ? next : p)) }));
+    onClearDraft();
   };
   const allow = () => {
     setError("");
@@ -200,6 +186,7 @@ function Editor({ saved, onRemoved }: { saved: CustomProvider; onRemoved: () => 
     if (!removing) return setRemoving(true);
     customUsage.remove(saved.id).then(
       () => {
+        onClearDraft();
         updateSettings((s) => ({ customProviders: removeProvider(s.customProviders, saved.id) }));
         onRemoved();
         void refreshUsage();
@@ -227,14 +214,7 @@ function Editor({ saved, onRemoved }: { saved: CustomProvider; onRemoved: () => 
         <CodeEditor value={draft.script} lang="javascript" onChange={(script) => setDraft({ ...draft, script })} label={t("Script")} maxLength={128_000} className="max-h-72 min-h-40" />
         {dirty && (
           <div className="mt-2 flex justify-end gap-2">
-            <Button
-              onClick={() => {
-                setDraft(saved);
-                setHosts(saved.hosts.join(", "));
-              }}
-            >
-              {t("Discard")}
-            </Button>
+            <Button onClick={onClearDraft}>{t("Discard")}</Button>
             <Button onClick={save}>{t("Save")}</Button>
           </div>
         )}

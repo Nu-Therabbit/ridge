@@ -7,6 +7,8 @@
 #[cfg(windows)]
 use windows::core::{HSTRING, PWSTR};
 #[cfg(windows)]
+use windows::Win32::Foundation::ERROR_NOT_FOUND;
+#[cfg(windows)]
 use windows::Win32::Security::Credentials::{
     CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
 };
@@ -51,15 +53,15 @@ pub(crate) fn custom_confirm(id: &str, fingerprint: &str) -> Result<(), String> 
 #[cfg(windows)]
 pub(crate) fn custom_revoke(id: &str) {
     if let Some(target) = confirmation_target(id) {
-        delete_target(&target);
+        let _ = delete_target(&target);
     }
 }
 
 #[cfg(windows)]
-pub(crate) fn custom_forget(id: &str) {
-    let Some(target) = confirmation_target(id) else { return };
-    delete_target(&target);
-    let _ = secret_delete(format!("usage.custom.{id}"));
+pub(crate) fn custom_forget(id: &str) -> Result<(), String> {
+    let target = confirmation_target(id).ok_or("Unknown provider")?;
+    delete_target(&target)?;
+    secret_delete(format!("usage.custom.{id}"))
 }
 
 fn target_name(name: &str) -> Result<String, String> {
@@ -98,10 +100,14 @@ fn write_target(target: &str, value: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn delete_target(target: &str) {
+fn delete_target(target: &str) -> Result<(), String> {
     let target = HSTRING::from(target);
-    // Not existing isn't an error.
-    let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
+    match unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) } {
+        Ok(()) => Ok(()),
+        // Not existing isn't an error.
+        Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => Ok(()),
+        Err(e) => Err(e.message()),
+    }
 }
 
 pub fn read(name: &str) -> Option<String> {
@@ -125,8 +131,7 @@ pub fn secret_set(name: String, value: String, state: tauri::State<'_, crate::cu
 
 /// Not a command: the webview deletes by setting an empty value.
 pub fn secret_delete(name: String) -> Result<(), String> {
-    delete_target(&target_name(&name)?);
-    Ok(())
+    delete_target(&target_name(&name)?)
 }
 
 #[tauri::command]

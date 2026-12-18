@@ -14,6 +14,7 @@ export interface CustomProvider {
 }
 
 export const NAME_MAX = 32;
+export const cleanName = (name: string): string => name.trim().slice(0, NAME_MAX);
 const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{1,24}$/.test(v);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -27,7 +28,7 @@ export function normalizeCustomProviders(v: unknown): CustomProvider[] {
     if (!isId(p.id) || out.some((x) => x.id === p.id)) continue;
     out.push({
       id: p.id,
-      name: str(p.name).trim().slice(0, NAME_MAX),
+      name: cleanName(str(p.name)),
       script: str(p.script),
       site: str(p.site),
       hosts: Array.isArray(p.hosts) ? p.hosts.filter((h): h is string => typeof h === "string" && h.trim() !== "") : [],
@@ -49,7 +50,7 @@ export const newProvider = (script: string, random?: ArrayLike<number>, existing
 };
 
 export const renameProvider = (list: readonly CustomProvider[], id: string, name: string): CustomProvider[] => {
-  const clean = name.trim().slice(0, NAME_MAX);
+  const clean = cleanName(name);
   return list.map((p) => (p.id === id ? { ...p, name: clean } : p));
 };
 

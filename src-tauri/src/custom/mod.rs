@@ -55,7 +55,7 @@ trait Vault {
     fn key(&self, id: &str) -> Option<String>;
     fn confirmed(&self, id: &str) -> Option<String>;
     fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String>;
-    fn forget(&self, id: &str);
+    fn forget(&self, id: &str) -> Result<(), String>;
     fn revoke(&self, id: &str);
 }
 
@@ -71,7 +71,7 @@ impl Vault for Credentials {
     fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String> {
         crate::secrets::custom_confirm(id, fingerprint)
     }
-    fn forget(&self, id: &str) {
+    fn forget(&self, id: &str) -> Result<(), String> {
         crate::secrets::custom_forget(id)
     }
     fn revoke(&self, id: &str) {
@@ -153,25 +153,29 @@ fn read(state: &CustomState, vault: &impl Vault, config: &Config, now_ms: u64, r
     let gate = lock(&state.running).entry(config.id.clone()).or_default().clone();
     let _running = lock(&gate);
     let fingerprint = config.fingerprint();
+    let epoch = lock(&state.store).epochs.get(&config.id).copied().unwrap_or(0);
     if vault.confirmed(&config.id).as_deref() != Some(fingerprint.as_str()) {
         state.clear(&config.id);
         return unconfirmed();
     }
     let key = vault.key(&config.id).unwrap_or_default();
     let stamp = hex(&format!("{fingerprint}\0{key}"));
-    let (epoch, memory, last) = {
+    let (memory, last) = {
         let mut store = lock(&state.store);
-        let epoch = store.epochs.get(&config.id).copied().unwrap_or(0);
-        match store.slots.get(&config.id) {
-            Some(slot) if slot.stamp == stamp => {
-                if now_ms < slot.next_at {
-                    return slot.reading.clone();
+        if store.epochs.get(&config.id).copied().unwrap_or(0) != epoch {
+            (None, Reading::default())
+        } else {
+            match store.slots.get(&config.id) {
+                Some(slot) if slot.stamp == stamp => {
+                    if now_ms < slot.next_at {
+                        return slot.reading.clone();
+                    }
+                    (slot.memory.clone(), slot.reading.clone())
                 }
-                (epoch, slot.memory.clone(), slot.reading.clone())
-            }
-            _ => {
-                store.slots.remove(&config.id);
-                (epoch, None, Reading::default())
+                _ => {
+                    store.slots.remove(&config.id);
+                    (None, Reading::default())
+                }
             }
         }
     };
@@ -202,10 +206,11 @@ fn revoke(state: &CustomState, vault: &impl Vault, ids: &[String]) {
     }
 }
 
-fn remove(state: &CustomState, vault: &impl Vault, id: &str) {
-    vault.forget(id);
+fn remove(state: &CustomState, vault: &impl Vault, id: &str) -> Result<(), String> {
     state.clear(id);
+    vault.forget(id)?;
     lock(&state.running).remove(id);
+    Ok(())
 }
 
 fn trial(vault: &impl Vault, config: &Config, now_ms: u64, run: impl FnOnce(engine::Input) -> engine::Run) -> Trial {
@@ -270,8 +275,8 @@ pub fn custom_revoke(ids: Vec<String>, state: tauri::State<'_, CustomState>) {
 
 /// The provider was removed: its key, its confirmation and what its script kept go with it.
 #[tauri::command]
-pub fn custom_remove(id: String, state: tauri::State<'_, CustomState>) {
-    remove(&state, &Credentials, &id);
+pub fn custom_remove(id: String, state: tauri::State<'_, CustomState>) -> Result<(), String> {
+    remove(&state, &Credentials, &id)
 }
 
 #[cfg(test)]
@@ -282,6 +287,7 @@ mod tests {
     struct Fake {
         keys: Mutex<HashMap<String, String>>,
         confirmed: Mutex<HashMap<String, String>>,
+        fail_forget: Mutex<Option<String>>,
     }
 
     impl Fake {
@@ -306,9 +312,13 @@ mod tests {
             lock(&self.confirmed).insert(id.into(), fingerprint.into());
             Ok(())
         }
-        fn forget(&self, id: &str) {
+        fn forget(&self, id: &str) -> Result<(), String> {
+            if let Some(err) = lock(&self.fail_forget).clone() {
+                return Err(err);
+            }
             lock(&self.keys).remove(id);
             lock(&self.confirmed).remove(id);
+            Ok(())
         }
         fn revoke(&self, id: &str) {
             lock(&self.confirmed).remove(id);
@@ -447,7 +457,7 @@ mod tests {
     fn an_answer_that_comes_after_the_provider_was_removed_is_not_kept() {
         let (state, vault) = (CustomState::default(), confirmed("sk"));
         read(&state, &vault, &config(), 0, |_| {
-            vault.forget("abc");
+            let _ = vault.forget("abc");
             engine::Run { result: Ok(engine::Outcome { memory: Some(json!({})), ..Default::default() }), log: vec![] }
         });
         assert!(lock(&state.store).slots.is_empty());
@@ -589,7 +599,7 @@ mod tests {
         assert!(step(&state, &vault, &p1, 0).1.is_some());
         assert!(step(&state, &vault, &p2, 0).1.is_some());
 
-        remove(&state, &vault, "p1");
+        remove(&state, &vault, "p1").unwrap();
         assert!(vault.key("p1").is_none());
         assert!(vault.confirmed("p1").is_none());
         assert!(!lock(&state.store).slots.contains_key("p1"));
@@ -603,9 +613,68 @@ mod tests {
         confirm(&state, &vault, &p1).unwrap();
         vault.set_key("p1", "k1");
         read(&state, &vault, &p1, 10, |_| {
-            remove(&state, &vault, "p1");
+            remove(&state, &vault, "p1").unwrap();
             engine::Run { result: Ok(engine::Outcome { memory: Some(json!({ "n": 5 })), ..Default::default() }), log: vec![] }
         });
         assert!(!lock(&state.store).slots.contains_key("p1"));
+    }
+
+    #[test]
+    fn remove_propagates_credential_deletion_failure() {
+        let script = "function fetchUsage() { return []; }";
+        let (p1, p2) = (provider_with("p1", script), provider_with("p2", script));
+        let (state, vault) = (CustomState::default(), Fake::default());
+        vault.set_key("p1", "k1");
+        vault.set_key("p2", "k2");
+        confirm(&state, &vault, &p1).unwrap();
+        confirm(&state, &vault, &p2).unwrap();
+        assert!(step(&state, &vault, &p1, 0).1.is_some());
+        assert!(step(&state, &vault, &p2, 0).1.is_some());
+
+        *lock(&vault.fail_forget) = Some("denied".into());
+        assert_eq!(remove(&state, &vault, "p1"), Err("denied".into()));
+        assert!(!lock(&state.store).slots.contains_key("p1"));
+        assert_eq!(vault.key("p1").as_deref(), Some("k1"));
+        assert_eq!(vault.key("p2").as_deref(), Some("k2"));
+        assert_eq!(lock(&state.store).slots["p2"].memory, Some(json!({ "n": 1 })));
+    }
+
+    #[test]
+    fn key_change_between_reading_key_and_checking_cache_does_not_store_stale_memory() {
+        struct RacingVault<'a> {
+            inner: Fake,
+            state: &'a CustomState,
+        }
+        impl Vault for RacingVault<'_> {
+            fn key(&self, id: &str) -> Option<String> {
+                let k = self.inner.key(id);
+                // Simulate `secret_set` changing the key and clearing `CustomState` right after `key()` returns.
+                self.inner.set_key(id, "sk2");
+                self.state.clear(id);
+                k
+            }
+            fn confirmed(&self, id: &str) -> Option<String> {
+                self.inner.confirmed(id)
+            }
+            fn confirm(&self, id: &str, fingerprint: &str) -> Result<(), String> {
+                self.inner.confirm(id, fingerprint)
+            }
+            fn forget(&self, id: &str) -> Result<(), String> {
+                self.inner.forget(id)
+            }
+            fn revoke(&self, id: &str) {
+                self.inner.revoke(id)
+            }
+        }
+
+        let state = CustomState::default();
+        let vault = RacingVault { inner: confirmed("sk1"), state: &state };
+        let mut ran_with = None;
+        read(&state, &vault, &config(), 0, |input| {
+            ran_with = Some(input.key);
+            engine::Run { result: Ok(engine::Outcome { plan: Some("1".into()), items: vec![engine::Item::default()], memory: Some(json!({ "n": 1 })) }), log: vec![] }
+        });
+        assert_eq!(ran_with.as_deref(), Some("sk1"));
+        assert!(lock(&state.store).slots.is_empty());
     }
 }
