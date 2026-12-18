@@ -122,6 +122,8 @@ pub struct Status {
     /// off | event-log | polling | failed
     mode: String,
     pipe: bool,
+    pipe_cli: bool,
+    pipe_hooks: bool,
     /// The ridge-notify channel could not be opened (no user id, or another program holds the name).
     pipe_failed: bool,
     /// The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change.
@@ -130,7 +132,7 @@ pub struct Status {
 
 impl Default for Status {
     fn default() -> Self {
-        Status { access: "unspecified".into(), mode: "off".into(), pipe: false, pipe_failed: false, counts: None }
+        Status { access: "unspecified".into(), mode: "off".into(), pipe: false, pipe_cli: false, pipe_hooks: false, pipe_failed: false, counts: None }
     }
 }
 
@@ -367,7 +369,10 @@ pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle,
 /// Windows Settings (the settings page asks for this state when it opens).
 #[tauri::command]
 pub fn notices_status(app: AppHandle, state: State<'_, NoticesState>) -> Status {
+    let on = state.on.lock().unwrap().clone();
     let mut status = state.status.lock().unwrap().clone();
+    status.pipe_cli = status.pipe && on.cli;
+    status.pipe_hooks = status.pipe && on.hooks;
     status.access = access().into();
     if status.access == "allowed" && state.awaiting_access.swap(false, Ordering::SeqCst) {
         start_if_on(&app);

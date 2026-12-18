@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
+import { hooksInstaller, type AgentHookStatus } from "../../platform/services";
 import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
@@ -140,7 +141,7 @@ export function NoticesSettings() {
             {/* ridge-notify is Windows' only. */}
             {<Row icon="code" label="ridge-notify" hint={
                 !n.cli ? t("Notices and questions from your own scripts")
-                : status.pipe ? t("Ready · for your own scripts")
+                : (status.pipeCli ?? status.pipe) ? t("Ready · for your own scripts")
                 : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
                 : t("Starting …")
               }>
@@ -153,20 +154,7 @@ export function NoticesSettings() {
         )}
       </Group>
 
-      <Group title={t("Agent hooks")} id="settings-hooks">
-        <Row
-          icon="terminal"
-          label={t("Claude Code hooks")}
-          hint={
-            !n.hooks ? t("Show state, finished notices, approvals and questions on the notch even when live notices are off")
-            : status.pipe ? t("Ready · listening for agent hooks")
-            : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
-            : t("Starting …")
-          }
-        >
-          <Switch label={t("Claude Code hooks")} checked={n.hooks} onChange={(hooks) => patch(() => ({ hooks }))} />
-        </Row>
-      </Group>
+      <AgentHooksGroup n={n} status={status} />
 
       {n.enabled && (
         <Group title={t("Ruhezeiten")}>
@@ -206,6 +194,125 @@ export function NoticesSettings() {
         </Group>
       )}
     </>
+  );
+}
+
+function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<typeof sourceStatus.use> }) {
+  const [agents, setAgents] = useState<AgentHookStatus[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [opError, setOpError] = useState<string | null>(null);
+
+  const load = (codexApprovals = n.codexApprovals) => {
+    void hooksInstaller.status(codexApprovals).then(setAgents).catch(() => {});
+  };
+
+  useEffect(() => {
+    load(n.codexApprovals);
+    const onFocus = () => load(n.codexApprovals);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [n.codexApprovals]);
+
+  const install = async (agent: string) => {
+    setBusy(agent);
+    setOpError(null);
+    try {
+      await hooksInstaller.install(agent, n.codexApprovals);
+      load(n.codexApprovals);
+    } catch (e) {
+      setOpError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const uninstall = async (agent: string) => {
+    setBusy(agent);
+    setOpError(null);
+    try {
+      await hooksInstaller.uninstall(agent);
+      load(n.codexApprovals);
+    } catch (e) {
+      setOpError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleCodexApprovals = async (codexApprovals: boolean) => {
+    patch(() => ({ codexApprovals }));
+    const codex = agents.find((a) => a.agent === "codex");
+    if (codex && (codex.state === "installed" || codex.state === "needs_update")) {
+      setBusy("codex");
+      setOpError(null);
+      try {
+        await hooksInstaller.install("codex", codexApprovals);
+      } catch (e) {
+        setOpError(String(e));
+      } finally {
+        setBusy(null);
+      }
+    }
+    load(codexApprovals);
+  };
+
+  const pipeHooks = status.pipeHooks ?? status.pipe;
+  return (
+    <Group title={t("Agent hooks")} id="settings-hooks">
+      <Row
+        icon="terminal"
+        label={t("Agent hooks")}
+        hint={
+          !n.hooks ? t("Show state, finished notices, approvals and questions on the notch even when live notices are off")
+          : pipeHooks ? t("Ready · listening for agent hooks")
+          : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
+          : t("Starting …")
+        }
+      >
+        <Switch label={t("Agent hooks")} checked={n.hooks} onChange={(hooks) => patch(() => ({ hooks }))} />
+      </Row>
+      <Row
+        icon="check_circle"
+        label={t("Codex approval prompts")}
+        hint={t("Allow approving or denying Codex tool commands on the notch (experimental)")}
+      >
+        <Switch label={t("Codex approval prompts")} checked={n.codexApprovals} onChange={(v) => void toggleCodexApprovals(v)} />
+      </Row>
+      {agents.map((a) => {
+        const stateText =
+          a.state === "installed" ? t("Installed")
+          : a.state === "needs_update" ? t("Needs update")
+          : a.state === "error" ? (a.error || t("Error"))
+          : t("Not installed");
+        return (
+          <Row
+            key={a.agent}
+            icon="extension"
+            label={a.name}
+            hint={a.configPath ? `${stateText} · ${a.configPath}` : stateText}
+          >
+            <div className="flex items-center gap-1.5">
+              {a.state === "needs_update" && (
+                <Button disabled={busy === a.agent} onClick={() => void install(a.agent)}>
+                  {t("Update")}
+                </Button>
+              )}
+              {a.state === "not_installed" && (
+                <Button disabled={busy === a.agent} onClick={() => void install(a.agent)}>
+                  {t("Install")}
+                </Button>
+              )}
+              {(a.state === "installed" || a.state === "needs_update") && (
+                <Button disabled={busy === a.agent} onClick={() => void uninstall(a.agent)}>
+                  {t("Remove")}
+                </Button>
+              )}
+            </div>
+          </Row>
+        );
+      })}
+      {opError && <div className="px-3 py-2 text-caption text-orange">{opError}</div>}
+    </Group>
   );
 }
 

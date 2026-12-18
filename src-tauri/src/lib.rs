@@ -54,6 +54,7 @@ mod notch_strip;
 mod notice_sound;
 #[cfg(windows)]
 mod notices;
+mod hook_installer;
 mod notify_wire;
 #[cfg(windows)]
 mod osd;
@@ -488,6 +489,10 @@ pub fn run() {
             notice_sound::notices_sound_pick,
             #[cfg(windows)]
             notice_sound::notices_sound_read,
+            hook_installer::hooks_installer_status,
+            hook_installer::hooks_install,
+            hook_installer::hooks_uninstall,
+            hook_installer::hooks_sync_paths,
             #[cfg(windows)]
             shelf::shelf_drag_out,
             #[cfg(windows)]

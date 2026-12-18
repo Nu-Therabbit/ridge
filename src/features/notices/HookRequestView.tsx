@@ -10,7 +10,23 @@ import type { HookAnswerItem } from "../../platform/services";
 import type { HookApproval, HookQuestion } from "./hooks";
 import { answerHook, hookRequests } from "./hooksStore";
 
-/** Open-notch interactive panel for approving, denying, or answering Claude Code hook requests. */
+function agentLabel(agent: string): string {
+  switch (agent) {
+    case "claude-code":
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex";
+    case "antigravity":
+      return "Antigravity";
+    case "cursor":
+      return "Cursor";
+    default:
+      return agent || "Agent";
+  }
+}
+
+/** Open-notch interactive panel for approving, denying, or answering agent hook requests. */
 export function HookRequestView() {
   const queue = hookRequests.use();
   const req = queue[0] ?? null;
@@ -24,7 +40,7 @@ export function HookRequestView() {
       <Empty
         icon={Robot}
         title={t("No pending requests")}
-        text={t("Requests from Claude Code appear here when an approval or question is waiting")}
+        text={t("Requests from coding agents appear here when an approval or question is waiting")}
       />
     );
   }
@@ -38,9 +54,13 @@ export function HookRequestView() {
     >
       <div className="flex shrink-0 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <BrandLogo id="claude" size={14} className="shrink-0 text-label" />
+          {req.agent === "claude-code" || req.agent === "claude" ? (
+            <BrandLogo id="claude" size={14} className="shrink-0 text-label" />
+          ) : (
+            <Robot size={14} className="shrink-0 text-label" />
+          )}
           <span className="truncate text-body font-semibold text-label">
-            {req.kind === "question" ? t("Claude Code · Question") : t("Claude Code · {tool}", { tool: req.tool })}
+            {req.kind === "question" ? `${agentLabel(req.agent)} · ${t("Question")}` : `${agentLabel(req.agent)} · ${req.tool}`}
           </span>
           {req.shortened && (
             <span className="shrink-0 rounded-full bg-orange/15 px-2 py-0.5 text-caption font-medium text-orange">

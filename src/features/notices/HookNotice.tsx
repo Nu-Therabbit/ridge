@@ -11,6 +11,22 @@ import { answerHook, dismissHookPop } from "./hooksStore";
 
 const ICON = 16, BUTTON_GAP = 4, LABEL_MAX = 110;
 
+function agentLabel(agent: string): string {
+  switch (agent) {
+    case "claude-code":
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex";
+    case "antigravity":
+      return "Antigravity";
+    case "cursor":
+      return "Cursor";
+    default:
+      return agent || "Agent";
+  }
+}
+
 function summary(req: HookRequest): string {
   if (req.kind === "question") {
     return req.questions.map((q) => q.question).join(" · ");
@@ -25,10 +41,10 @@ export function hookNotice(req: HookRequest, max: number) {
   return noticeCard(
     {
       key: `hook:${req.id}`,
-      icon: <BrandLogo id="claude" size={ICON} />,
+      icon: req.agent === "claude-code" || req.agent === "claude" ? <BrandLogo id="claude" size={ICON} /> : <Robot size={ICON} />,
       hue: "amber",
       color: brandColor.claude,
-      title: req.kind === "question" ? t("Claude Code · Question") : t("Claude Code · {tool}", { tool: req.tool }),
+      title: req.kind === "question" ? `${agentLabel(req.agent)} · ${t("Question")}` : `${agentLabel(req.agent)} · ${req.tool}`,
       text: summary(req),
       read: true,
       onOpen: () => openOn("hook"),

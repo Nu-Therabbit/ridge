@@ -1,7 +1,7 @@
 import { createStore } from "../../lib/store";
 import { focusMode } from "../../notch/focus";
 import { onSessionState } from "../../platform/native";
-import { noticeSource, windowShell, type HookAnswer, type HookIn } from "../../platform/services";
+import { noticeSource, windowShell, hooksInstaller, type HookAnswer, type HookIn } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
@@ -184,6 +184,7 @@ function enforceHandBack() {
 export function startHookWatch() {
   if (started) return;
   started = true;
+  void hooksInstaller.syncPaths(settings.get().notices.codexApprovals);
   noticeSource.onHook(receiveHook);
   noticeSource.onHookClosed(dropHookRequest);
   window.setInterval(() => {

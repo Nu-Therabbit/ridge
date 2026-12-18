@@ -15,6 +15,7 @@ export interface NoticeSettings {
   windows: boolean;
   cli: boolean;
   hooks: boolean;
+  codexApprovals: boolean;
   /** Windows' own banners off for the apps seen, so a notice pops up only in the notch. */
   hideBanners: boolean;
   /** A notice with a one-time code shows a Copy code button (otp.ts). It only shows when there is a code, so it is on by default. */
@@ -36,6 +37,7 @@ export const NOTICE_DEFAULTS: NoticeSettings = {
   windows: true,
   cli: true,
   hooks: false,
+  codexApprovals: false,
   hideBanners: false,
   copyCodes: true,
   sound: "off",
@@ -75,6 +77,7 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
     windows: bool(s.windows, d.windows),
     cli: bool(s.cli, d.cli),
     hooks: bool(s.hooks, d.hooks),
+    codexApprovals: bool(s.codexApprovals, d.codexApprovals),
     hideBanners: bool(s.hideBanners, d.hideBanners),
     copyCodes: bool(s.copyCodes, d.copyCodes),
     sound: SOUNDS.includes(s.sound as string) ? (s.sound as NoticeSoundSetting) : d.sound,
