@@ -533,22 +533,19 @@ pub fn spawn(app: AppHandle) {
                 continue;
             }
 
-            match read_clipboard_snapshot(&formats, &rich) {
-                ReadSnapshot::Busy | ReadSnapshot::Changed => continue,
-                ReadSnapshot::Private(read_seq) => {
-                    *state.last_seq.lock().unwrap() = read_seq;
-                }
-                ReadSnapshot::Empty(read_seq) => {
-                    *state.last_seq.lock().unwrap() = read_seq;
-                }
-                ReadSnapshot::Item(read_seq, content) => {
-                    *state.last_seq.lock().unwrap() = read_seq;
-                    add(&state, content, read_seq);
-                    emit(&app, &state);
-                }
+            if apply_snapshot(&state, read_clipboard_snapshot(&formats, &rich)) {
+                emit(&app, &state);
             }
         }
     });
+}
+
+struct RawClipboardRead {
+    private: bool,
+    files_bytes: Option<Vec<u8>>,
+    text_bytes: Option<Vec<u8>>,
+    raw_rich: Vec<(String, Vec<u8>)>,
+    dib_bytes: Option<Vec<u8>>,
 }
 
 enum ReadSnapshot {
@@ -557,6 +554,73 @@ enum ReadSnapshot {
     Private(u32),
     Empty(u32),
     Item(u32, Content),
+}
+
+fn apply_snapshot(state: &ClipboardState, snapshot: ReadSnapshot) -> bool {
+    match snapshot {
+        ReadSnapshot::Busy | ReadSnapshot::Changed => false,
+        ReadSnapshot::Private(read_seq) | ReadSnapshot::Empty(read_seq) => {
+            *state.last_seq.lock().unwrap() = read_seq;
+            false
+        }
+        ReadSnapshot::Item(read_seq, content) => {
+            *state.last_seq.lock().unwrap() = read_seq;
+            add(state, content, read_seq);
+            true
+        }
+    }
+}
+
+fn evaluate_read(seq_before: u32, seq_after: u32, raw: RawClipboardRead) -> ReadSnapshot {
+    if seq_after != seq_before {
+        return ReadSnapshot::Changed;
+    }
+    if raw.private {
+        return ReadSnapshot::Private(seq_before);
+    }
+
+    if let Some(bytes) = raw.files_bytes {
+        let files = parse_dropfiles(&bytes);
+        if !files.is_empty() {
+            return ReadSnapshot::Item(seq_before, Content::Files(files));
+        }
+    }
+
+    let text = raw
+        .text_bytes
+        .as_deref()
+        .map(parse_unicode_text)
+        .filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES);
+
+    let image = raw
+        .dib_bytes
+        .as_deref()
+        .and_then(dib_to_bmp)
+        .and_then(|bmp| image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok())
+        .and_then(|dyn_img| {
+            let rgba = dyn_img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            StoredImage::new(ImageData {
+                width: w as usize,
+                height: h as usize,
+                bytes: rgba.into_raw().into(),
+            })
+        });
+
+    let content = match (text, image) {
+        (Some(_), Some(img)) => Some(Content::Image(img)),
+        (Some(t), None) => Some(Content::Text {
+            text: t,
+            formats: select_rich_formats(raw.raw_rich, MAX_RICH_ENTRY_BYTES),
+        }),
+        (None, Some(img)) => Some(Content::Image(img)),
+        (None, None) => None,
+    };
+
+    match content {
+        Some(c) => ReadSnapshot::Item(seq_before, c),
+        None => ReadSnapshot::Empty(seq_before),
+    }
 }
 
 #[cfg(windows)]
@@ -695,53 +759,17 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
     }
 
     let seq_after = unsafe { GetClipboardSequenceNumber() };
-    if seq_after != seq_before {
-        return ReadSnapshot::Changed;
-    }
-    if private {
-        return ReadSnapshot::Private(seq_before);
-    }
-
-    if let Some(bytes) = files_bytes {
-        let files = parse_dropfiles(&bytes);
-        if !files.is_empty() {
-            return ReadSnapshot::Item(seq_before, Content::Files(files));
-        }
-    }
-
-    let text = text_bytes
-        .as_deref()
-        .map(parse_unicode_text)
-        .filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES);
-
-    let image = dib_bytes
-        .as_deref()
-        .and_then(dib_to_bmp)
-        .and_then(|bmp| image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok())
-        .and_then(|dyn_img| {
-            let rgba = dyn_img.to_rgba8();
-            let (w, h) = rgba.dimensions();
-            StoredImage::new(ImageData {
-                width: w as usize,
-                height: h as usize,
-                bytes: rgba.into_raw().into(),
-            })
-        });
-
-    let content = match (text, image) {
-        (Some(_), Some(img)) => Some(Content::Image(img)),
-        (Some(t), None) => Some(Content::Text {
-            text: t,
-            formats: select_rich_formats(raw_rich, MAX_RICH_ENTRY_BYTES),
-        }),
-        (None, Some(img)) => Some(Content::Image(img)),
-        (None, None) => None,
-    };
-
-    match content {
-        Some(c) => ReadSnapshot::Item(seq_before, c),
-        None => ReadSnapshot::Empty(seq_before),
-    }
+    evaluate_read(
+        seq_before,
+        seq_after,
+        RawClipboardRead {
+            private,
+            files_bytes,
+            text_bytes,
+            raw_rich,
+            dib_bytes,
+        },
+    )
 }
 
 /// Formats password managers (KeePass, 1Password, Bitwarden …) use to mark content
@@ -1285,5 +1313,49 @@ mod tests {
         let ok2 = paste_when_ready(50, Duration::from_millis(50), || true, || 50, || sent_ok = true);
         assert!(ok2);
         assert!(sent_ok);
+    }
+
+    #[test]
+    fn private_content_skips_both_text_and_rich_formats_and_advances_seq() {
+        let state = ClipboardState::default();
+        *state.last_seq.lock().unwrap() = 5;
+        let text_bytes: Vec<u8> = "hunter2\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let snap = evaluate_read(
+            6,
+            6,
+            RawClipboardRead {
+                private: true,
+                files_bytes: None,
+                text_bytes: Some(text_bytes),
+                raw_rich: vec![("HTML Format".into(), b"<b>hunter2</b>".to_vec())],
+                dib_bytes: None,
+            },
+        );
+        assert!(matches!(snap, ReadSnapshot::Private(6)));
+        assert!(!apply_snapshot(&state, snap));
+        assert_eq!(*state.last_seq.lock().unwrap(), 6);
+        assert!(state.entries.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sequence_change_during_read_throws_read_away() {
+        let state = ClipboardState::default();
+        *state.last_seq.lock().unwrap() = 9;
+        let text_bytes: Vec<u8> = "racing\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let snap = evaluate_read(
+            10,
+            11,
+            RawClipboardRead {
+                private: false,
+                files_bytes: None,
+                text_bytes: Some(text_bytes),
+                raw_rich: vec![("Rich Text Format".into(), b"{\\rtf1 racing}".to_vec())],
+                dib_bytes: None,
+            },
+        );
+        assert!(matches!(snap, ReadSnapshot::Changed));
+        assert!(!apply_snapshot(&state, snap));
+        assert_eq!(*state.last_seq.lock().unwrap(), 9, "last_seq must stay at 9 so next poll retries");
+        assert!(state.entries.lock().unwrap().is_empty());
     }
 }
