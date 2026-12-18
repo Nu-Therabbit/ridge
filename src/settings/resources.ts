@@ -65,16 +65,19 @@ export function weatherIntervalMs(baseMs: number, mode: ResourceMode): number {
 }
 
 export function animationCapMs(fps: 20 | 30 | 60): number {
-  return fps === 20 ? 48 : fps === 30 ? 32 : 13;
+  return fps === 20 ? 49 : fps === 30 ? 32 : 16;
 }
 
-export function cappedFrameMs(mode: ResourceMode, desiredMs = 13): number {
+export function cappedFrameMs(mode: ResourceMode, desiredMs = 16): number {
   return Math.max(desiredMs, animationCapMs(RESOURCE_POLICY[mode].animationFps));
 }
 
-/** Continuous spin transition capped to the active resource mode's animation frame rate. */
+export function weatherFreshMs(baseFreshMs: number, mode: ResourceMode): number {
+  return mode === "saver" ? Math.max(baseFreshMs, RESOURCE_POLICY.saver.weatherMinMs) : baseFreshMs;
+}
+
+/** Continuous spin transition capped to the active resource mode's animation frame rate (even on > 60 Hz displays). */
 export function spinTransition(mode: ResourceMode) {
-  if (mode === "smooth") return { repeat: Infinity, duration: 0.9, ease: "linear" as const };
   const steps = Math.max(1, Math.round(0.9 * RESOURCE_POLICY[mode].animationFps));
   return { repeat: Infinity, duration: 0.9, ease: (t: number) => Math.floor(t * steps) / steps };
 }

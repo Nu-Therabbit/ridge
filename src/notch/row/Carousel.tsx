@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
 import { useStill } from "../../design/still";
+import { animationCapMs, resourcePolicy } from "../../settings/resources";
+import { settings } from "../../settings/store";
 import { glideCycle, planTurn, type Cycle } from "./cycles";
 import type { CarouselWindow } from "./layout";
 
@@ -10,6 +12,8 @@ import type { CarouselWindow } from "./layout";
  * goes on from there. A new cycle starts from 0. `done` (the title's laps) ends it at its start, or at the cycle's `doneAt`. With reduced motion there is no cycle: it stays at its start.
  */
 export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: number) => boolean) {
+  const resourceMode = settings.use().resourceMode;
+  const frameMs = animationCapMs(resourcePolicy(resourceMode).animationFps);
   const cycle = useStill() ? null : wanted;
   const x = useMotionValue(0), opacity = useMotionValue(1), time = useMotionValue(0);
   const played = useRef(0), last = useRef(cycle);
@@ -18,11 +22,17 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
     played.current = 0;
   }
   useEffect(() => {
+    let lastDraw = -Infinity;
     const show = (t: number) => {
       x.set(cycle ? cycle.shift(t) : 0);
       opacity.set(cycle ? cycle.opacity(t) : 1);
     };
-    const offTime = time.on("change", show);
+    const offTime = time.on("change", (t) => {
+      const now = performance.now();
+      if (now - lastDraw < frameMs - 1) return;
+      lastDraw = now;
+      show(t);
+    });
     if (!cycle || paused) {
       show(!cycle ? 0 : done?.(played.current) ? cycle.doneAt ?? 0 : played.current % cycle.period);
       return offTime;
@@ -38,6 +48,7 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
       let next = cycle.stretch(now.end);
       if (next.start < now.start) next = { ...next, start: next.start + cycle.period, end: next.end + cycle.period };
       const turn = planTurn(now, next, at);
+      lastDraw = performance.now();
       time.jump(at);
       show(at);
       if (turn.into !== undefined) {
@@ -54,7 +65,7 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
       if (last.current === cycle) played.current = performance.now() / 1000 - origin;
       offTime();
     };
-  }, [cycle, paused, done, x, opacity, time]);
+  }, [cycle, paused, done, x, opacity, time, frameMs]);
   return { x, opacity };
 }
 

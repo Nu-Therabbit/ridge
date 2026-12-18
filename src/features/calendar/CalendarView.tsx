@@ -44,7 +44,9 @@ export function eventTime(e: CalendarEvent): string {
  */
 export function CalendarView() {
   useCalendarViewer();
-  const sources = settings.use().calendar.sources;
+  const s = settings.use();
+  const sources = s.calendar.sources;
+  const resourceMode = s.resourceMode;
   const { data, error, loading } = calendar.use();
   // The day the list starts from, picked in the month; null is today (so it moves on at midnight).
   const [picked, setPicked] = useState<number | null>(null);
@@ -58,7 +60,7 @@ export function CalendarView() {
   const actions = (
     <HeaderActions>
       <HeaderButton label={t("Aktualisieren")} disabled={!sources.length} onClick={() => void refreshCalendar(true)}>
-        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spinTransition(settings.use().resourceMode) : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spinTransition(resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>

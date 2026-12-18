@@ -248,7 +248,7 @@ function Progress({ np, wavy }: { np: NowPlaying; wavy: boolean }) {
   // Runs again on every new state (a seek, a pause, a drag) and stops itself when settled.
   const dragging = scrub !== null;
   const resourceMode = settings.use().resourceMode;
-  const every = cappedFrameMs(resourceMode, 13);
+  const every = cappedFrameMs(resourceMode, 16);
   useEffect(() => {
     let id = 0;
     let napTimer = 0;

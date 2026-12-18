@@ -125,6 +125,7 @@ export function DisksPanel() {
  * so, and its Stop ends that one and starts this. A folder's row opens it in File Explorer, and its Scan now goes a level down.
  */
 function ScanPage({ state }: { state: ScanState }) {
+  const resourceMode = settings.use().resourceMode;
   const { letter, levels } = state;
   const level = top(state);
   const up = levels.length > 1 ? levels[levels.length - 2].title : t("Speicherplatz");
@@ -144,7 +145,7 @@ function ScanPage({ state }: { state: ScanState }) {
       {running ? (
         <DiskRow
           icon={
-            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(settings.use().resourceMode)}>
+            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(resourceMode)}>
               <CircleNotch size={18} weight="regular" />
             </motion.span>
           }

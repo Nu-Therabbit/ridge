@@ -13,6 +13,7 @@ import {
   type Icon,
 } from "../../ui/iconset";
 import { settings, updateSettings } from "../../settings/store";
+import { weatherFreshMs } from "../../settings/resources";
 import { lang, t } from "../../i18n";
 import type { Hue } from "../themes/hues";
 import { createStore } from "../../lib/store";
@@ -69,7 +70,8 @@ function today(): string {
 export async function loadForecast(lat: number, lon: number): Promise<Forecast> {
   const key = `${lat},${lon}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < FRESH_MS) {
+  const freshMs = weatherFreshMs(FRESH_MS, settings.get().resourceMode);
+  if (hit && Date.now() - hit.at < freshMs) {
     // Back to a place read minutes ago: save its forecast again, since the bar shows only the saved one.
     if (lastGood.get()?.key !== key) lastGood.set({ key, at: hit.at, data: hit.data });
     return hit.data;

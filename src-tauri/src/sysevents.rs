@@ -196,10 +196,16 @@ impl Session {
         [(self.asleep, "asleep"), (self.locked, "locked"), (self.remote, "remote")].into_iter().find_map(|(on, why)| on.then_some(why))
     }
 
-    /// Low memory use is requested immediately whenever the screen turns off or the session locks, in every resource mode.
-    fn trims_memory(self) -> bool {
-        self.locked || self.asleep
-    }
+}
+
+/// Low memory use is requested immediately whenever the screen turns off or the session locks, in every resource mode.
+fn should_trim_memory(locked: bool, asleep: bool) -> bool {
+    locked || asleep
+}
+
+/// Immediate memory-trim transition: `Some(true)` on lock/screen-off, `Some(false)` on unlock/wake, `None` when unchanged.
+fn memory_transition(was_trimmed: bool, trim_now: bool) -> Option<bool> {
+    (was_trimmed != trim_now).then_some(trim_now)
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
@@ -325,20 +331,26 @@ fn run(app: AppHandle) {
         if !watch_session(hwnd) {
             SetTimer(Some(hwnd), WTS_TIMER, WTS_RETRY_MS, None);
         }
-        let mut session = Session::now();
+        let mut session = (Session::now(), should_trim_memory(locked(), crate::standby::asleep()));
         // The live copy stops and the page hears of it off this loop, which must not wait for a start meanwhile (the screen
         // going off comes here); one thread, so the events keep their order.
-        let (to_page, changes) = std::sync::mpsc::channel::<Session>();
+        let (to_page, changes) = std::sync::mpsc::channel::<(Session, bool)>();
         let page = app.clone();
         thread::spawn(move || {
-            for now in changes {
+            let mut last_sent: Option<Session> = None;
+            let mut was_trimmed = false;
+            for (now, trim_now) in changes {
                 if let Some(why) = now.halts() {
                     crate::capture::glass_live::halt(&page, why);
                 }
-                if now.trims_memory() {
-                    crate::memory::set_all_low(&page, true);
+                if let Some(low) = memory_transition(was_trimmed, trim_now) {
+                    was_trimmed = low;
+                    crate::memory::set_all_low(&page, low);
                 }
-                let _ = page.emit("status://session", now);
+                if last_sent != Some(now) {
+                    last_sent = Some(now);
+                    let _ = page.emit("status://session", now);
+                }
             }
         });
 
@@ -692,9 +704,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 /// Sends the session state on to the page when it changed, the live copy stopping first when something takes the screen
 /// away, and looks again once the screen has been back for `standby::SETTLE`.
-fn session_changed(hwnd: HWND, last: &mut Session, to_page: &std::sync::mpsc::Sender<Session>) {
-    let now = Session::now();
-    if now.asleep && !crate::standby::asleep() {
+fn session_changed(hwnd: HWND, last: &mut (Session, bool), to_page: &std::sync::mpsc::Sender<(Session, bool)>) {
+    let now = (Session::now(), should_trim_memory(locked(), crate::standby::asleep()));
+    if now.0.asleep && !crate::standby::asleep() {
         unsafe { SetTimer(Some(hwnd), SETTLE_TIMER, crate::standby::SETTLE.as_millis() as u32 + 100, None) };
     }
     if now != *last {
@@ -1511,11 +1523,18 @@ mod tests {
 
     #[test]
     fn session_trims_memory_on_lock_or_asleep() {
-        assert!(!Session::default().trims_memory());
-        assert!(!Session { remote: true, ..Default::default() }.trims_memory());
-        assert!(Session { locked: true, ..Default::default() }.trims_memory());
-        assert!(Session { asleep: true, ..Default::default() }.trims_memory());
-        assert!(Session { locked: true, asleep: true, ..Default::default() }.trims_memory());
+        assert!(!should_trim_memory(false, false));
+        assert!(should_trim_memory(true, false));
+        assert!(should_trim_memory(false, true));
+        assert!(should_trim_memory(true, true));
+    }
+
+    #[test]
+    fn memory_transition_restores_normal_on_unlock_and_wake() {
+        assert_eq!(memory_transition(false, false), None);
+        assert_eq!(memory_transition(false, true), Some(true));
+        assert_eq!(memory_transition(true, true), None);
+        assert_eq!(memory_transition(true, false), Some(false));
     }
 
     #[test]

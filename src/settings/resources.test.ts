@@ -2,12 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_RESOURCE_MODE,
+  animationCapMs,
   barLivePauses,
   cappedFrameMs,
   normalizeResourceMode,
   pollIntervalMs,
   resourcePolicy,
   restWaitMs,
+  spinTransition,
+  weatherFreshMs,
   weatherIntervalMs,
 } from "./resources.ts";
 
@@ -55,10 +58,25 @@ test("polling intervals double in Saver with weather at least 30 minutes apart",
   assert.equal(weatherIntervalMs(5 * 60_000, "saver"), 30 * 60_000);
 });
 
-test("animation frame caps scale across modes", () => {
-  assert.equal(cappedFrameMs("saver", 13), 48);
+test("animation frame caps scale across modes and high refresh rates", () => {
+  assert.equal(cappedFrameMs("saver", 13), 49);
   assert.equal(cappedFrameMs("balanced", 13), 32);
-  assert.equal(cappedFrameMs("smooth", 13), 13);
+  assert.equal(cappedFrameMs("smooth", 13), 16);
+
+  assert.equal(animationCapMs(20), 49);
+  assert.equal(animationCapMs(30), 32);
+  assert.equal(animationCapMs(60), 16);
+
+  // Every mode quantizes spinner steps so high-refresh displays stay capped at 20 / 30 / 60 fps.
+  assert.equal(typeof spinTransition("saver").ease, "function");
+  assert.equal(typeof spinTransition("balanced").ease, "function");
+  assert.equal(typeof spinTransition("smooth").ease, "function");
+});
+
+test("weatherFreshMs enforces at least 30 min cache in Saver", () => {
+  assert.equal(weatherFreshMs(10 * 60_000, "balanced"), 10 * 60_000);
+  assert.equal(weatherFreshMs(10 * 60_000, "smooth"), 10 * 60_000);
+  assert.equal(weatherFreshMs(10 * 60_000, "saver"), 30 * 60_000);
 });
 
 test("restWaitMs trims immediately on screen off or lock in every mode", () => {

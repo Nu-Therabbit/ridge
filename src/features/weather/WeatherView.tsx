@@ -234,6 +234,7 @@ function Week({ data }: { data: Forecast }) {
 
 /** Location search; also used in the settings (`compact`). Arrow = back to automatic via IP. */
 export function PlaceSearch({ onDone, canCancel, compact = false }: { onDone: () => void; canCancel: boolean; compact?: boolean }) {
+  const resourceMode = settings.use().resourceMode;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[]>([]);
   const [locating, setLocating] = useState(false);
@@ -302,7 +303,7 @@ export function PlaceSearch({ onDone, canCancel, compact = false }: { onDone: ()
           className="pressable flex size-6 items-center justify-center text-label-3 hover:text-label"
         >
           {locating ? (
-            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(settings.use().resourceMode)}>
+            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(resourceMode)}>
               <CircleNotch size={13} weight="bold" />
             </motion.span>
           ) : (

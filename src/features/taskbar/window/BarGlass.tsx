@@ -80,9 +80,13 @@ export function useBarSurface(
   if (floor !== null) veils.clearest = Math.min(veils.clearest, floor);
   const veil = barVeil({ transparency, glass: glass && supported, reduced, ...veils });
   const on = glass && supported && !reduced && page && bar && !slid && !saving;
-  const need = on && !barLivePauses(resourceMode, hovered) ? barNeed(boxes, dpr) : null;
+  const paused = barLivePauses(resourceMode, hovered);
+  const need = on && !paused ? barNeed(boxes, dpr) : null;
   const needKey = JSON.stringify(need);
-  useEffect(() => wantLive(need), [needKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    wantLive(need);
+    if (paused) dropLive();
+  }, [needKey, paused]); // eslint-disable-line react-hooks/exhaustive-deps
   const color = surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)";
   const plain = `color-mix(in srgb, ${color} ${veil * 100}%, transparent)`;
   return {

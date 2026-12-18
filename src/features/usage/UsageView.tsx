@@ -113,7 +113,7 @@ export function UsageView() {
           if (feet || page === "models") refreshTokens();
         }}
       >
-        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spinTransition(settings.use().resourceMode) : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spinTransition(s.resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>

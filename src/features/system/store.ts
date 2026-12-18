@@ -225,10 +225,10 @@ function rhythm(): [ms: number, full: boolean, gpu: boolean] {
   const gaming = gamingLive(s.gaming.mode, fullscreen.get());
   const inRow = rowVisible.get() && (s.closed.parts.readings || gaming), onBar = barParts.get().includes("readings");
   // Gaming puts the GPU in the row even with the readings part off.
-  const gpu = policy.keepReadingsWarm || (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
+  const wantGpu = (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
   const row = s.system.rowInterval;
-  if (row !== "auto" && (inRow || onBar)) return [pollIntervalMs(row * SECOND, mode), policy.keepReadingsWarm, gpu];
-  return [pollIntervalMs(gpu ? GPU_MS : BACKGROUND_MS, mode), policy.keepReadingsWarm, gpu];
+  const baseMs = row !== "auto" && (inRow || onBar) ? row * SECOND : wantGpu ? GPU_MS : BACKGROUND_MS;
+  return [pollIntervalMs(baseMs, mode), policy.keepReadingsWarm, wantGpu || policy.keepReadingsWarm];
 }
 
 /** Rhythm and the closed row's extras: a change of either restarts polling at once. */
