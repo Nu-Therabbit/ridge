@@ -5,6 +5,7 @@ import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
 import { isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
+import { ensureSessionWatch, sessionState } from "../platform/session";
 import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
@@ -45,6 +46,7 @@ import { dropLive, liveForHud, liveFrame, liveSession, liveSupport, restartLive,
 import { ClosedResize, ClosedResizeBar, closedEdit, closedLive } from "./ClosedResize";
 import { appDrop, drop, takeDropped } from "../platform/drop";
 import { hoverDelayMs, settings, updateSettings } from "../settings/store";
+import { restWaitMs } from "../settings/resources";
 import { toolOff } from "../settings/tools";
 import { createStore } from "../lib/store";
 import { dragThreshold } from "../features/taskbar/panelModel";
@@ -78,8 +80,6 @@ const RESUME_MS = 60_000;
 const NOOP = () => {};
 /** A part seen under the pointer this recently still decides the tool a hover opens (natively the page may miss the pointer leaving). */
 const POINTED_MS = 1500;
-/** Closed this long → lower WebView2's memory target. */
-const MEMORY_LOW_AFTER_MS = 20_000;
 /** After a drag ends without files, the native drop's paths may still be on their way for this long. */
 const DROP_WAIT_MS = 500;
 /** The wrapper's opacity fade (`duration-200`): a bare notch's shape keeps an alert's size this long, so it never shrinks in sight. */
@@ -501,12 +501,17 @@ export function Notch() {
 
   // Closed for a while → WebView2 may trim memory; back to normal on the first touch
   // (peek), so the hover delay covers paging it back in before the notch opens; not while the closed notch draws a live copy, which
-  // uploads and draws up to 30 times a second (Frames per second).
+  // uploads and draws up to 30 times a second (Frames per second). In every mode, screen off or session lock trims immediately.
+  useEffect(() => ensureSessionWatch(), []);
+  const resourceMode = settings.use().resourceMode;
+  const sessionNow = sessionState.use();
+  const restWait = restWaitMs(resourceMode, status !== "closed" || liveReady, sessionNow);
   useEffect(() => {
-    if (status !== "closed" || liveReady) return setMemoryLow(false);
-    const id = window.setTimeout(() => setMemoryLow(true), MEMORY_LOW_AFTER_MS);
+    if (restWait === null) return setMemoryLow(false);
+    if (restWait === 0) return setMemoryLow(true);
+    const id = window.setTimeout(() => setMemoryLow(true), restWait);
     return () => window.clearTimeout(id);
-  }, [status, liveReady]);
+  }, [restWait]);
 
   // The live glass's zone (glass/live.ts): the closed shape's hover nudge and room for the bend around it, once the panel has closed
   // (the peek stops it, the panel takes its own copy). Natively the window is the page; in the browser the notch sits in the view.

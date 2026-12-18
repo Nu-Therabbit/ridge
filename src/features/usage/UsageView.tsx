@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowClockwise, Gauge, SlidersHorizontal, Table, WarningCircle } from "../../ui/iconset";
-import { content, spin, springs } from "../../design/motion";
+import { content, springs } from "../../design/motion";
+import { spinTransition } from "../../settings/resources";
 import { formatAgo, formatIn } from "../../lib/format";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
@@ -112,7 +113,7 @@ export function UsageView() {
           if (feet || page === "models") refreshTokens();
         }}
       >
-        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spin : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spinTransition(settings.use().resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>

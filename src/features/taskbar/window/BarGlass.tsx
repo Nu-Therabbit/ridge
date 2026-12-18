@@ -15,9 +15,11 @@ import { viewMetrics } from "../../../notch/viewZoom";
 import type { GlassZone } from "../../../platform/native";
 import { status } from "../../../platform/services";
 import { settings } from "../../../settings/store";
+import { barLivePauses } from "../../../settings/resources";
 import { activeTheme, forcedColors, useClosedInk } from "../../themes/store";
 import { barLook, barNeed, barRadius, barVeil, glassArea, glassShapes, themeVeils, type BarLook, type Box } from "../look";
 import { useBarEdge } from "./barEdge";
+import { useBarPointerHover } from "./barPointer";
 import type { BarEdge, BarShape } from "../model";
 import { barShown } from "../store";
 import { BAR_FS, MAX_RECTS } from "./glassShader";
@@ -59,8 +61,9 @@ export function useBarSurface(
   boxes: Box[],
   slid: boolean,
 ): { look: BarLook; background: string; plain: string; ink: Record<string, string> | undefined; radius: number; glass: Props | null } {
-  const { taskbar } = settings.use();
+  const { taskbar, resourceMode } = settings.use();
   const { shape, surface, transparency, glass, height } = taskbar;
+  const hovered = useBarPointerHover();
   const theme = activeTheme.use();
   const closed = useClosedInk(undefined);
   const supported = liveSupport.use()?.supported === true;
@@ -77,7 +80,7 @@ export function useBarSurface(
   if (floor !== null) veils.clearest = Math.min(veils.clearest, floor);
   const veil = barVeil({ transparency, glass: glass && supported, reduced, ...veils });
   const on = glass && supported && !reduced && page && bar && !slid && !saving;
-  const need = on ? barNeed(boxes, dpr) : null;
+  const need = on && !barLivePauses(resourceMode, hovered) ? barNeed(boxes, dpr) : null;
   const needKey = JSON.stringify(need);
   useEffect(() => wantLive(need), [needKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const color = surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)";

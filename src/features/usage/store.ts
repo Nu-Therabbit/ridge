@@ -6,6 +6,7 @@ import { rowVisible } from "../../notch/row/visibility";
 import { customUsage, fetchUsage, fetchUsageTokens, type UsageId, type UsageProvider } from "../../platform/services";
 import { asProvider } from "./custom/model";
 import { settings } from "../../settings/store";
+import { pollIntervalMs } from "../../settings/resources";
 import { onBarShows } from "../taskbar/barPanels";
 import { shownIds } from "./cards";
 import type { TokenReport } from "./tokens";
@@ -78,13 +79,15 @@ function apply() {
     timer = null;
     return;
   }
-  if (timer && timerKey === key) return;
+  const everyMs = pollIntervalMs(POLL_MS, s.resourceMode);
+  const timerKeyFor = `${key}|${everyMs}`;
+  if (timer && timerKey === timerKeyFor) return;
   if (timer) clearInterval(timer);
   // Re-armed (the notch closed again, a view mounted): read right away only if the providers changed or the data is a poll old.
   const { updatedAt, loading } = usage.get();
-  if (key !== fetchedKey || (!loading && (updatedAt === null || Date.now() - updatedAt >= POLL_MS))) void refreshUsage();
-  timer = setInterval(() => void refreshUsage(), POLL_MS);
-  timerKey = key;
+  if (key !== fetchedKey || (!loading && (updatedAt === null || Date.now() - updatedAt >= everyMs))) void refreshUsage();
+  timer = setInterval(() => void refreshUsage(), everyMs);
+  timerKey = timerKeyFor;
 }
 
 export function startUsagePolling() {
@@ -121,11 +124,12 @@ export function refreshTokens() {
 
 /** `active` false (no card shows tokens and the models page is closed): no reading at all. */
 export function useTokens(active: boolean) {
+  const everyMs = pollIntervalMs(POLL_MS, settings.use().resourceMode);
   useEffect(() => {
     if (!active) return;
     if (tokenViewers++ === 0) {
       refreshTokens();
-      tokenTimer = setInterval(refreshTokens, POLL_MS);
+      tokenTimer = setInterval(refreshTokens, everyMs);
     }
     return () => {
       if (--tokenViewers === 0 && tokenTimer) {
@@ -133,6 +137,6 @@ export function useTokens(active: boolean) {
         tokenTimer = null;
       }
     };
-  }, [active]);
+  }, [active, everyMs]);
   return tokens.use();
 }

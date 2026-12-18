@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { spin } from "../../../design/motion";
+import { spinTransition } from "../../../settings/resources";
+import { settings } from "../../../settings/store";
 import { t } from "../../../i18n";
 import { createStore } from "../../../lib/store";
 import { taskbar } from "../../../platform/services";
@@ -143,7 +144,7 @@ function ScanPage({ state }: { state: ScanState }) {
       {running ? (
         <DiskRow
           icon={
-            <motion.span className="flex" animate={{ rotate: 360 }} transition={spin}>
+            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(settings.use().resourceMode)}>
               <CircleNotch size={18} weight="regular" />
             </motion.span>
           }

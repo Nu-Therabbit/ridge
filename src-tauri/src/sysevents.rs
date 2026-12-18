@@ -195,6 +195,11 @@ impl Session {
     fn halts(self) -> Option<&'static str> {
         [(self.asleep, "asleep"), (self.locked, "locked"), (self.remote, "remote")].into_iter().find_map(|(on, why)| on.then_some(why))
     }
+
+    /// Low memory use is requested immediately whenever the screen turns off or the session locks, in every resource mode.
+    fn trims_memory(self) -> bool {
+        self.locked || self.asleep
+    }
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
@@ -329,6 +334,9 @@ fn run(app: AppHandle) {
             for now in changes {
                 if let Some(why) = now.halts() {
                     crate::capture::glass_live::halt(&page, why);
+                }
+                if now.trims_memory() {
+                    crate::memory::set_all_low(&page, true);
                 }
                 let _ = page.emit("status://session", now);
             }
@@ -1499,6 +1507,15 @@ mod tests {
         assert_eq!(Session { asleep: true, ..Default::default() }.halts(), Some("asleep"));
         assert_eq!(Session { locked: true, remote: true, asleep: true }.halts(), Some("asleep"));
         assert_eq!(Session { locked: true, remote: true, asleep: false }.halts(), Some("locked"));
+    }
+
+    #[test]
+    fn session_trims_memory_on_lock_or_asleep() {
+        assert!(!Session::default().trims_memory());
+        assert!(!Session { remote: true, ..Default::default() }.trims_memory());
+        assert!(Session { locked: true, ..Default::default() }.trims_memory());
+        assert!(Session { asleep: true, ..Default::default() }.trims_memory());
+        assert!(Session { locked: true, asleep: true, ..Default::default() }.trims_memory());
     }
 
     #[test]

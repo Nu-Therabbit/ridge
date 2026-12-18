@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleNotch, Drop, MagnifyingGlass, MapPin, NavigationArrow, SunHorizon, Umbrella, Wind } from "../../ui/iconset";
 import { WeatherIcon } from "./WeatherIcon";
-import { content, fade, spin } from "../../design/motion";
+import { content, fade } from "../../design/motion";
+import { spinTransition } from "../../settings/resources";
 import { settings } from "../../settings/store";
 import { isNotchWindow } from "../../lib/windowKind";
 import { navigate } from "../../notch/nav";
@@ -301,7 +302,7 @@ export function PlaceSearch({ onDone, canCancel, compact = false }: { onDone: ()
           className="pressable flex size-6 items-center justify-center text-label-3 hover:text-label"
         >
           {locating ? (
-            <motion.span className="flex" animate={{ rotate: 360 }} transition={spin}>
+            <motion.span className="flex" animate={{ rotate: 360 }} transition={spinTransition(settings.use().resourceMode)}>
               <CircleNotch size={13} weight="bold" />
             </motion.span>
           ) : (

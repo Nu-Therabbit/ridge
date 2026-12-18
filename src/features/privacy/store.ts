@@ -3,6 +3,7 @@ import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
 import { fetchPrivacy, type PrivacyState } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
+import { pollIntervalMs } from "../../settings/resources";
 import { privacyOnBar } from "../taskbar/widgets";
 
 /*
@@ -18,11 +19,14 @@ export const privacy = createStore<PrivacyState>(NONE);
 export const snoozed = createStore(false);
 
 let poll: number | undefined;
+let pollEvery = 0;
 
 function syncPolling() {
   const s = settings.get();
   const needed = s.privacyDots || s.presentation.auto || privacyOnBar(s.taskbar);
-  if (needed && poll === undefined) {
+  const everyMs = pollIntervalMs(POLL_MS, s.resourceMode);
+  if (needed && (poll === undefined || pollEvery !== everyMs)) {
+    if (poll !== undefined) window.clearInterval(poll);
     const load = () =>
       void fetchPrivacy().then((next) => {
         const prev = privacy.get();
@@ -31,10 +35,12 @@ function syncPolling() {
         privacy.set(next);
       });
     load();
-    poll = window.setInterval(load, POLL_MS);
+    poll = window.setInterval(load, everyMs);
+    pollEvery = everyMs;
   } else if (!needed && poll !== undefined) {
     window.clearInterval(poll);
     poll = undefined;
+    pollEvery = 0;
     snoozed.set(false);
     privacy.set(NONE);
   }

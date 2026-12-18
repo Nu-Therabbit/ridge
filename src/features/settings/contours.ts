@@ -119,14 +119,16 @@ export function fieldOf(id: string): [x: number, y: number, scale: number] {
   return [(h % 6000) / 100, ((h >>> 8) % 5000) / 100, (21 + ((h >>> 16) % 19)) / 10];
 }
 
+import { cappedFrameMs, type ResourceMode } from "../../settings/resources.ts";
+
 export const FRAME = 1000 / 30;
 
-/** Whether to draw at `now`, and the time the next interval counts from: every frame while `busy`, else 30 a second at any refresh rate. */
-export function nextDraw(now: number, last: number, busy: boolean): { draw: boolean; last: number } {
+/** Whether to draw at `now`, and the time the next interval counts from: every frame while `busy`, else `frameMs` at any refresh rate. */
+export function nextDraw(now: number, last: number, busy: boolean, frameMs = FRAME): { draw: boolean; last: number } {
   const gap = now - last;
-  if (busy || gap > 2 * FRAME) return { draw: true, last: now };
-  if (gap < FRAME - 1) return { draw: false, last };
-  return { draw: true, last: last + FRAME };
+  if (busy || gap > 2 * frameMs) return { draw: true, last: now };
+  if (gap < frameMs - 1) return { draw: false, last };
+  return { draw: true, last: last + frameMs };
 }
 
 /** The settings window's limits on the canvas: Stellaria's 1.5 pixels per CSS px, and 1.2 million pixels in all. */
@@ -163,7 +165,7 @@ export function tintsOf(theme: Pick<ResolvedTheme, "vars" | "m3Tertiary">): [Rgb
 }
 
 /** `cap`: the canvas's limits, the settings window's unless a page asks for its own (the site's sharper ones). */
-export interface ContourOpts { page: string; tints: [Rgb, Rgb]; reduced: boolean; forced: boolean; onFail: (failed: boolean) => void; cap?: typeof WINDOW_CAP }
+export interface ContourOpts { page: string; tints: [Rgb, Rgb]; reduced: boolean; forced: boolean; getMode?: () => ResourceMode; onFail: (failed: boolean) => void; cap?: typeof WINDOW_CAP }
 export interface ContourHandle { page(id: string): void; tints(next: [Rgb, Rgb]): void; forced(on: boolean): void; stop(): void }
 
 /** The program and the empty vertex array the full canvas triangle draws from; null when the program does not link. */
@@ -245,7 +247,8 @@ export function startContours(canvas: HTMLCanvasElement, opts: ContourOpts): Con
     if (wasBusy && !busy) pending = true;
     wasBusy = busy;
     if (running || busy || pending) {
-      const next = pending ? { draw: true, last: now } : nextDraw(now, last, busy);
+      const frameMs = cappedFrameMs(opts.getMode?.() ?? "balanced", FRAME);
+      const next = pending ? { draw: true, last: now } : nextDraw(now, last, busy, frameMs);
       last = next.last;
       if (next.draw) {
         // Only the running loop moves the field, at most two frames' worth: back after minutes without focus, it goes on from where it was.

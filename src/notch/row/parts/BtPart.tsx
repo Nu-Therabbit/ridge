@@ -8,6 +8,8 @@ import { btLow, btShown, type BtDevice } from "../../../features/taskbar/quickPa
 import { t } from "../../../i18n";
 import { createStore } from "../../../lib/store";
 import { taskbar } from "../../../platform/services";
+import { pollIntervalMs } from "../../../settings/resources";
+import { settings } from "../../../settings/store";
 import { measureTabularInPage } from "../measure";
 import { btIcon } from "../status";
 import { STATUS_ICON } from "../statusIcons";
@@ -20,16 +22,25 @@ const devices = createStore<BtDevice[] | null>(null);
 let users = 0;
 let stop: (() => void) | null = null;
 
-/** Reads now, every BT_EVERY and on each device the Bluetooth alerts hear (only while they are on); a failed read keeps the last list. */
+/** Reads now, at the mode's interval and on each device the Bluetooth alerts hear (only while they are on); a failed read keeps the last list. */
 function start(): () => void {
   let on = true;
   const read = () => void taskbar.btDevices().then((d) => on && devices.set(d), () => {});
   read();
-  const id = window.setInterval(read, BT_EVERY);
+  let everyMs = pollIntervalMs(BT_EVERY, settings.get().resourceMode);
+  let id = window.setInterval(read, everyMs);
+  const offSettings = settings.subscribe(() => {
+    const next = pollIntervalMs(BT_EVERY, settings.get().resourceMode);
+    if (next === everyMs) return;
+    everyMs = next;
+    window.clearInterval(id);
+    id = window.setInterval(read, everyMs);
+  });
   const off = taskbar.onBluetooth(read);
   return () => {
     on = false;
     window.clearInterval(id);
+    offSettings();
     off();
     devices.set(null);
   };
