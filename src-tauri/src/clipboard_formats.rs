@@ -124,6 +124,50 @@ pub fn parse_dropfiles(bytes: &[u8]) -> Vec<PathBuf> {
     paths
 }
 
+/// Encodes file paths into a Win32 `CF_HDROP` `DROPFILES` buffer (`fWide = 1`, UTF-16LE double-NUL).
+pub fn encode_dropfiles(paths: &[PathBuf]) -> Vec<u8> {
+    let mut out = vec![0u8; 20];
+    out[0..4].copy_from_slice(&20u32.to_le_bytes()); // pFiles
+    out[16..20].copy_from_slice(&1u32.to_le_bytes()); // fWide = 1
+    for path in paths {
+        for u in path.as_os_str().to_string_lossy().encode_utf16() {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+        out.extend_from_slice(&0u16.to_le_bytes());
+    }
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Encodes top-down RGBA pixels into a `CF_DIB` (`BITMAPINFOHEADER` 32-bpp BGRA bottom-up) buffer.
+pub fn encode_dib_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let row_bytes = (width as usize).checked_mul(4)?;
+    let pixel_bytes = row_bytes.checked_mul(height as usize)?;
+    if rgba.len() != pixel_bytes {
+        return None;
+    }
+    let total = 40usize.checked_add(pixel_bytes)?;
+    let mut dib = Vec::with_capacity(total);
+    dib.extend_from_slice(&40u32.to_le_bytes()); // biSize
+    dib.extend_from_slice(&(width as i32).to_le_bytes());
+    dib.extend_from_slice(&(height as i32).to_le_bytes()); // positive = bottom-up
+    dib.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
+    dib.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
+    dib.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
+    dib.extend_from_slice(&(pixel_bytes as u32).to_le_bytes()); // biSizeImage
+    dib.extend_from_slice(&[0u8; 16]); // pelsPerMeter + clrUsed + clrImportant
+    for y in (0..height as usize).rev() {
+        let row = &rgba[y * row_bytes..(y + 1) * row_bytes];
+        for px in row.chunks_exact(4) {
+            dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]); // RGBA -> BGRA
+        }
+    }
+    Some(dib)
+}
+
 /// Wraps a `CF_DIB` / `CF_DIBV5` buffer with a 14-byte `BITMAPFILEHEADER` so `image` can decode it as BMP.
 pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     if dib.len() < 40 {
@@ -248,5 +292,20 @@ mod tests {
             drop.extend_from_slice(&u.to_le_bytes());
         }
         assert_eq!(parse_dropfiles(&drop), vec![PathBuf::from("C:\\a.txt"), PathBuf::from("C:\\b.txt")]);
+        let encoded = encode_dropfiles(&[PathBuf::from("C:\\a.txt"), PathBuf::from("C:\\b.txt")]);
+        assert_eq!(parse_dropfiles(&encoded), vec![PathBuf::from("C:\\a.txt"), PathBuf::from("C:\\b.txt")]);
+    }
+
+    #[test]
+    fn encode_dib_rgba_round_trips_through_dib_to_bmp() {
+        let rgba = vec![
+            10, 20, 30, 255, 40, 50, 60, 255,
+            70, 80, 90, 255, 100, 110, 120, 255,
+        ];
+        let dib = encode_dib_rgba(2, 2, &rgba).unwrap();
+        let bmp = dib_to_bmp(&dib).unwrap();
+        let decoded = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (2, 2));
+        assert_eq!(decoded.into_raw(), rgba);
     }
 }

@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 #[cfg(windows)]
 use windows::core::w;
 #[cfg(windows)]
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 #[cfg(windows)]
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW, GetClipboardSequenceNumber,
@@ -31,11 +31,13 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, Global
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V};
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GetForegroundWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
+};
 
 use crate::clipboard_formats::{
-    build_write_plan, dib_to_bmp, parse_dropfiles, parse_unicode_text, select_rich_formats, total_format_bytes, RichFormat, WriteItem,
-    MAX_RICH_ENTRY_BYTES, MAX_RICH_TOTAL_BYTES,
+    build_write_plan, dib_to_bmp, encode_dib_rgba, encode_dropfiles, parse_dropfiles, parse_unicode_text, select_rich_formats,
+    total_format_bytes, RichFormat, WriteItem, MAX_RICH_ENTRY_BYTES, MAX_RICH_TOTAL_BYTES,
 };
 #[cfg(windows)]
 use crate::clipboard_formats::RegisteredRich;
@@ -120,12 +122,31 @@ pub struct ClipItem {
 #[derive(Default)]
 pub struct ClipboardState {
     entries: Mutex<Vec<Entry>>,
-    /// Last seen sequence number. Updated on our own copies so copying an entry back
-    /// doesn't create a duplicate.
+    /// Last seen sequence number. Updated inside `OpenClipboard` on our own copies so the watcher
+    /// never races or creates a duplicate.
     last_seq: Mutex<u32>,
+    /// Recent sequence numbers written by Ridge (bounded), so an out-of-order watcher poll
+    /// cannot overwrite an entry's saved rich formats after a plain-text paste.
+    own_seqs: Mutex<Vec<u32>>,
     next_id: Mutex<u64>,
     /// What gets recorded, see `Mode`. Set by the frontend from the enabled tools.
     mode: AtomicU8,
+}
+
+const MAX_OWN_SEQS: usize = 16;
+
+fn record_own_seq(state: &ClipboardState, seq: u32) {
+    let mut seqs = state.own_seqs.lock().unwrap();
+    if !seqs.contains(&seq) {
+        if seqs.len() >= MAX_OWN_SEQS {
+            seqs.remove(0);
+        }
+        seqs.push(seq);
+    }
+}
+
+fn is_own_seq(state: &ClipboardState, seq: u32) -> bool {
+    state.own_seqs.lock().unwrap().contains(&seq)
 }
 
 /// Recording modes. `ALL` is the default, so nothing is missed before the frontend reports.
@@ -156,15 +177,80 @@ pub fn clipboard_mode(mode: &str, app: AppHandle, state: State<'_, ClipboardStat
     }
 }
 
+#[cfg(windows)]
+struct ClipboardOwner(HWND);
+
+#[cfg(windows)]
+impl ClipboardOwner {
+    fn new() -> Result<Self, String> {
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .map_err(|e| e.message())?;
+        Ok(Self(hwnd))
+    }
+
+    fn hwnd(&self) -> HWND {
+        self.0
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ClipboardOwner {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
 trait ClipboardOs {
     fn sequence_number(&self) -> u32;
-    fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool) -> Result<u32, String>;
-    fn write_image(&self, img: &StoredImage) -> Result<u32, String>;
-    fn write_files(&self, files: &[PathBuf]) -> Result<u32, String>;
+    fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String>;
+    fn write_image(&self, img: &StoredImage, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String>;
+    fn write_files(&self, files: &[PathBuf], on_seq: &mut dyn FnMut(u32)) -> Result<u32, String>;
 }
 
 #[cfg(windows)]
 struct WinClipboardOs<'a>(&'a RegisteredRich);
+
+#[cfg(windows)]
+impl WinClipboardOs<'_> {
+    fn write_owned(&self, write: impl FnOnce() -> Result<(), String>, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
+        let owner = ClipboardOwner::new()?;
+        open_clipboard_retry(Some(owner.hwnd()))?;
+        let res = (|| -> Result<u32, String> {
+            unsafe { EmptyClipboard().map_err(|e| e.message())? };
+            if let Err(e) = write() {
+                unsafe {
+                    let _ = EmptyClipboard();
+                }
+                return Err(e);
+            }
+            let seq = unsafe { GetClipboardSequenceNumber() };
+            // Record while clipboard is still exclusively open so the watcher cannot race ahead.
+            on_seq(seq);
+            Ok(seq)
+        })();
+        unsafe {
+            let _ = CloseClipboard();
+        }
+        res
+    }
+}
 
 #[cfg(windows)]
 impl ClipboardOs for WinClipboardOs<'_> {
@@ -172,49 +258,36 @@ impl ClipboardOs for WinClipboardOs<'_> {
         unsafe { GetClipboardSequenceNumber() }
     }
 
-    fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool) -> Result<u32, String> {
-        unsafe {
-            open_clipboard_retry()?;
-            let result = (|| -> windows::core::Result<()> {
-                EmptyClipboard()?;
+    fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
+        self.write_owned(
+            || {
                 for item in build_write_plan(formats, text, plain) {
                     match item {
                         WriteItem::Registered(name, data) => {
-                            if let Some(fid) = self.0.id_for(name) {
-                                let _ = set_data(fid, data);
-                            }
+                            let fid = self.0.id_for(name).ok_or_else(|| format!("Clipboard format not registered: {name}"))?;
+                            unsafe { set_data(fid, data) }.map_err(|e| e.message())?;
                         }
                         WriteItem::UnicodeText(t) => {
                             let wide: Vec<u16> = t.encode_utf16().chain(Some(0)).collect();
-                            set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
+                            unsafe { set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide)) }.map_err(|e| e.message())?;
                         }
                     }
                 }
                 Ok(())
-            })();
-            let _ = CloseClipboard();
-            result.map_err(|e| e.message())?;
-            Ok(GetClipboardSequenceNumber())
-        }
+            },
+            on_seq,
+        )
     }
 
-    fn write_image(&self, img: &StoredImage) -> Result<u32, String> {
-        let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
+    fn write_image(&self, img: &StoredImage, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
         let rgba = img.rgba().ok_or("Cannot read image")?;
-        clipboard
-            .set_image(ImageData {
-                width: img.width as usize,
-                height: img.height as usize,
-                bytes: rgba.into_raw().into(),
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(unsafe { GetClipboardSequenceNumber() })
+        let dib = encode_dib_rgba(img.width, img.height, rgba.as_raw()).ok_or("Cannot encode image")?;
+        self.write_owned(|| unsafe { set_data(8 /* CF_DIB */, &dib) }.map_err(|e| e.message()), on_seq)
     }
 
-    fn write_files(&self, files: &[PathBuf]) -> Result<u32, String> {
-        let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
-        clipboard.set().file_list(files).map_err(|e| e.to_string())?;
-        Ok(unsafe { GetClipboardSequenceNumber() })
+    fn write_files(&self, files: &[PathBuf], on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
+        let drop = encode_dropfiles(files);
+        self.write_owned(|| unsafe { set_data(15 /* CF_HDROP */, &drop) }.map_err(|e| e.message()), on_seq)
     }
 }
 
@@ -227,12 +300,17 @@ fn prepare_copy(state: &ClipboardState, id: u64, plain: bool, os: &dyn Clipboard
     let seq_after = if !plain && entries[index].seq == Some(current_seq) {
         current_seq
     } else {
+        let mut record_seq = |seq: u32| {
+            *state.last_seq.lock().unwrap() = seq;
+            record_own_seq(state, seq);
+        };
         let new_seq = match &entries[index].content {
-            Content::Text { text, formats } => os.write_text_with_formats(text, formats, plain)?,
-            Content::Image(img) => os.write_image(img)?,
-            Content::Files(files) => os.write_files(files)?,
+            Content::Text { text, formats } => os.write_text_with_formats(text, formats, plain, &mut record_seq)?,
+            Content::Image(img) => os.write_image(img, &mut record_seq)?,
+            Content::Files(files) => os.write_files(files, &mut record_seq)?,
         };
         *state.last_seq.lock().unwrap() = new_seq;
+        record_own_seq(state, new_seq);
         // Plain-text write clears `seq` on the entry so a later non-plain paste restores its rich formats.
         entries[index].seq = if plain { None } else { Some(new_seq) };
         new_seq
@@ -542,9 +620,11 @@ pub fn spawn(app: AppHandle) {
 
 struct RawClipboardRead {
     private: bool,
+    text_too_large: bool,
     files_bytes: Option<Vec<u8>>,
     text_bytes: Option<Vec<u8>>,
     raw_rich: Vec<(String, Vec<u8>)>,
+    png_bytes: Option<Vec<u8>>,
     dib_bytes: Option<Vec<u8>>,
 }
 
@@ -565,6 +645,9 @@ fn apply_snapshot(state: &ClipboardState, snapshot: ReadSnapshot) -> bool {
         }
         ReadSnapshot::Item(read_seq, content) => {
             *state.last_seq.lock().unwrap() = read_seq;
+            if is_own_seq(state, read_seq) {
+                return false;
+            }
             add(state, content, read_seq);
             true
         }
@@ -586,6 +669,10 @@ fn evaluate_read(seq_before: u32, seq_after: u32, raw: RawClipboardRead) -> Read
         }
     }
 
+    if raw.text_too_large {
+        return ReadSnapshot::Empty(seq_before);
+    }
+
     let text = raw
         .text_bytes
         .as_deref()
@@ -593,10 +680,15 @@ fn evaluate_read(seq_before: u32, seq_after: u32, raw: RawClipboardRead) -> Read
         .filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES);
 
     let image = raw
-        .dib_bytes
+        .png_bytes
         .as_deref()
-        .and_then(dib_to_bmp)
-        .and_then(|bmp| image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok())
+        .and_then(|png| image::load_from_memory_with_format(png, image::ImageFormat::Png).ok())
+        .or_else(|| {
+            raw.dib_bytes
+                .as_deref()
+                .and_then(dib_to_bmp)
+                .and_then(|bmp| image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).ok())
+        })
         .and_then(|dyn_img| {
             let rgba = dyn_img.to_rgba8();
             let (w, h) = rgba.dimensions();
@@ -624,9 +716,9 @@ fn evaluate_read(seq_before: u32, seq_after: u32, raw: RawClipboardRead) -> Read
 }
 
 #[cfg(windows)]
-fn open_clipboard_retry() -> Result<(), String> {
+fn open_clipboard_retry(owner: Option<HWND>) -> Result<(), String> {
     for _ in 0..10 {
-        if unsafe { OpenClipboard(None) }.is_ok() {
+        if unsafe { OpenClipboard(owner) }.is_ok() {
             return Ok(());
         }
         thread::sleep(Duration::from_millis(20));
@@ -658,9 +750,11 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
     }
 
     let mut private = false;
+    let mut text_too_large = false;
     let mut files_bytes: Option<Vec<u8>> = None;
     let mut text_bytes: Option<Vec<u8>> = None;
     let mut raw_rich: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut png_bytes: Option<Vec<u8>> = None;
     let mut dib_bytes: Option<Vec<u8>> = None;
 
     unsafe {
@@ -684,7 +778,7 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
             }
         }
 
-        // 2. Read files, text, rich formats, or image DIB inside the same open.
+        // 2. Read files, text, rich formats, or image (PNG / DIB) inside the same open.
         if !private {
             if IsClipboardFormatAvailable(15 /* CF_HDROP */).is_ok() {
                 if let Ok(h) = GetClipboardData(15) {
@@ -694,60 +788,73 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
             if files_bytes.is_none() && IsClipboardFormatAvailable(13 /* CF_UNICODETEXT */).is_ok() {
                 if let Ok(h) = GetClipboardData(13) {
                     text_bytes = copy_hglobal_bytes(h, Some(MAX_TEXT_BYTES * 2 + 2));
+                    if text_bytes.is_none() {
+                        text_too_large = true;
+                    }
                 }
             }
-            let decoded_text = text_bytes.as_deref().map(parse_unicode_text).filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES);
+            let decoded_text = text_bytes.as_deref().map(parse_unicode_text);
             if let Some(ref t) = decoded_text {
-                if !is_url(t.trim()) {
-                    let mut fmt = EnumClipboardFormats(0);
-                    let mut rich_sum = 0usize;
-                    let mut over_cap = false;
-                    while fmt != 0 {
-                        if let Some(name) = rich.name_for(fmt) {
-                            if let Ok(h) = GetClipboardData(fmt) {
-                                let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
-                                if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
-                                    rich_sum = rich_sum.saturating_add(bytes.len());
-                                    raw_rich.push((name.to_string(), bytes));
-                                } else {
-                                    over_cap = true;
-                                    break;
-                                }
+                if t.len() > MAX_TEXT_BYTES {
+                    text_too_large = true;
+                }
+            }
+            let valid_text = decoded_text.filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES);
+            if !text_too_large && valid_text.is_some() {
+                let mut fmt = EnumClipboardFormats(0);
+                let mut rich_sum = 0usize;
+                let mut over_cap = false;
+                while fmt != 0 {
+                    if let Some(name) = rich.name_for(fmt) {
+                        if let Ok(h) = GetClipboardData(fmt) {
+                            let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
+                            if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
+                                rich_sum = rich_sum.saturating_add(bytes.len());
+                                raw_rich.push((name.to_string(), bytes));
+                            } else {
+                                over_cap = true;
+                                break;
                             }
-                        } else if fmt >= 0xC000 {
-                            // Also check by format name in case a format was registered dynamically.
-                            let mut buf = [0u16; 128];
-                            let n = GetClipboardFormatNameW(fmt, &mut buf);
-                            if n > 0 {
-                                let name = String::from_utf16_lossy(&buf[..n as usize]);
-                                if let Some(canonical) = crate::clipboard_formats::allowed_format_name(&name) {
-                                    if let Ok(h) = GetClipboardData(fmt) {
-                                        let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
-                                        if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
-                                            rich_sum = rich_sum.saturating_add(bytes.len());
-                                            raw_rich.push((canonical.to_string(), bytes));
-                                        } else {
-                                            over_cap = true;
-                                            break;
-                                        }
+                        }
+                    } else if fmt >= 0xC000 {
+                        let mut buf = [0u16; 128];
+                        let n = GetClipboardFormatNameW(fmt, &mut buf);
+                        if n > 0 {
+                            let name = String::from_utf16_lossy(&buf[..n as usize]);
+                            if let Some(canonical) = crate::clipboard_formats::allowed_format_name(&name) {
+                                if let Ok(h) = GetClipboardData(fmt) {
+                                    let remaining = MAX_RICH_ENTRY_BYTES.saturating_sub(rich_sum);
+                                    if let Some(bytes) = copy_hglobal_bytes(h, Some(remaining)) {
+                                        rich_sum = rich_sum.saturating_add(bytes.len());
+                                        raw_rich.push((canonical.to_string(), bytes));
+                                    } else {
+                                        over_cap = true;
+                                        break;
                                     }
                                 }
                             }
                         }
-                        fmt = EnumClipboardFormats(fmt);
                     }
-                    if over_cap {
-                        raw_rich.clear();
-                    }
+                    fmt = EnumClipboardFormats(fmt);
+                }
+                if over_cap {
+                    raw_rich.clear();
                 }
             }
-            if files_bytes.is_none() && decoded_text.as_ref().is_none_or(|t| is_url(t.trim())) {
-                for fmt in [17u32 /* CF_DIBV5 */, 8u32 /* CF_DIB */] {
-                    if IsClipboardFormatAvailable(fmt).is_ok() {
-                        if let Ok(h) = GetClipboardData(fmt) {
-                            dib_bytes = copy_hglobal_bytes(h, Some(MAX_IMAGE_PIXELS * 4 + 1024));
-                            if dib_bytes.is_some() {
-                                break;
+            if files_bytes.is_none() && !text_too_large && valid_text.as_ref().is_none_or(|t| is_url(t.trim())) {
+                if formats.png != 0 && IsClipboardFormatAvailable(formats.png).is_ok() {
+                    if let Ok(h) = GetClipboardData(formats.png) {
+                        png_bytes = copy_hglobal_bytes(h, Some(MAX_IMAGE_PIXELS * 4));
+                    }
+                }
+                if png_bytes.is_none() {
+                    for fmt in [17u32 /* CF_DIBV5 */, 8u32 /* CF_DIB */] {
+                        if IsClipboardFormatAvailable(fmt).is_ok() {
+                            if let Ok(h) = GetClipboardData(fmt) {
+                                dib_bytes = copy_hglobal_bytes(h, Some(MAX_IMAGE_PIXELS * 4 + 1024));
+                                if dib_bytes.is_some() {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -764,22 +871,26 @@ fn read_clipboard_snapshot(formats: &PrivateFormats, rich: &RegisteredRich) -> R
         seq_after,
         RawClipboardRead {
             private,
+            text_too_large,
             files_bytes,
             text_bytes,
             raw_rich,
+            png_bytes,
             dib_bytes,
         },
     )
 }
 
 /// Formats password managers (KeePass, 1Password, Bitwarden …) use to mark content
-/// as "don't record".
+/// as "don't record", plus `"PNG"` for PNG-only image copies.
 #[cfg(windows)]
 struct PrivateFormats {
     /// Presence alone means: don't record.
     exclude: [u32; 2],
     /// Only a DWORD value of 0 means: keep out of history.
     can_include: u32,
+    /// Registered `"PNG"` format for PNG-only image copies.
+    png: u32,
 }
 
 #[cfg(windows)]
@@ -792,6 +903,7 @@ impl PrivateFormats {
                     RegisterClipboardFormatW(w!("Clipboard Viewer Ignore")),
                 ],
                 can_include: RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")),
+                png: RegisterClipboardFormatW(w!("PNG")),
             }
         }
     }
@@ -968,18 +1080,9 @@ static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 /// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
 #[cfg(windows)]
 pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
-    unsafe {
-        let mut opened = false;
-        for _ in 0..10 {
-            if OpenClipboard(None).is_ok() {
-                opened = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        if !opened {
-            return Err("clipboard".into());
-        }
+    let owner = ClipboardOwner::new()?;
+    open_clipboard_retry(Some(owner.hwnd()))?;
+    let seq = unsafe {
         let result = (|| -> windows::core::Result<()> {
             EmptyClipboard()?;
             let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
@@ -990,11 +1093,12 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
             set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
             Ok(())
         })();
+        let seq = GetClipboardSequenceNumber();
         let _ = CloseClipboard();
         result.map_err(|e| e.message())?;
-    }
+        seq
+    };
     if clear {
-        let seq = unsafe { GetClipboardSequenceNumber() };
         SECRET_SEQ.store(seq, Ordering::Relaxed);
         thread::spawn(move || {
             thread::sleep(CLEAR_AFTER);
@@ -1169,11 +1273,12 @@ mod tests {
     struct FakeClipboardOs {
         seq: Mutex<u32>,
         writes: Mutex<Vec<(String, Vec<&'static str>, bool)>>,
+        fail_rich: Mutex<bool>,
     }
 
     impl FakeClipboardOs {
         fn new(seq: u32) -> Self {
-            Self { seq: Mutex::new(seq), writes: Mutex::new(Vec::new()) }
+            Self { seq: Mutex::new(seq), writes: Mutex::new(Vec::new()), fail_rich: Mutex::new(false) }
         }
     }
 
@@ -1182,23 +1287,29 @@ mod tests {
             *self.seq.lock().unwrap()
         }
 
-        fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool) -> Result<u32, String> {
+        fn write_text_with_formats(&self, text: &str, formats: &[RichFormat], plain: bool, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
+            if !plain && !formats.is_empty() && *self.fail_rich.lock().unwrap() {
+                return Err("SetClipboardData failed".into());
+            }
             let mut seq = self.seq.lock().unwrap();
             *seq += 1;
             let names = if plain { Vec::new() } else { formats.iter().map(|f| f.name).collect() };
             self.writes.lock().unwrap().push((text.to_string(), names, plain));
+            on_seq(*seq);
             Ok(*seq)
         }
 
-        fn write_image(&self, _img: &StoredImage) -> Result<u32, String> {
+        fn write_image(&self, _img: &StoredImage, on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
             let mut seq = self.seq.lock().unwrap();
             *seq += 1;
+            on_seq(*seq);
             Ok(*seq)
         }
 
-        fn write_files(&self, _files: &[PathBuf]) -> Result<u32, String> {
+        fn write_files(&self, _files: &[PathBuf], on_seq: &mut dyn FnMut(u32)) -> Result<u32, String> {
             let mut seq = self.seq.lock().unwrap();
             *seq += 1;
+            on_seq(*seq);
             Ok(*seq)
         }
     }
@@ -1325,9 +1436,11 @@ mod tests {
             6,
             RawClipboardRead {
                 private: true,
+                text_too_large: false,
                 files_bytes: None,
                 text_bytes: Some(text_bytes),
                 raw_rich: vec![("HTML Format".into(), b"<b>hunter2</b>".to_vec())],
+                png_bytes: None,
                 dib_bytes: None,
             },
         );
@@ -1347,9 +1460,11 @@ mod tests {
             11,
             RawClipboardRead {
                 private: false,
+                text_too_large: false,
                 files_bytes: None,
                 text_bytes: Some(text_bytes),
                 raw_rich: vec![("Rich Text Format".into(), b"{\\rtf1 racing}".to_vec())],
+                png_bytes: None,
                 dib_bytes: None,
             },
         );
@@ -1357,5 +1472,120 @@ mod tests {
         assert!(!apply_snapshot(&state, snap));
         assert_eq!(*state.last_seq.lock().unwrap(), 9, "last_seq must stay at 9 so next poll retries");
         assert!(state.entries.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn formatted_url_keeps_rich_formats_and_png_only_decodes_as_image() {
+        let url_bytes: Vec<u8> = "https://example.com\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let snap = evaluate_read(
+            1,
+            1,
+            RawClipboardRead {
+                private: false,
+                text_too_large: false,
+                files_bytes: None,
+                text_bytes: Some(url_bytes),
+                raw_rich: vec![("HTML Format".into(), b"<a href=\"https://example.com\">link</a>".to_vec())],
+                png_bytes: None,
+                dib_bytes: None,
+            },
+        );
+        match snap {
+            ReadSnapshot::Item(1, Content::Text { text, formats }) => {
+                assert_eq!(text, "https://example.com");
+                assert_eq!(formats.len(), 1);
+                assert_eq!(formats[0].name, "HTML Format");
+            }
+            _ => panic!("expected formatted URL text"),
+        }
+
+        // PNG-only clipboard (no text, no DIB) decodes via `png_bytes`.
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let snap_png = evaluate_read(
+            2,
+            2,
+            RawClipboardRead {
+                private: false,
+                text_too_large: false,
+                files_bytes: None,
+                text_bytes: None,
+                raw_rich: vec![],
+                png_bytes: Some(png),
+                dib_bytes: None,
+            },
+        );
+        assert!(matches!(snap_png, ReadSnapshot::Item(2, Content::Image(_))));
+    }
+
+    #[test]
+    fn oversized_text_with_image_is_skipped_and_plain_paste_seq_does_not_wipe_formats() {
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let oversized = evaluate_read(
+            3,
+            3,
+            RawClipboardRead {
+                private: false,
+                text_too_large: true,
+                files_bytes: None,
+                text_bytes: None,
+                raw_rich: vec![],
+                png_bytes: Some(png),
+                dib_bytes: None,
+            },
+        );
+        assert!(matches!(oversized, ReadSnapshot::Empty(3)));
+
+        // Plain-text paste records its seq in `own_seqs` so watcher cannot wipe rich formats.
+        let state = ClipboardState::default();
+        let os = FakeClipboardOs::new(10);
+        add(
+            &state,
+            Content::Text {
+                text: "cell".into(),
+                formats: vec![RichFormat { name: "HTML Format", data: b"<td>cell</td>".to_vec() }],
+            },
+            10,
+        );
+        let id = state.entries.lock().unwrap()[0].id;
+        let plain_seq = prepare_copy(&state, id, true, &os).unwrap();
+        assert_eq!(plain_seq, 11);
+
+        let text_bytes: Vec<u8> = "cell\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let watcher_saw_plain = evaluate_read(
+            plain_seq,
+            plain_seq,
+            RawClipboardRead {
+                private: false,
+                text_too_large: false,
+                files_bytes: None,
+                text_bytes: Some(text_bytes),
+                raw_rich: vec![],
+                png_bytes: None,
+                dib_bytes: None,
+            },
+        );
+        assert!(!apply_snapshot(&state, watcher_saw_plain));
+        assert!(state.entries.lock().unwrap()[0].item.formatted, "saved rich formats must remain intact");
+    }
+
+    #[test]
+    fn rich_format_write_error_propagates_instead_of_being_swallowed() {
+        let state = ClipboardState::default();
+        let os = FakeClipboardOs::new(10);
+        *os.fail_rich.lock().unwrap() = true;
+        add(
+            &state,
+            Content::Text {
+                text: "styled".into(),
+                formats: vec![RichFormat { name: "HTML Format", data: b"<b>styled</b>".to_vec() }],
+            },
+            1,
+        );
+        let id = state.entries.lock().unwrap()[0].id;
+        assert!(prepare_copy(&state, id, false, &os).is_err());
     }
 }
