@@ -27,7 +27,7 @@ npm run i18n       # finds German text outside t() and ids missing from en.json 
 cd src-tauri && cargo test   # backend tests
 ```
 
-In the browser, `?showcase` switches to English with curated demo data (music, Discord call, portfolio, chat).
+In the browser, `?showcase` switches to English with curated demo data (music, Discord call, chat).
 
 To build a standalone executable:
 

@@ -34,7 +34,7 @@ import { ScreenTimeSource, TimelineSource } from "../screentime/sources";
 import { anyBarTool, barPanels, onBarShows } from "./barPanels";
 import { EMPTY_FEED, barFeed, feedStores, noticeCount, panelOpen, panelStores } from "./barStores";
 import { BluetoothSource, TempsSource } from "./deviceSources";
-import { CryptoSource, CurrencySource } from "./marketSources";
+import { CurrencySource } from "./marketSources";
 import { CloudflareSource, RevenueSource } from "./serviceSources";
 import { variantOf } from "./model";
 import { BAR_TOOLS } from "./panelModel";
@@ -238,10 +238,9 @@ function DiskSource() {
 
 /**
  * The clock, the date, the world time, the time progress and the timer have none, nor do the microphone, the stopwatch, the next
- * to-do, the note, Keep awake and the wallpaper: the bar counts the time itself, Rust tells the bar about the microphone and the
- * wallpaper, Keep awake comes with the feed's stores, and the others are saved stores.
+ * to-do, the note and Keep awake: the bar counts the time itself, Rust tells the bar about the microphone, Keep awake comes with the
+ * feed's stores, and the others are saved stores.
  */
-// A source may render the one of its widget's version (CryptoSource).
 const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   weather: WeatherSource,
   title: TitleSource,
@@ -258,7 +257,6 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   processes: ProcessesSource,
   battery: BatterySource,
   currency: CurrencySource,
-  crypto: CryptoSource,
   temps: TempsSource,
   bluetooth: BluetoothSource,
   unread: UnreadSource,

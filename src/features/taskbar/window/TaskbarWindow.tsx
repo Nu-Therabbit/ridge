@@ -20,7 +20,6 @@ import { useThemedAccent } from "../../themes/store";
 import { convertMode } from "../../convert/mode";
 import { awakeOn } from "../../overview/awake";
 import { awake, startAwake, stopAwake } from "../../overview/store";
-import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
 import { COMPACT_PAD, DRAG_REST, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
@@ -541,10 +540,9 @@ export function TaskbarWindow() {
 
   /**
    * A widget opens its tool in the panel over it, or a panel of the bar's own (widgets.ts widgetPanel): the disk widget its drives, every
-   * bar's clock, the time progress and the date Ridge's Notices over its Calendar, the crypto widget its coin's week, Device batteries
+   * bar's clock, the time progress and the date Ridge's Notices over its Calendar, Device batteries
    * the quick panel's Bluetooth page. Unread opens the app under the pointer (`slot`) or the one in front. A
-   * click on a key of its face (`key`) does what the key does, and so does every click on the microphone; a wallpaper step that fails
-   * opens Wallpapers. The stopwatch's click starts or pauses it, Keep awake's turns it on until turned off or off. The timer opens the
+   * click on a key of its face (`key`) does what the key does, and so does every click on the microphone. The stopwatch's click starts or pauses it, Keep awake's turns it on until turned off or off. The timer opens the
    * Timer on its countdown, the exchange rate the Converter on its currencies. On the main bar the weather of the clock's Time and
    * weather and of the date's week opens Weather; on the other bars, which get no weather from the notch, the whole clock opens its panel.
    */
@@ -552,7 +550,6 @@ export function TaskbarWindow() {
     setError(null);
     setMenu(null);
     if (id === "unread") return openUnread(slot);
-    if (key === "wallPrevious" || key === "wallNext") return void stepWallpaper(key === "wallNext" ? 1 : -1).catch(() => openTool("wallpapers", button));
     if (key === "weather") {
       if (primary) return openTool("weather", button);
     } else if (key || id === "mic") return runFaceKey(key ?? "mic", (text) => setError({ key: id, text }));

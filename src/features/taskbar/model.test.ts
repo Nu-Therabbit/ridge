@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  stockSymbol,
   jumpHeading,
   GROUP_MENU,
   movedOrder,
@@ -11,7 +10,6 @@ import {
   shiftMenu,
   windowMenuRows,
   COMPACT_PAD,
-  CRYPTO_COINS,
   START_ICONS,
   TASKBAR_DEFAULTS,
   TOOL_BUTTONS,
@@ -187,32 +185,17 @@ test("the bar's clock has its own date and seconds", () => {
 });
 
 test("each widget with versions starts on today's look", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", github: "today", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", wallpaper: "thumb", crypto: "coin", revenue: "today", cloudflare: "visits" });
+  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", github: "today", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", revenue: "today", cloudflare: "visits" });
   assert.deepEqual(TASKBAR_DEFAULTS.variants, {});
 });
 
-test("the crypto widget shows a coin, a stock by its Yahoo Finance symbol or the Depot, and keeps only a symbol Yahoo could know", () => {
-  assert.deepEqual(normalizeTaskbar({ variants: { crypto: "stock" } }).variants, { crypto: "stock" });
-  assert.deepEqual(normalizeTaskbar({ variants: { crypto: "bond" } }).variants, {});
-  assert.equal(stockSymbol(" vwce.de "), "VWCE.DE");
-  for (const ok of ["AAPL", "BRK-B", "^GSPC", "EURUSD=X", "ENI.MI"]) assert.equal(stockSymbol(ok), ok);
-  for (const bad of ["", "...", "A B", "AAPL/X", "ÄPPL", "ABCDEFGHIJKLMNOP", 42, null]) assert.equal(stockSymbol(bad), null, String(bad));
-  assert.equal(normalizeTaskbar({}).stock, "AAPL");
-  assert.equal(normalizeTaskbar({ stock: "msft" }).stock, "MSFT");
-  assert.equal(normalizeTaskbar({ stock: "a b" }).stock, "AAPL");
-  // Its range: today unless a week, a month or a year was picked.
-  assert.equal(normalizeTaskbar({}).marketRange, "1d");
-  assert.equal(normalizeTaskbar({ marketRange: "1y" }).marketRange, "1y");
-  assert.equal(normalizeTaskbar({ marketRange: "5y" }).marketRange, "1d");
-});
-
 test("the second group's versions are kept as saved, anything else dropped", () => {
-  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each", screentime: "hourly", timeline: "ahead", wallpaper: "keys" };
+  const all = { temps: "fans", bluetooth: "devices", keepawake: "left", unread: "each", screentime: "hourly", timeline: "ahead" };
   assert.deepEqual(normalizeTaskbar({ variants: all }).variants, all);
   // Unread's second version is `each`: `apps` is Screen Time's, and VARIANT_LABEL names a version once for every widget.
-  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", wallpaper: "big", keepawake: "x", screentime: "apps" } }).variants, { screentime: "apps" });
+  assert.deepEqual(normalizeTaskbar({ variants: { unread: "apps", timeline: "big", keepawake: "x", screentime: "apps" } }).variants, { screentime: "apps" });
   assert.equal(variantOf(undefined, "unread"), "badge");
-  assert.equal(variantOf({}, "wallpaper"), "thumb");
+  assert.equal(variantOf({}, "timeline"), "fullday");
 });
 
 test("the Unread widget counts WhatsApp until another pick, and a list emptied stays empty", () => {
@@ -536,14 +519,6 @@ test("Rust follows the microphone for the Microphone widget only while the bar i
   assert.equal(micWanted({ ...TASKBAR_DEFAULTS, enabled: false, zones }), false);
 });
 
-test("the crypto coin is one the bar offers, Bitcoin otherwise", () => {
-  assert.equal(TASKBAR_DEFAULTS.coin, "BTC");
-  assert.equal(CRYPTO_COINS[0], "BTC");
-  assert.equal(normalizeTaskbar({}).coin, "BTC");
-  assert.equal(normalizeTaskbar({ coin: "ETH" }).coin, "ETH");
-  for (const coin of ["eth", "PEPE", 3, null]) assert.equal(normalizeTaskbar({ coin }).coin, "BTC", String(coin));
-});
-
 test("the icons kept visible are strings, once each", () => {
   assert.deepEqual(normalizeTaskbar({ trayShown: ["a", 2, "a", "b"] }).trayShown, ["a", "b"]);
 });
@@ -599,9 +574,9 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
 });
 
 test("the bar offers every tool but the seven whose widget opens the same panel, and Find on screen last", () => {
-  assert.equal(TOOL_BUTTONS.length, 27);
+  assert.equal(TOOL_BUTTONS.length, 24);
   for (const id of ["timer", "discord", "github", "leetcode", "calendar", "weather", "screentime"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
-  for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "wallpapers", "translate", "files"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
+  for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "translate"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");
 });
 

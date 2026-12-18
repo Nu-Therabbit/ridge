@@ -44,7 +44,7 @@ import { CLOSE_SETTLE_MS, HUD_LIVE_LINGER_MS, SNAPSHOT_STALE_MS, dropLens, glass
 import { contrastMore, dropSnapshot, glassBroken, reducedTransparency, requestSnapshot, snapshot } from "./glass/snapshot";
 import { dropLive, liveForHud, liveFrame, liveSession, liveSupport, restartLive, wantLive } from "./glass/live";
 import { ClosedResize, ClosedResizeBar, closedEdit, closedLive } from "./ClosedResize";
-import { appDrop, drop, filesDrop, takeDropped } from "../platform/drop";
+import { appDrop, drop, takeDropped } from "../platform/drop";
 import { hoverDelayMs, settings, updateSettings } from "../settings/store";
 import { toolOff } from "../settings/tools";
 import { createStore } from "../lib/store";
@@ -70,7 +70,6 @@ import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedIn
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL } from "../features/themes/themes";
 import { recording } from "../features/capture/store";
-import { plugins } from "../features/plugins/store";
 import { viewMetrics, viewZoom } from "./viewZoom";
 import { CoverBackdrop, coverBackdrop } from "../features/now-playing/CoverBackdrop";
 import { darkInk } from "../features/themes/store";
@@ -119,8 +118,6 @@ export function Notch() {
   const pop = popping.use(), popped = pop !== null;
   const idleLine = !focus && idleStyle === "line";
   const alert = idleLine && (urgent || statusOn || popped);
-  // Plugin tools exist once their list has been read.
-  plugins.use();
   const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -1344,8 +1341,7 @@ function useTransitionFor(status: NotchStatus, shape: NotchGeometry, hud: boolea
 
 /**
  * Quick drop: drag files over the notch and it opens on the Shelf, ahead of a live activity. Over the open Launcher it stays
- * there (`appDrop`), and only the files that are no app reach the Shelf, which opens then. Over the open Files tool it stays
- * there too, and the files go to that tool alone (`filesDrop`), with the Shelf on or off.
+ * there (`appDrop`), and only the files that are no app reach the Shelf, which opens then.
  * A cancelled drag closes it again if it only opened for that. With the Shelf off nothing takes files:
  * the drag is ignored and a drop forgotten, so it cannot turn up when the Shelf is switched on later.
  */
@@ -1362,9 +1358,8 @@ function useQuickDrop(status: NotchStatus, open: () => void, dismiss: () => void
       const off = drop.subscribe(() => {
         const { dragging, dropped } = drop.get();
         if (dragging || dropped) window.clearTimeout(closing.current);
-        // The open Files tool takes the drag itself, Shelf or not (`filesDrop`).
-        const toTool = (appDrop.get() || filesDrop.get() !== null) && statusRef.current === "open";
-        if (!(filesDrop.get() && toTool) && (!findTab("shelf") || !settings.get().tools.some((t) => t.id === "shelf" && t.enabled))) {
+        const toTool = appDrop.get() && statusRef.current === "open";
+        if (!findTab("shelf") || !settings.get().tools.some((t) => t.id === "shelf" && t.enabled)) {
           if (dropped) takeDropped();
           return;
         }

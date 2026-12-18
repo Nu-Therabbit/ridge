@@ -134,7 +134,7 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Four shapes**: Docked along the whole edge, Floating, a Capsule as wide as its buttons, or Tiles. Height, icon size, background and transparency are yours.
 - **Live previews** of an app's windows when the pointer rests on it, as in Windows 11.
 - **Folders**: hold a pinned app over another for half a second and the two make a folder, which opens in a panel over the bar. Drag apps in and out, rename it, or ungroup it.
-- **Widgets**: Weather, Clock, Hardware and Timer in the version you pick, and the bar's own, from top apps, batteries, temperatures and disk space to world time, currencies, crypto, Screen Time and unread notifications. Buttons for the other tools, most of which open in a panel over the bar, buttons for Windows' own, and Status, with a quick panel for Wi-Fi, Bluetooth, volume and brightness. Drag them along the bar to move them.
+- **Widgets**: Weather, Clock, Hardware and Timer in the version you pick, and the bar's own, from top apps, batteries, temperatures and disk space to world time, currencies, Screen Time and unread notifications. Buttons for the other tools, most of which open in a panel over the bar, buttons for Windows' own, and Status, with a quick panel for Wi-Fi, Bluetooth, volume and brightness. Drag them along the bar to move them.
 - **Widget size** from 75 to 125%, and when the bar runs out of room, a button with four squares opens the widgets that did not fit. The clock always stays on the bar.
 
 ### Music
@@ -169,7 +169,6 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Converter** for units, and about 160 currencies at central bank reference rates.
 - **Colour**: pick a colour anywhere on the screen, copy it as HEX, RGB, HSL or OKLCH, check its contrast and see its harmonies.
 - **Weather** now, hour by hour and for the week, from Open-Meteo.
-- **Portfolio**: your brokers in one currency, read only.
 
 ### For developers
 
@@ -195,10 +194,8 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 <p align="center"><img src="docs/media/features/settings-material.png" alt="The settings window in the Material style on Themes: the Crest and Material styles, contour lines behind the page, the fifteen themes, the font and coloured icons" width="760" /></p>
 
 - **Themes**: fifteen built in, an editor, sixteen fonts, coloured icons, a day and night switch that can follow the sun, and Liquid Glass on Windows.
-- **Wallpapers**, off until you turn it on: 24 pictures (18 from Unsplash, each credited) or your own folder, per screen, changing on their own every 15 minutes, hour or day.
 - **Window rules** for full-screen apps and games, any **monitor** or all of them, and every panel resized to taste.
 - **13 languages**: English, Simplified Chinese, Traditional Chinese, Spanish, Hindi, Arabic right to left, French, Portuguese, Russian, Japanese, German, Italian and Ukrainian.
-- **Plugins**: your own tools in HTML, CSS and JavaScript, sandboxed ([docs/plugins.md](docs/plugins.md)).
 
 What changed in each version is in the [release notes](docs/releases).
 
@@ -245,15 +242,13 @@ Crest is a modified version of [L4-Notchbar](https://github.com/Linux5Real/L4-Wi
 - Its icons are [Material Symbols Rounded](https://github.com/google/material-design-icons) by Google (Apache-2.0, [licenses/MaterialSymbols-Apache-2.0.txt](licenses/MaterialSymbols-Apache-2.0.txt)). Crest ships outlines drawn from the font for the icons it uses.
 - The calendar maps Windows time zone names to IANA names with the table from [jiff](https://github.com/BurntSushi/jiff) (MIT, [licenses/jiff-LICENSE](licenses/jiff-LICENSE)), which also supplies the time zone database.
 - The QR code that sends Shelf files to a phone comes from [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, [licenses/qrcodegen-MIT.txt](licenses/qrcodegen-MIT.txt)).
-- The wallpapers are not part of Crest's code and not under its GPL-3.0: 18 photos from [Unsplash](https://unsplash.com) under the Unsplash License, each credited to its photographer, and 6 of unknown source, left out of the Microsoft Store version ([src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)). The full-size pictures are downloaded on first use, not shipped with Crest.
-- The Files tool's program, `pomelo-engine.exe`, is made from Pomelo by Andrea Loroni: it is closed source, not part of Crest's code and not under its GPL-3.0, and it is downloaded on request, not shipped with Crest. This repository holds only the bridge that starts it ([docs/features.md](docs/features.md#files)).
 - Weather data is by [Open-Meteo.com](https://open-meteo.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the installers, the Store package and the portable zip carry the licence texts in `LICENSE` and `licenses/`.
 - The design follows Apple's Dynamic Island and the macOS app OmniNotch. Crest is not affiliated with Apple or OmniNotch.
 - Crest is an independent app by Andrea Loroni. It is not made, sponsored or endorsed by Microsoft or Google.
 
 ## License
 
-[GPL-3.0](LICENSE). You may use, study, change and share this project, also commercially, but any version you distribute must stay open source under the same license and keep the copyright notices. The wallpaper pictures are not covered by it: each keeps its own terms ([src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)).
+[GPL-3.0](LICENSE). You may use, study, change and share this project, also commercially, but any version you distribute must stay open source under the same license and keep the copyright notices.
 
 Crest is a fork of L4-Notchbar 1.6.0. The source code of every release, including the Microsoft Store builds, is in this repository: each release has a version tag that points to the exact code it was built from.
 

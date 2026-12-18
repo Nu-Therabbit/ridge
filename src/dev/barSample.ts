@@ -1,6 +1,6 @@
 import { barFeed } from "../features/taskbar/barStores";
 import { variantOf } from "../features/taskbar/model";
-import { SAMPLE_CLOUDFLARE, SAMPLE_MARKETS, SAMPLE_REVENUE, sampleFeed } from "../features/taskbar/sampleFeed";
+import { SAMPLE_CLOUDFLARE, SAMPLE_REVENUE, sampleFeed } from "../features/taskbar/sampleFeed";
 import { barStatus } from "../features/taskbar/status";
 import { inputLang } from "../features/taskbar/input";
 import { barWindows } from "../features/taskbar/store";
@@ -34,10 +34,10 @@ export function fillSample(): void {
     });
   barStatus.set({ power: mockStatus.seed().power, network: { kind: "wireless", wifi: true, bars: 4, ssid: "Ridge Lab" }, sound: { level: 40, muted: false }, microphone: false });
   barFeed.set(sampleFeed(settings.get().closed.readings));
-  // The crypto widget's sample follows its version and its range, as the notch's source does; Revenue's and Cloudflare's their version.
+  // Revenue's and Cloudflare's samples follow their version.
   const market = () => {
-    const { variants, marketRange: range } = settings.get().taskbar;
-    barFeed.set((f) => ({ ...f, crypto: { ...SAMPLE_MARKETS[variantOf(variants, "crypto")], range }, revenue: SAMPLE_REVENUE[variantOf(variants, "revenue")], cloudflare: SAMPLE_CLOUDFLARE[variantOf(variants, "cloudflare")] }));
+    const { variants } = settings.get().taskbar;
+    barFeed.set((f) => ({ ...f, revenue: SAMPLE_REVENUE[variantOf(variants, "revenue")], cloudflare: SAMPLE_CLOUDFLARE[variantOf(variants, "cloudflare")] }));
   };
   market();
   settings.subscribe(market);

@@ -8,7 +8,6 @@ import { github } from "../github/store";
 import { hotkeysResting, shortcutResult } from "../launcher/store";
 import { leetcode } from "../leetcode/store";
 import type { ScriptPart } from "../notices/scriptParts";
-import type { Market } from "./markets";
 import type { Revenue } from "../revenue/revenue";
 import type { CloudflareNow } from "../cloudflare/cloudflare";
 import { history } from "../notices/store";
@@ -60,8 +59,6 @@ export interface BarFeed {
   weatherDays: Pick<Forecast, "daily" | "offset"> | null;
   /** The Converter's pair and one unit's rate, read hourly (marketSources.tsx). */
   currency: { from: string; to: string; rate: number } | null;
-  /** The crypto widget's coin, stock or portfolio as its version reads it (marketSources.tsx); see Market. */
-  crypto: Market | null;
   /** The Revenue widget's version as read from Stripe and added up by the PC's day and month (serviceSources.tsx). */
   revenue: Revenue | null;
   /** The Cloudflare widget's version for the zone picked, today (serviceSources.tsx). */
@@ -99,7 +96,6 @@ export const EMPTY_FEED: BarFeed = {
   power: null,
   weatherDays: null,
   currency: null,
-  crypto: null,
   revenue: null,
   cloudflare: null,
   screenTime: null,

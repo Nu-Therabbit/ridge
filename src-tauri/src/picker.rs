@@ -1,15 +1,13 @@
-//! The system's picker for a folder or a file, over the notch: for installing a plugin, restoring a backup, a notice sound and
-//! an app for the Launcher.
+//! The system's picker for a file, over the notch: for restoring a backup, a notice sound and an app for the Launcher.
 //! The frontend keeps the notch open meanwhile (`holdOpen`), as the dialog takes the pointer and the focus away from it.
 
 use std::path::PathBuf;
 
 use tauri::WebviewWindow;
 
-/// What the picker asks for: a folder, or a file of one kind (the kind's name in the dialog and its extensions), shown
-/// first in `dir` when there is one (else where the system's picker was last).
+/// What the picker asks for: a file of one kind (the kind's name in the dialog and its extensions), shown first in `dir`
+/// when there is one (else where the system's picker was last).
 pub enum Pick {
-    Folder,
     File { name: &'static str, exts: &'static [&'static str], dir: Option<PathBuf> },
 }
 
@@ -38,16 +36,11 @@ pub async fn pick(what: Pick, _: &WebviewWindow) -> Option<String> {
 /// dialog. Nothing answering reads as cancelled, as on the other platforms.
 #[cfg(target_os = "linux")]
 pub async fn pick(what: Pick, _: &WebviewWindow) -> Option<String> {
-    let dialog = rfd::AsyncFileDialog::new();
-    let chosen = match what {
-        Pick::Folder => dialog.pick_folder().await,
-        Pick::File { name, exts, dir } => {
-            let dialog = dialog.add_filter(name, exts);
-            match dir {
-                Some(dir) => dialog.set_directory(dir).pick_file().await,
-                None => dialog.pick_file().await,
-            }
-        }
+    let Pick::File { name, exts, dir } = what;
+    let dialog = rfd::AsyncFileDialog::new().add_filter(name, exts);
+    let chosen = match dir {
+        Some(dir) => dialog.set_directory(dir).pick_file().await,
+        None => dialog.pick_file().await,
     }?;
     Some(chosen.path().to_string_lossy().into_owned())
 }
@@ -57,14 +50,10 @@ pub async fn pick(what: Pick, _: &WebviewWindow) -> Option<String> {
 fn applescript(what: Pick) -> String {
     // An AppleScript string: backslashes and quotes escaped.
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    match what {
-        Pick::Folder => "POSIX path of (choose folder)".to_string(),
-        Pick::File { exts, dir, .. } => {
-            let start = dir.map(|d| format!(" default location (POSIX file {})", quoted(&d.to_string_lossy()))).unwrap_or_default();
-            let types = exts.iter().map(|e| quoted(e)).collect::<Vec<_>>().join(", ");
-            format!("POSIX path of (choose file of type {{{types}}}{start})")
-        }
-    }
+    let Pick::File { exts, dir, .. } = what;
+    let start = dir.map(|d| format!(" default location (POSIX file {})", quoted(&d.to_string_lossy()))).unwrap_or_default();
+    let types = exts.iter().map(|e| quoted(e)).collect::<Vec<_>>().join(", ");
+    format!("POSIX path of (choose file of type {{{types}}}{start})")
 }
 
 
@@ -74,28 +63,19 @@ fn dialog(what: Pick, owner: isize) -> Option<String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, SIGDN_FILESYSPATH};
     // The filter's texts, alive until the dialog is gone.
-    let (filter, dir, links) = match what {
-        Pick::Folder => (None, None, false),
-        Pick::File { name, exts, dir } => {
-            let spec = exts.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-            // Asking for shortcuts: the shortcut itself, not the file it points to.
-            let links = exts.iter().any(|e| matches!(*e, "lnk" | "url"));
-            (Some((HSTRING::from(format!("{name} ({spec})")), HSTRING::from(spec))), dir, links)
-        }
-    };
+    let Pick::File { name, exts, dir } = what;
+    let spec = exts.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
+    // Asking for shortcuts: the shortcut itself, not the file it points to.
+    let links = exts.iter().any(|e| matches!(*e, "lnk" | "url"));
+    let (label, spec) = (HSTRING::from(format!("{name} ({spec})")), HSTRING::from(spec));
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let result = (|| {
             let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let mut options = dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM;
-            match &filter {
-                None => options |= FOS_PICKFOLDERS,
-                Some((label, spec)) => {
-                    dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
-                }
-            }
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
             // A folder that cannot be opened is skipped: the dialog then starts where it was last.
             if let Some(folder) = dir.and_then(|d| SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(d.as_os_str()), None).ok()) {
                 let _ = dialog.SetFolder(&folder);
@@ -122,8 +102,7 @@ mod tests {
 
     #[test]
     fn mac_scripts_quote_the_folder() {
-        assert_eq!(applescript(Pick::Folder), "POSIX path of (choose folder)");
-        assert_eq!(applescript(Pick::File { name: "Ridge plugin", exts: &["zip"], dir: None }), r#"POSIX path of (choose file of type {"zip"})"#);
+        assert_eq!(applescript(Pick::File { name: "Ridge backup", exts: &["zip"], dir: None }), r#"POSIX path of (choose file of type {"zip"})"#);
         assert_eq!(applescript(Pick::File { name: "Audio", exts: &["mp3", "wav"], dir: None }), r#"POSIX path of (choose file of type {"mp3", "wav"})"#);
         let dir = Some(PathBuf::from(r#"/Users/a "b"/Documents/Ridge/Backups"#));
         assert_eq!(

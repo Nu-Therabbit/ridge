@@ -12,14 +12,14 @@ test("a widget's preview wears the bar's ink: the closed notch's on Notch, the t
   assert.equal(previewInk("theme", closed), undefined);
 });
 
-test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the crypto widget, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
-  // The clock's panel, the drives, the coin's week and the Bluetooth page are the bar's own panels; the microphone's click mutes, the
+test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
+  // The clock's panel, the drives and the Bluetooth page are the bar's own panels; the microphone's click mutes, the
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
-  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
-  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
+  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
+  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
     title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
-    temps: "system", screentime: "screentime", timeline: "screentime", wallpaper: "wallpapers",
+    temps: "system", screentime: "screentime", timeline: "screentime",
   };
   for (const id of PART_IDS) assert.equal(widgetTool(id), none.includes(id) ? null : tools[id as keyof typeof tools], id);
   assert.ok(isWidget("clock") && !isWidget("apps") && !isWidget("crest"));
@@ -170,22 +170,22 @@ test("a tool button shows while its tool can open, and the bar draws only those"
   assert.equal(toolShown("clipboard", switches), false); // the notch would open another tool
   assert.equal(toolShown("clipboard", [{ id: "clipboard", enabled: true }]), true); // the notch records the clipboard only while it is on
   assert.equal(toolShown("capture", switches), false); // missing from the list counts as off
-  assert.equal(toolShown("trading", switches), true); // the panel's too, missing from the list
+  assert.equal(toolShown("calc", switches), true); // the panel's too, missing from the list
   assert.equal(toolShown("find", switches), true); // a page, no switch
   assert.equal(toolShown("xyz", switches), false); // an id that skipped normalizeZones (storeCore.ts:51-57 hands over raw JSON)
-  const zones: Record<Zone, BarItem[]> = { left: ["tool:clipboard", "tool:trading"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] };
-  assert.deepEqual(shownZones(zones, switches), { left: ["tool:trading"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] });
+  const zones: Record<Zone, BarItem[]> = { left: ["tool:clipboard", "tool:calc"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] };
+  assert.deepEqual(shownZones(zones, switches), { left: ["tool:calc"], center: ["start", "apps"], right: ["tool:notes", "weather", "crest"] });
 });
 
 test("Add tool offers the tools not on the bar, those of the notch only while on there", () => {
-  const offered = addableTools({ left: ["tool:trading"], center: ["start", "apps"], right: ["crest"] }, switches);
-  assert.equal(offered.includes("trading"), false);
+  const offered = addableTools({ left: ["tool:calc"], center: ["start", "apps"], right: ["crest"] }, switches);
+  assert.equal(offered.includes("calc"), false);
   assert.equal(offered.includes("clipboard"), false);
   assert.ok(offered.includes("notes") && offered.includes("media") && offered.includes("find"));
   const factory = TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) }));
-  // Wallpapers, off in the notch by default, opens in the panel all the same.
-  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 24);
-  assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).includes("wallpapers"));
+  // The Calculator, off in the notch by default, opens in the panel all the same.
+  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 22);
+  assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).includes("calc"));
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).every((id) => TOOL_BUTTONS.includes(id)));
 });
 
@@ -207,7 +207,6 @@ test("the clock's versions: time and date, time alone, analog, flip, segments, t
   assert.deepEqual(versions("title"), ["text", "play", "cover", "disc", "track"]);
   assert.deepEqual(versions("processes"), ["cpu", "ram"]);
   assert.deepEqual(versions("battery"), ["ring", "cells", "gauge", "dots", "classic"]);
-  assert.deepEqual(versions("crypto"), ["coin", "stock", "portfolio"]);
   assert.deepEqual(versions("mic"), ["mic", "both"]);
   assert.deepEqual(versions("progress"), ["day", "month", "year"]);
   assert.deepEqual(versions("date"), ["fulldate", "sheet", "week"]);
@@ -220,7 +219,6 @@ test("the clock's versions: time and date, time alone, analog, flip, segments, t
   assert.deepEqual(versions("unread"), ["badge", "each"]);
   assert.deepEqual(versions("screentime"), ["total", "apps", "hourly"]);
   assert.deepEqual(versions("timeline"), ["fullday", "ahead"]);
-  assert.deepEqual(versions("wallpaper"), ["thumb", "keys"]);
   assert.deepEqual(versions("revenue"), ["today", "month", "mrr"]);
   assert.deepEqual(versions("cloudflare"), ["visits", "traffic", "workers"]);
   assert.deepEqual(widgetChoices("equalizer", true), [{ variant: null }]);
@@ -280,19 +278,18 @@ test("only the digital clock has seconds to switch: not Analog, not Two time zon
   assert.equal(clockHasSeconds({ clock: "cities" }, true), true);
 });
 
-test("the title, the stopwatch, the next to-do, Keep awake, Unread and the wallpaper have a right-click menu of their own over the Ridge menu's rows", () => {
-  assert.deepEqual(PART_IDS.filter(hasWidgetMenu), ["title", "stopwatch", "todo", "keepawake", "unread", "wallpaper"]);
+test("the title, the stopwatch, the next to-do, Keep awake and Unread have a right-click menu of their own over the Ridge menu's rows", () => {
+  assert.deepEqual(PART_IDS.filter(hasWidgetMenu), ["title", "stopwatch", "todo", "keepawake", "unread"]);
 });
 
-test("the disk widget, every bar's clock, the time progress, the date, the crypto widget and Device batteries open panels of the bar's own", () => {
+test("the disk widget, every bar's clock, the time progress, the date and Device batteries open panels of the bar's own", () => {
   assert.equal(widgetPanel("disk"), "disks");
   // On every monitor's bar: Ridge's Notices over its Calendar, over that bar (#113).
   assert.equal(widgetPanel("clock"), "clock");
   assert.equal(widgetPanel("progress"), "clock");
   assert.equal(widgetPanel("date"), "clock");
-  assert.equal(widgetPanel("crypto"), "crypto");
   assert.equal(widgetPanel("bluetooth"), "quick");
-  assert.deepEqual(PART_IDS.filter((id) => widgetPanel(id) !== null), ["clock", "disk", "progress", "date", "crypto", "bluetooth"]);
+  assert.deepEqual(PART_IDS.filter((id) => widgetPanel(id) !== null), ["clock", "disk", "progress", "date", "bluetooth"]);
   for (const id of PART_IDS) if (widgetPanel(id)) assert.equal(widgetTool(id), null, id);
 });
 

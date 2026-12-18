@@ -4,7 +4,6 @@ import { resources, type ResourcesNow } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
-import { pomeloOffered } from "../pomelo/store";
 import { setTaskbar } from "../taskbar/store";
 import { useTaskbarShown } from "../taskbar/TaskbarSettings";
 import { GlassFps } from "../themes/ThemeSettings";
@@ -17,7 +16,6 @@ const ICONS: Record<ResourceId, RowSymbol> = {
   bar: "dock_to_bottom",
   barGlass: "blur_on",
   notchLive: "blur_linear",
-  pomelo: "data_usage",
   fps: "speed",
 };
 
@@ -51,7 +49,7 @@ function Now() {
       <Row
         icon="memory"
         label={t("Arbeitsspeicher")}
-        hint={f && t("Ridge {crest}, WebView2 {webview} (davon Grafik {graphics}), Pomelo-Rad {pomelo}", { crest: f.crest, webview: f.webview, graphics: f.graphics, pomelo: f.pomelo })}
+        hint={f && t("Ridge {crest}, WebView2 {webview} (davon Grafik {graphics})", { crest: f.crest, webview: f.webview, graphics: f.graphics })}
       >
         <span className="tabular text-body text-label">{f?.ram ?? dash}</span>
       </Row>
@@ -68,18 +66,16 @@ function Now() {
 /** The options that cost the most, each with the same setting as on its own page and an estimate. */
 function Options() {
   const s = settings.use();
-  const rows = resourceRows({ barOffered: useTaskbarShown(), pomeloOffered });
+  const rows = resourceRows({ barOffered: useTaskbarShown() });
   const on: Record<Exclude<ResourceId, "fps">, boolean> = {
     bar: s.taskbar.enabled,
     barGlass: s.taskbar.glass,
     notchLive: s.themes.glassLive,
-    pomelo: s.pomelo.wheel,
   };
   const set: Record<Exclude<ResourceId, "fps">, (v: boolean) => void> = {
     bar: (enabled) => setTaskbar({ enabled }),
     barGlass: (glass) => setTaskbar({ glass }),
     notchLive: (glassLive) => updateSettings((cur) => ({ themes: { ...cur.themes, glassLive } })),
-    pomelo: (wheel) => updateSettings((cur) => ({ pomelo: { ...cur.pomelo, wheel } })),
   };
   return (
     <Group title={t("Was am meisten kostet")}>

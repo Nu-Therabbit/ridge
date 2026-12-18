@@ -6,14 +6,9 @@ import {
   ArrowsInLineHorizontal,
   BellSimple,
   CheckCircle,
-  CircleNotch,
   Columns,
   DotsSixVertical,
-  Files,
-  Folder,
-  GearSix,
   Keyboard,
-  Leaf,
   LockSimple,
   MagnifyingGlass,
   Monitor,
@@ -21,7 +16,6 @@ import {
   Palette,
   Play,
   Plugs,
-  PuzzlePiece,
   Gauge,
   Bug,
   SlidersHorizontal,
@@ -40,8 +34,6 @@ import { alarmSounds, playAlarm, type AlarmDuration } from "../../lib/sound";
 import { createStore } from "../../lib/store";
 import { nav, navigate, settingsQuery } from "../../notch/nav";
 import { findTab, setupTab } from "../../notch/tabs";
-import { PluginSettings } from "../plugins/PluginSettings";
-import { plugins } from "../plugins/store";
 import {
   autostart,
   build,
@@ -87,7 +79,6 @@ import { setMusic } from "../now-playing/music";
 import { UsageSettings } from "../usage/UsageSettings";
 import { SystemSettings } from "../system/SystemSettings";
 import { LauncherSettings } from "../launcher/LauncherSettings";
-import { FilesSettings } from "../files/FilesSettings";
 import { GithubSettings } from "../github/GithubSettings";
 import { RevenueSettings } from "../revenue/RevenueSettings";
 import { CloudflareSettings } from "../cloudflare/CloudflareSettings";
@@ -97,7 +88,6 @@ import { NoticesSettings } from "../notices/NoticesSettings";
 import { WindowSettings, keyText } from "../window/WindowSettings";
 import { keycaps } from "../window/hotkeys";
 import { hotkeyStatus } from "../window/store";
-import { TradingSettings } from "../trading/TradingSettings";
 import { detectPlace } from "../weather/store";
 import { checkForUpdate, installUpdate, update, updatesOn } from "../../lib/update";
 import { across } from "../../notch/edge";
@@ -106,7 +96,7 @@ import { SizeSettings } from "../../notch/SizeSettings";
 import { PortableNote } from "../portable/PortableNote";
 import { between, changelog, markSeen, useUnseen } from "../../lib/changelog";
 import { privacy, togglePresentation, usePresenting } from "../privacy/store";
-import { english, language, LANGUAGE_NAMES, LANGUAGES, t, tBackend, type LanguageSetting } from "../../i18n";
+import { english, LANGUAGE_NAMES, LANGUAGES, t, tBackend, type LanguageSetting } from "../../i18n";
 import { ChangelogList } from "../whatsnew/ChangelogList";
 import { isMac, noWinApis, isLinux } from "../../platform/native";
 import { BRIGHTNESS_STEPS, normalizeBrightnessStep } from "../overview/brightness";
@@ -116,13 +106,11 @@ import { hueVar, useIconColors, type Hue } from "../themes/hues";
 import { HUE_PILL } from "../themes/themes";
 import { ClipboardSettings } from "../clipboard/ClipboardSettings";
 import { TranslateSettings } from "../translate/TranslateSettings";
+import { ConvertSettings } from "../convert/ConvertSettings";
 import { NotesSettings } from "../notes/NotesSettings";
 import { ResourcesSettings } from "./ResourcesSettings";
 import { TaskbarApps, TaskbarGeneral, TaskbarItems, TaskbarLook, useTaskbarShown } from "../taskbar/TaskbarSettings";
 import { WidgetsPage } from "../taskbar/WidgetsPage";
-import { PomeloMain, PomeloSchemaPage } from "../pomelo/PomeloSettings";
-import { loadSchema, pomeloOffered, schema } from "../pomelo/store";
-import { engine, loadEngine } from "../files/store";
 
 type PageId =
   | "general"
@@ -134,20 +122,16 @@ type PageId =
   | "accounts"
   | "themes"
   | "notices"
-  | "plugins"
   | "resources"
   | "taskbar"
   | "taskbar-items"
   | "taskbar-widgets"
   | "taskbar-apps"
-  | "taskbar-look"
-  | "pomelo"
-  // The pages of Pomelo's settings schema, by their id.
-  | `pomelo-${string}`;
+  | "taskbar-look";
 
-/** A page of the navigation; `raw`: its label is already in the interface language (the Pomelo schema's titles). */
-type NavPage = { id: PageId; label: string; icon: Icon; hue: Hue; raw?: boolean };
-const pageName = (p: NavPage) => (p.raw ? p.label : t(p.label));
+/** A page of the navigation. */
+type NavPage = { id: PageId; label: string; icon: Icon; hue: Hue };
+const pageName = (p: NavPage) => t(p.label);
 
 const allPages: NavPage[] = [
   { id: "general", label: "Allgemein", icon: SlidersHorizontal, hue: "slate" },
@@ -159,7 +143,6 @@ const allPages: NavPage[] = [
   { id: "accounts", label: "Verbindungen", icon: Plugs, hue: "teal" },
   { id: "themes", label: "Themen", icon: Palette, hue: "pink" },
   { id: "notices", label: "Mitteilungen", icon: BellSimple, hue: "red" },
-  { id: "plugins", label: "Plugins", icon: PuzzlePiece, hue: "green" },
   { id: "resources", label: "Ressourcen", icon: Gauge, hue: "teal" },
   { id: "taskbar", label: "Allgemein", icon: SlidersHorizontal, hue: "slate" },
   { id: "taskbar-items", label: "Elemente", icon: Columns, hue: "blue" },
@@ -168,41 +151,14 @@ const allPages: NavPage[] = [
   { id: "taskbar-look", label: "Aussehen", icon: PaintBrush, hue: "pink" },
 ];
 
-/** The settings window's switch shows one scope's pages: the notch's, with those of the whole app, the taskbar's, or Pomelo's. */
-type Scope = "notch" | "taskbar" | "pomelo";
-const scopeOf = (page: PageId): Scope => (page.startsWith("taskbar") ? "taskbar" : page.startsWith("pomelo") ? "pomelo" : "notch");
-
-const POMELO_MAIN: NavPage = { id: "pomelo", label: "Pomelo", icon: Leaf, hue: "lime" };
-/** The schema's page icons, generic names, as Ridge's icon and a hue of its own, as Ridge's pages have; any other is a gear. */
-const POMELO_ICONS: Record<string, [Icon, Hue]> = {
-  settings: [GearSix, "slate"],
-  general: [GearSix, "slate"],
-  palette: [Palette, "pink"],
-  appearance: [PaintBrush, "pink"],
-  wheel: [CircleNotch, "orange"],
-  sliders: [SlidersHorizontal, "blue"],
-  files: [Files, "teal"],
-  folders: [Folder, "teal"],
-  recipes: [Sparkle, "violet"],
-  keyboard: [Keyboard, "indigo"],
-  notifications: [BellSimple, "red"],
-};
-
-/** Pomelo's pages where the scope is offered: its first page, then the schema's once loaded. */
-function usePomeloPages(): NavPage[] {
-  const loaded = schema.use();
-  if (!pomeloOffered) return [];
-  const own = (loaded?.pages ?? []).map((p): NavPage => {
-    const [icon, hue] = POMELO_ICONS[p.icon ?? ""] ?? POMELO_ICONS[p.id] ?? [GearSix, "slate"];
-    return { id: `pomelo-${p.id}`, label: p.title, icon, hue, raw: true };
-  });
-  return [POMELO_MAIN, ...own];
-}
+/** The settings window's switch shows one scope's pages: the notch's, with those of the whole app, or the taskbar's. */
+type Scope = "notch" | "taskbar";
+const scopeOf = (page: PageId): Scope => (page.startsWith("taskbar") ? "taskbar" : "notch");
 
 /** The switch between the scopes, in the window's title row (or the demo's panel). */
 export function ScopeSwitch({ scopes }: { scopes: Scope[] }) {
   const { scope } = savedPage.use();
-  const label: Record<Scope, string> = { notch: t("Notch"), taskbar: t("Taskleiste"), pomelo: t("Pomelo") };
+  const label: Record<Scope, string> = { notch: t("Notch"), taskbar: t("Taskleiste") };
   return (
     <Segmented
       id="settings-scope"
@@ -216,7 +172,7 @@ export function ScopeSwitch({ scopes }: { scopes: Scope[] }) {
 
 /** The scopes this window offers. */
 export function useScopes(): Scope[] {
-  return scopeOptions(useTaskbarShown(), pomeloOffered, savedPage.use().scope === "pomelo");
+  return scopeOptions(useTaskbarShown());
 }
 
 /** Deep links from other tools (`navigate("settings", "<section>")`) → page holding that section. Every page's own id opens it too, at its top. */
@@ -234,7 +190,6 @@ const sectionPage: Record<string, PageId> = {
   accounts: "accounts",
   tools: "tools",
   discord: "accounts",
-  trading: "accounts",
   todos: "tools",
   water: "tools",
   themes: "themes",
@@ -242,33 +197,29 @@ const sectionPage: Record<string, PageId> = {
   system: "tools",
   launcher: "tools",
   translate: "tools",
-  files: "tools",
+  convert: "tools",
   github: "accounts",
   stripe: "accounts",
   cloudflare: "accounts",
   leetcode: "accounts",
   calendar: "accounts",
   notices: "notices",
-  plugins: "plugins",
   resources: "resources",
   taskbar: "taskbar",
   "taskbar-items": "taskbar-items",
   "taskbar-widgets": "taskbar-widgets",
   "taskbar-apps": "taskbar-apps",
   "taskbar-look": "taskbar-look",
-  pomelo: "pomelo",
-  // A crest://license link (src-tauri/src/pomelo_engine/link.rs), before the schema's `pomelo-<id>` pages below.
-  "pomelo-license": "pomelo",
 };
 
-/** The page of a section: one of the list, or a page of Pomelo's schema (`pomelo-<id>`, which Pomelo asks for itself). */
-const pageOfSection = (section: string): PageId | undefined => sectionPage[section] ?? (/^pomelo-[a-z0-9-]+$/.test(section) ? (section as PageId) : undefined);
+/** The page of a section. */
+const pageOfSection = (section: string): PageId | undefined => sectionPage[section];
 
 /**
  * The open scope and the last page of each, which the settings window's switch reads and sets. They survive closing/opening the
  * notch (the component is rebuilt).
  */
-export const savedPage = createStore<{ scope: Scope } & Record<Scope, PageId>>({ scope: "notch", notch: "general", taskbar: "taskbar", pomelo: "pomelo" });
+export const savedPage = createStore<{ scope: Scope } & Record<Scope, PageId>>({ scope: "notch", notch: "general", taskbar: "taskbar" });
 
 /** Opens a page, which becomes the last one of its scope. */
 function openPage(page: PageId) {
@@ -331,11 +282,10 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const taskbarShown = useTaskbarShown();
   const material = design.use() === "material";
   const reduced = useReducedMotion() === true;
-  const pomeloPages = usePomeloPages();
-  // Plugin pages are served over http://crestplugin.localhost, which only works on Windows, and live notices have no Mac
-  // version (the tool is in WINDOWS_ONLY, src/notch/tabs.ts). The Taskbar's pages show only where the bar can run.
-  const pages = [...allPages.filter((p) => (scopeOf(p.id) === "taskbar" ? taskbarShown : !(noWinApis && (p.id === "plugins" || p.id === "resources")) && !(isMac && p.id === "notices"))), ...pomeloPages];
-  // A page the list does not show (the Taskbar's, once they hide; a schema page not loaded yet) falls back to its scope's first, then General.
+  // Resources reads Windows' counters, and live notices have no Mac version (the tool is in WINDOWS_ONLY, src/notch/tabs.ts). The
+  // Taskbar's pages show only where the bar can run.
+  const pages = allPages.filter((p) => (scopeOf(p.id) === "taskbar" ? taskbarShown : !(noWinApis && p.id === "resources") && !(isMac && p.id === "notices")));
+  // A page the list does not show (the Taskbar's, once they hide) falls back to its scope's first, then General.
   const page = pages.some((p) => p.id === saved[saved.scope]) ? saved[saved.scope] : (pages.find((p) => scopeOf(p.id) === saved.scope)?.id ?? "general");
   const info = pages.find((p) => p.id === page) ?? allPages[0];
   const iconColors = useIconColors();
@@ -350,18 +300,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const hidden = useRef<HTMLDivElement>(null);
   const searching = query.trim() !== "";
   const results = searching ? searchSettings(rows, query) : [];
-  // Pomelo's schema is asked for only once its scope is opened or a search would look into it: nothing runs for the others.
-  const lang = language.use();
-  const wheelPackage = engine.use()?.wheel;
-  // The search never starts the engine: it finds Pomelo's rows only once the scope was opened in this window (the schema is in memory).
-  const wantsSchema = pomeloOffered && scopeOf(page) === "pomelo";
-  const schemaRead = !!schema.use()?.pages.length;
-  const indexed = pages.filter((p) => scopeOf(p.id) !== "pomelo" || schemaRead);
-  useEffect(() => {
-    if (!wantsSchema) return;
-    if (wheelPackage === undefined) void loadEngine();
-    else loadSchema(lang);
-  }, [wantsSchema, wheelPackage, lang]);
+  const indexed = pages;
   // Text the bar's search sent: into the field, once.
   const asked = settingsQuery.use();
   useEffect(() => {
@@ -405,7 +344,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     if (searching && hidden.current) setRows(readRows(hidden.current));
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Rows that wait for data (monitors, plugins) join the hidden pages after the first read.
+  // Rows that wait for data (monitors) join the hidden pages after the first read.
   useEffect(() => {
     const root = hidden.current;
     if (!searching || !root) return;
@@ -719,7 +658,7 @@ function SearchResults({ hits, pages, onOpen }: { hits: Hit[]; pages: NavPage[];
         const name = found ? pageName(found) : "";
         // The Taskbar's General and the Notch's would read alike.
         const scope = scopeOf(h.page);
-        const scopeName = scope === "taskbar" ? t("Taskleiste") : scope === "pomelo" && h.page !== "pomelo" ? t("Pomelo") : "";
+        const scopeName = scope === "taskbar" ? t("Taskleiste") : "";
         return (
           <button
             key={`${h.page}|${h.groupId}|${h.label}`}
@@ -781,9 +720,9 @@ function PageContent({ page }: { page: PageId }) {
           <ProductivitySettings />
           <ScreenTimeSettings />
           {findTab("launcher") && <LauncherSettings />}
-          {findTab("files") && <FilesSettings />}
           <ClipboardSettings />
           <TranslateSettings />
+          <ConvertSettings />
           {findTab("notes") && <NotesSettings />}
         </>
       )}
@@ -797,7 +736,6 @@ function PageContent({ page }: { page: PageId }) {
         </>
       )}
       {page === "notices" && <NoticesSettings />}
-      {page === "plugins" && <PluginSettings />}
       {page === "resources" && <ResourcesSettings />}
       {page === "ai" && (
         <>
@@ -808,7 +746,6 @@ function PageContent({ page }: { page: PageId }) {
       {page === "accounts" && (
         <>
           {findTab("discord") && <Discord />}
-          <TradingSettings />
           <GithubSettings />
           {/* Their widgets are the Windows bar's alone. */}
           {!noWinApis && <RevenueSettings />}
@@ -824,8 +761,6 @@ function PageContent({ page }: { page: PageId }) {
       {page === "taskbar-widgets" && <WidgetsPage />}
       {page === "taskbar-apps" && <TaskbarApps />}
       {page === "taskbar-look" && <TaskbarLook />}
-      {page === "pomelo" && <PomeloMain />}
-      {page.startsWith("pomelo-") && <PomeloSchemaPage id={page.slice("pomelo-".length)} />}
     </>
   );
 }
@@ -1814,8 +1749,6 @@ function Weather() {
 /** Show/hide tools and drag to reorder. At least one stays on. */
 function Tools() {
   const s = settings.use();
-  // Plugin tools are listed once their list has been read.
-  plugins.use();
   // Only tools this platform lists count: one hidden on a Mac cannot be the one that stays on.
   const enabledCount = s.tools.filter((x) => x.enabled && findTab(x.id)).length;
   const [dragging, setDragging] = useState<string | null>(null);

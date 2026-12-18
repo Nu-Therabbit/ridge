@@ -71,9 +71,9 @@ export function previewInk(surface: TaskbarSettings["surface"], closed: Record<s
 
 /**
  * The tools the bar's own widgets open, as partTool has none for them: Hardware for Top apps, the battery and the temperatures, To-dos,
- * the note, the Converter, Clocks and Wallpapers.
+ * the note, the Converter and Clocks.
  */
-const BAR_ONLY_TOOLS: Partial<Record<PartId, string>> = { processes: "system", battery: "system", temps: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks", wallpaper: "wallpapers" };
+const BAR_ONLY_TOOLS: Partial<Record<PartId, string>> = { processes: "system", battery: "system", temps: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks" };
 
 /**
  * The tool a widget opens in the panel over the bar; null for the clock, which opens Ridge's Notices and Calendar on the main bar and
@@ -85,14 +85,14 @@ export const widgetTool = (id: PartId): string | null => (id === "clock" || id =
 
 /**
  * The panel of the bar's own a widget opens in place of a tool: the disk widget its drives, every bar's clock (and beside it the time
- * progress and the date, which show on the main bar only) Ridge's Notices over its Calendar, the crypto widget its coin's week, Device
- * batteries the quick panel on its Bluetooth page. Null for the others.
+ * progress and the date, which show on the main bar only) Ridge's Notices over its Calendar, Device batteries the quick panel on its
+ * Bluetooth page. Null for the others.
  */
-export const widgetPanel = (id: PartId): "disks" | "clock" | "crypto" | "quick" | null =>
-  id === "disk" ? "disks" : id === "progress" || id === "date" || id === "clock" ? "clock" : id === "crypto" ? "crypto" : id === "bluetooth" ? "quick" : null;
+export const widgetPanel = (id: PartId): "disks" | "clock" | "quick" | null =>
+  id === "disk" ? "disks" : id === "progress" || id === "date" || id === "clock" ? "clock" : id === "bluetooth" ? "quick" : null;
 
 /** Widgets with a right-click menu of their own over the Ridge menu's rows (window/WidgetMenu.tsx). */
-export const hasWidgetMenu = (id: PartId): boolean => ["title", "stopwatch", "todo", "keepawake", "unread", "wallpaper"].includes(id);
+export const hasWidgetMenu = (id: PartId): boolean => ["title", "stopwatch", "todo", "keepawake", "unread"].includes(id);
 
 /**
  * A widget's size against the notch's: 1 with the default icons, growing and shrinking with the icons the bar draws, times the widgets'

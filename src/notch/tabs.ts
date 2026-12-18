@@ -15,7 +15,6 @@ import {
   Gift,
   HandWaving,
   Hourglass,
-  ImageSquare,
   MagnifyingGlass,
   GithubLogo,
   RocketLaunch,
@@ -26,7 +25,6 @@ import {
   Tray,
   type Icon,
 } from "../ui/iconset";
-import { DepotIcon } from "../ui/icons";
 import type { Hue } from "../features/themes/hues";
 import { DiscordLogo, LeetcodeLogo } from "../ui/brands";
 import { OverviewView } from "../features/overview/OverviewView";
@@ -39,7 +37,6 @@ import { NotesView } from "../features/notes/NotesView";
 import { ClipboardView } from "../features/clipboard/ClipboardView";
 import { ShelfView } from "../features/shelf/ShelfView";
 import { ConvertView } from "../features/convert/ConvertView";
-import { TradingView } from "../features/trading/TradingView";
 import { UsageView } from "../features/usage/UsageView";
 import { WeatherView } from "../features/weather/WeatherView";
 import { SystemView } from "../features/system/SystemView";
@@ -75,18 +72,14 @@ import { Robot } from "../ui/iconset";
 import { AgentsView } from "../features/agents/AgentsView";
 import { CalcView } from "../features/calc/CalcView";
 import { ScreenTimeView } from "../features/screentime/ScreenTimeView";
-import { WallpapersView } from "../features/wallpapers/WallpapersView";
 import { Translate } from "../ui/iconset";
 import { TranslateView } from "../features/translate/TranslateView";
-import { Files } from "../ui/iconset";
-import { FilesView } from "../features/files/FilesView";
-import { pluginTab } from "../features/plugins/tabs";
 import { isMac, isLinux, noWinApis } from "../platform/native";
 
 /** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
-/** Tools whose backend has no Linux version yet (wallpapers and screen time answer "unsupported" there). */
-const NOT_ON_LINUX = new Set(["wallpapers", "screentime"]);
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "launcher", "notices", "capture", "recorder", "camera", "files"]);
+/** Tools whose backend has no Linux version yet (screen time answers "unsupported" there). */
+const NOT_ON_LINUX = new Set(["screentime"]);
+const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "launcher", "notices", "capture", "recorder", "camera"]);
 
 /** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
 const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
@@ -131,7 +124,6 @@ export const tabs: NotchTab[] = ([
   { id: "clipboard", hue: "teal", label: "Zwischenablage", icon: ClipboardText, size: { w: 600, h: 236 }, View: ClipboardView },
   { id: "shelf", hue: "amber", label: "Ablage", icon: Tray, size: { w: 560, h: 236 }, View: ShelfView },
   { id: "convert", hue: "rose", label: "Converter", icon: ArrowsLeftRight, size: { w: 520, h: 210 }, View: ConvertView },
-  { id: "trading", hue: "emerald", label: "Depot", icon: DepotIcon, size: { w: 560, h: 380 }, View: TradingView },
   { id: "usage", hue: "purple", label: "AI-Nutzung", icon: Gauge, size: { w: 600, h: 320 }, View: UsageView },
   { id: "weather", hue: "sky", label: "Wetter", icon: CloudSun, size: { w: 640, h: 330 }, View: WeatherView },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: SystemView },
@@ -154,9 +146,7 @@ export const tabs: NotchTab[] = ([
   { id: "agents", hue: "indigo", label: "Agents", icon: Robot, size: { w: 560, h: 320 }, View: AgentsView },
   { id: "calc", hue: "indigo", label: "Rechner", icon: Calculator, size: { w: 600, h: 320 }, View: CalcView },
   { id: "screentime", hue: "purple", label: "Bildschirmzeit", icon: Hourglass, size: { w: 600, h: 340 }, View: ScreenTimeView },
-  { id: "wallpapers", hue: "sky", label: "Hintergründe", icon: ImageSquare, size: { w: 620, h: 440 }, View: WallpapersView },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
-  { id: "files", hue: "lime", label: "Dateien", icon: Files, size: { w: 580, h: 340 }, View: FilesView },
 ] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id) || (isLinux && LINUX_TOOLS.has(t.id))) && !(isLinux && NOT_ON_LINUX.has(t.id)));
 
 /** Settings: reached via the gear, not in the tool bar. */
@@ -174,7 +164,7 @@ export const findOnScreenTab: NotchTab = { id: "find", label: "Auf dem Bildschir
 
 export const pageTabs = [settingsTab, setupTab, whatsNewTab, findOnScreenTab];
 
-/** A built-in tool, a page, or an installed plugin (`plugin:<id>`). */
+/** A built-in tool or a page. */
 export function findTab(id: string): NotchTab | undefined {
-  return pageTabs.find((t) => t.id === id) ?? tabs.find((t) => t.id === id) ?? pluginTab(id);
+  return pageTabs.find((t) => t.id === id) ?? tabs.find((t) => t.id === id);
 }

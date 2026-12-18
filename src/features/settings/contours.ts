@@ -102,7 +102,6 @@ export const FIELDS: Record<string, readonly [x: number, y: number, scale: numbe
   accounts: [19.1, 47.2, 2.6],
   themes: [35.5, 41.6, 3.9],
   notices: [58, 46, 2.3],
-  plugins: [24, 30, 3.1],
   resources: [40, 22, 2.6],
   taskbar: [48, 14, 2.7],
   "taskbar-items": [10, 20, 3.5],

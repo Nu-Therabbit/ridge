@@ -57,13 +57,6 @@
         <desktop:Extension Category="windows.startupTask" Executable="ridge.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="RidgeStartup" Enabled="false" DisplayName="Ridge" />
         </desktop:Extension>
-        <!-- crest://license?key=..., the link of the thanks page after buying a Pomelo key: Windows starts ridge.exe with the link
-             as its argument, and a running Ridge takes it (src-tauri/src/pomelo_engine/link.rs). -->
-        <uap:Extension Category="windows.protocol" Executable="ridge.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap:Protocol Name="crest">
-            <uap:DisplayName>Ridge</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
         <!-- ridge-notify (docs/notices.md) runs by name from any terminal. An extension of this app, not an app of its own:
              the Store refuses a second app without a Start menu entry. -->
         <uap5:Extension Category="windows.appExecutionAlias" Executable="ridge-notify.exe" EntryPoint="Windows.FullTrustApplication">

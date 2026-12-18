@@ -24,7 +24,7 @@ export interface Revenue {
   amount: number;
   sales: number;
   change: number | null;
-  /** Masked while the screen is shared, as the Depot is. */
+  /** Masked while the screen is shared. */
   hidden: boolean;
 }
 

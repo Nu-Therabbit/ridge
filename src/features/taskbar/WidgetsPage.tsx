@@ -9,18 +9,17 @@ import { PART_IDS, type PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { settings, type Settings } from "../../settings/store";
 import type { RowSymbol } from "../../ui/materialNames";
-import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
+import { Button, Group, Row, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
 import { useClosedInk } from "../themes/store";
-import { RANGE_LABEL } from "./markets";
-import { CRYPTO_COINS, MARKET_RANGES, SYS_IDS, variantOf, type SysId, type Zone } from "./model";
+import { SYS_IDS, type SysId, type Zone } from "./model";
 import { SearchBoxFace, SYS_INFO } from "./window/SysItems";
 import { SAMPLE_AT, SAMPLE_TIMER, sampleFeed } from "./sampleFeed";
 import { statusPill } from "./statusModel";
 import { setTaskbar } from "./store";
 import { UnreadPicks } from "./UnreadPicks";
-import { StockField, widgetNeeds } from "./WidgetRows";
+import { widgetNeeds } from "./WidgetRows";
 import { addWidget, applyChoice, barWidgets, chosenChoice, pillWidget, previewInk, removeWidget, variantKey, widgetChoices, type Removable, type WidgetChoice } from "./widgets";
 import { widgetBody } from "./window/Widget";
 
@@ -59,9 +58,6 @@ const VARIANT_LABEL: Record<string, string> = {
   gauge: "Zeiger",
   dots: "Punkte",
   classic: "Klassisch",
-  coin: "Münze",
-  stock: "Aktie",
-  portfolio: "Depot",
   text: "Titelzeile",
   play: "Mit Wiedergabetaste",
   cover: "Cover und Tasten",
@@ -99,8 +95,6 @@ const VARIANT_LABEL: Record<string, string> = {
   hourly: "Nach Stunden",
   fullday: "Ganzer Tag",
   ahead: "Nächste Stunden",
-  thumb: "Vorschau",
-  keys: "Vorschau und Tasten",
   mrr: "MRR",
   visits: "Besuche",
   traffic: "Datenverkehr",
@@ -132,14 +126,12 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   date: "looks_one",
   world: "public",
   currency: "swap_horiz",
-  crypto: "show_chart",
   temps: "thermometer",
   bluetooth: "bluetooth",
   keepawake: "coffee",
   unread: "chat_bubble",
   screentime: "hourglass_top",
   timeline: "wb_twilight",
-  wallpaper: "image",
   revenue: "attach_money",
   cloudflare: "cloud",
 };
@@ -335,14 +327,7 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
         <KeyGuide service={id === "revenue" ? "stripe" : "cloudflare"} />
       </>
     );
-  return id === "crypto" ? (
-    <>
-      {radios}
-      <MarketOptions s={s} />
-    </>
-  ) : (
-    radios
-  );
+  return radios;
 }
 
 /** Each service's key: its name in Ridge's store and the three steps, where to make it, what it may read, where it goes in Ridge. */
@@ -398,28 +383,6 @@ function KeyGuide({ service }: { service: keyof typeof KEY_GUIDES }) {
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * Under the crypto widget's versions: the coin of the Coin version or the stock of the Stock version (both also in its row in Items),
- * and the range every version's line and change span.
- */
-function MarketOptions({ s }: { s: Settings }) {
-  const v = variantOf(s.taskbar.variants, "crypto");
-  return (
-    <div className="flex flex-wrap items-center gap-3 px-3 pb-3">
-      {v === "coin" && <Select value={s.taskbar.coin} options={CRYPTO_COINS.map((c) => ({ value: c, label: c }))} onChange={(coin) => setTaskbar({ coin })} width="w-24" />}
-      {v === "stock" && <StockField value={s.taskbar.stock} />}
-      <Segmented
-        id="market-range"
-        label={t("Zeitspanne")}
-        size="sm"
-        value={s.taskbar.marketRange}
-        onChange={(marketRange) => setTaskbar({ marketRange })}
-        options={MARKET_RANGES.map((r) => ({ value: r, label: t(RANGE_LABEL[r]) }))}
-      />
     </div>
   );
 }

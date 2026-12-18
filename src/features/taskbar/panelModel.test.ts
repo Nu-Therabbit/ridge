@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, CRYPTO_SIZE, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool, RECYCLE_SIZE, sysPanel, closes } from "./panelModel.ts";
+import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool, RECYCLE_SIZE, sysPanel, closes } from "./panelModel.ts";
 
 const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
-test("the thirteen widget tools open in the bar, and Wallpapers with the tools that run whole there", () => {
+test("the thirteen widget tools open in the bar, and the Calculator with the tools that run whole there", () => {
   for (const id of BAR_TOOLS) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of ["capture", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
   assert.equal(BAR_TOOLS.length, 13);
   assert.equal(BAR_TOOLS.at(-1), "screentime");
-  assert.ok(PANEL_TOOLS.includes("wallpapers") && opensInBar(tool("wallpapers")));
+  assert.ok(PANEL_TOOLS.includes("calc") && opensInBar(tool("calc")));
 });
 
 test("the same content toggles, another one takes its place", () => {
@@ -178,11 +178,11 @@ test("the six tools on saved stores and the Converter open in the panel too, the
   for (const id of saved) assert.equal(BAR_TOOLS.includes(id), false, id);
   // The full-screen tools and Find on screen, a page, stay in the notch.
   for (const id of ["capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(PANEL_TOOLS.length, 29);
+  assert.equal(PANEL_TOOLS.length, 27);
 });
 
 test("the pinned tools that work in the bar's window open in its panel too, with nothing of the notch's", () => {
-  const own = ["trading", "calc", "agents", "colour", "camera", "clipboard", "launcher", "recorder", "wallpapers"];
+  const own = ["calc", "agents", "colour", "camera", "clipboard", "launcher", "recorder"];
   for (const id of own) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of own) assert.equal(BAR_TOOLS.includes(id), false, id);
 });
@@ -201,7 +201,7 @@ test("the clock's panel has the notch send the calendar and the notices, as a to
   assert.equal(reportedTool({ kind: "clock" }), "calendar");
   assert.ok(BAR_TOOLS.includes(reportedTool({ kind: "clock" })!));
   assert.equal(reportedTool(tool("media")), "media");
-  for (const c of [{ kind: "tray" }, { kind: "apps" }, { kind: "quick" }, { kind: "disks" }, { kind: "search" }, { kind: "crypto" }, { kind: "recycle" }] as PanelContent[]) assert.equal(reportedTool(c), null, c.kind);
+  for (const c of [{ kind: "tray" }, { kind: "apps" }, { kind: "quick" }, { kind: "disks" }, { kind: "search" }, { kind: "recycle" }] as PanelContent[]) assert.equal(reportedTool(c), null, c.kind);
   assert.equal(reportedTool(undefined), null);
 });
 
@@ -220,15 +220,12 @@ test("the clock's panel keeps the calendar as tall as its own panel and shows it
   assert.equal(fitClock({ w: 1904, h: 413 }, 1).alone, true);
 });
 
-test("the search box and the crypto widget open small panels of the bar's own, which need nothing from the notch", () => {
-  for (const c of [{ kind: "search" }, { kind: "crypto" }] as PanelContent[]) {
-    assert.equal(opensInBar(c), true, c.kind);
-    assert.equal(panelKey(c), c.kind);
-    assert.equal(sameContent(c, { kind: "tray" }), false, c.kind);
-  }
-  assert.equal(sameContent({ kind: "crypto" }, tool("trading")), false);
+test("the search box opens a small panel of the bar's own, which needs nothing from the notch", () => {
+  const c: PanelContent = { kind: "search" };
+  assert.equal(opensInBar(c), true);
+  assert.equal(panelKey(c), "search");
+  assert.equal(sameContent(c, { kind: "tray" }), false);
   assert.deepEqual(SEARCH_SIZE, { w: 400, h: 460 });
-  assert.deepEqual(CRYPTO_SIZE, { w: 320, h: 196 });
 });
 
 test("a widget drags past 4 px with a mouse and 10 px with touch or a pen, so a tap that opens a panel never moves it", () => {

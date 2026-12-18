@@ -1,14 +1,13 @@
 import { demoOpen } from "../platform/native";
 import { bare, sampleAvatar } from "./showcase-data";
 import { media } from "../platform/media";
-import { mockAsk, mockDiscord, mockDownload, mockNotice, mockPrivacy, mockStatus, demoOffer, secrets } from "../platform/services";
+import { mockAsk, mockDiscord, mockDownload, mockNotice, mockPrivacy, mockStatus, demoOffer } from "../platform/services";
 import { settings, updateSettings, type Settings } from "../settings/store";
 import { nav, navigate } from "../notch/nav";
 import { pinned } from "../notch/useNotchState";
 import { findTab, pageTabs, tabs, type NotchTab } from "../notch/tabs";
 import { isLanguage, type Language } from "../i18n/core";
 import { language, t } from "../i18n";
-import { plugins, setPluginEnabled } from "../features/plugins/store";
 import { answerAsk, asks, dismissPop, history } from "../features/notices/store";
 import { dismissDownload } from "../features/downloads/store";
 import { saved } from "../features/capture/store";
@@ -70,7 +69,7 @@ const params = new URLSearchParams(location.search);
 
 /** The dock, in an order that shows the best first. Every tool is on, the Windows-only ones included. */
 const DEMO_TOOLS = [
-  "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather", "usage", "trading", "system",
+  "overview", "media", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather", "usage", "system",
   "calendar", "github", "leetcode", "discord", "notices", "capture", "recorder", "camera", "launcher", "water", "scratchpad",
 ];
 
@@ -100,8 +99,8 @@ export function startDemo() {
     openMode: pinOpen ? "click" : "hover",
     hoverDelay: "normal",
     setup: { done: true },
-    tools: [...DEMO_TOOLS.map((id) => ({ id, enabled: true })), ...s.tools.filter((x) => !DEMO_TOOLS.includes(x.id)).map((x) => ({ ...x, enabled: x.id.startsWith("plugin:") }))],
-    trading: { env: "live", base: "EUR" },
+    tools: [...DEMO_TOOLS.map((id) => ({ id, enabled: true })), ...s.tools.filter((x) => !DEMO_TOOLS.includes(x.id)).map((x) => ({ ...x, enabled: false }))],
+    currency: { base: "EUR" },
     weather: { name: "Amsterdam", lat: 52.37, lon: 4.89, auto: false },
     usage: { ...s.usage, cursor: true },
     github: { user: "andrealo20", repo: "" },
@@ -138,9 +137,6 @@ export function startDemo() {
       eyes: params.has("eyes"),
     },
   }));
-  // Keys the tools look for, so the portfolio shows its accounts.
-  void secrets.set("t212.key", "demo");
-  void secrets.set("kraken.key", "demo");
   // A focus timer already running, the way the closed row looks in use.
   timerActions.select("focus", 25 * 60);
   timerActions.start();
@@ -154,13 +150,6 @@ export function startDemo() {
       void import("./demoBar").then((m) => m.mountDemoBar());
     }
   }
-
-  // The sample plugin is installed (src/platform/services.ts); its tool is on once the list has been read.
-  const offPlugins = plugins.subscribe(() => {
-    if (!plugins.get().length) return;
-    offPlugins();
-    plugins.get().forEach((m) => setPluginEnabled(m.id, true));
-  });
 
   // Touch has no hover, and Tailwind's group-hover never applies there: the buttons that appear on hover (copy, delete, show) stay visible.
   if (coarse) {
@@ -186,7 +175,6 @@ export function startDemo() {
   settings.subscribe(state);
   language.subscribe(ready);
   language.subscribe(state);
-  plugins.subscribe(() => post({ event: "ready", tools: toolList() }));
   setTimeout(() => (post({ event: "ready", tools: toolList() }), state(true)), 0);
   if (params.has("open") || params.has("tool")) demoOpen(params.get("tool"));
 }

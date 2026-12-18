@@ -70,9 +70,6 @@ mod notify_wire;
 #[cfg(windows)]
 mod osd;
 mod picker;
-mod plugins;
-#[cfg(windows)]
-mod pomelo_engine;
 pub mod portable;
 mod ports;
 #[cfg(windows)]
@@ -104,11 +101,9 @@ mod taskbar;
 mod text_scale;
 mod timer_window;
 mod themes;
-mod trading;
 pub mod usage;
 mod mic;
 mod sharing;
-mod wallpaper;
 
 // The Mac's own versions of what the shared modules call into (src/macos/); the other Windows modules have no Mac
 // counterpart yet and their tools are hidden there.
@@ -159,9 +154,8 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Res
     std::fs::rename(&tmp, path)
 }
 
-/// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, above all
-/// not to a plugin page, which as the top frame would get the app's commands. Plugins run in their iframe (on Windows
-/// this check only sees the top frame; on a Mac it sees frames too, where plugins don't load anyway).
+/// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, where the
+/// page would get the app's commands.
 pub(crate) fn own_page(url: &tauri::Url) -> bool {
     match url.scheme() {
         "tauri" | "about" => true,
@@ -184,8 +178,8 @@ const SETTINGS_DENIED: &[&str] = &[
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
     "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
-    "taskbar_disk_scan", "taskbar_disk_scan_stop", "screentime_set", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
-    "wallpaper_pack_download", "wallpaper_pack_remove", "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
+    "taskbar_disk_scan", "taskbar_disk_scan_stop", "screentime_set",
+    "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
     "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
 ];
 
@@ -202,9 +196,9 @@ const SETTINGS_DENIED: &[&str] = &[
 /// (taskbar/recycle.rs), the map tiles under its Weather's rain map (map_tiles.rs), the drives of its disk space widget, opening one, ejecting one and its Scan now (taskbar/disks.rs), the window and group menus and the previews' order (taskbar/tasks.rs),
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
 /// tools in its panel read or do on a click, the Converter's public rates among them (`currency_rates`), and the pinned tools that run
-/// there whole: the Depot's accounts (never a key's value), Agents, Colour's picker, the Clipboard's history, the Launcher's
-/// apps, the Recorder (sound only, capture/mod.rs `capture_start`), Screen Time's days (`screentime_days`, never recording or deleting them) and Wallpapers'
-/// pictures, folder and download (wallpaper.rs). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
+/// there whole: which keys are stored (never a key's value), Agents, Colour's picker, the Clipboard's history, the Launcher's
+/// apps, the Recorder (sound only, capture/mod.rs `capture_start`) and Screen Time's days (`screentime_days`, never recording or
+/// deleting them). Its settings reach Rust only through the notch (`taskbar_apply`, `taskbar_auto_hide`,
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
 const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_hit_rects", "taskbar_windows", "taskbar_window", "taskbar_icons", "taskbar_release", "launcher_open", "launcher_icons",
@@ -228,13 +222,12 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
-    "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
+    "secret_has", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
     "clipboard_read", "clipboard_open_qr",
     "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
-    "screentime_days", "wallpaper_current", "wallpaper_list", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
-    "wallpaper_pack_download", "wallpaper_pack_remove",
+    "screentime_days",
 ];
 
 /// The notch window may call every command; the settings, timer, mirror and bar windows only what they need. Tauri lets every
@@ -358,14 +351,8 @@ pub fn restore_banners() {
 
 pub fn run() {
     let builder = tauri::Builder::default()
-        // A second launch doesn't open a second notch; it opens the settings of this one, or hands over its crest:// link.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _| {
-            #[cfg(windows)]
-            if pomelo_engine::link::handle(app, _args) {
-                return;
-            }
-            shell::second_launch(app)
-        }));
+        // A second launch doesn't open a second notch; it opens the settings of this one.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _| shell::second_launch(app)));
     // The Store build starts with Windows through its package (startup.rs) and only the Store may update it.
     #[cfg(not(feature = "store"))]
     let builder = builder
@@ -395,7 +382,6 @@ pub fn run() {
         .manage(FocusState::default())
         .manage(TrayItems::default())
         .manage(audio::AudioState::default())
-        .manage(trading::TradingState::default())
         .manage(rates::RatesState::default())
         .manage(usage::UsageState::default())
         .manage(display::DisplayState::default())
@@ -407,13 +393,6 @@ pub fn run() {
         .manage(cloudflare::WorkerStatsState::default())
         .manage(leetcode::LeetcodeState::default())
         .manage(calendar::CalendarState::default())
-        .manage(plugins::PluginsState::default())
-        // Plugin pages, each only from its own folder (plugins.rs).
-        .register_asynchronous_uri_scheme_protocol(plugins::SCHEME, |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            let webview = ctx.webview_label().to_string();
-            tauri::async_runtime::spawn_blocking(move || responder.respond(plugins::protocol(&app, &webview, &request)));
-        })
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             hit_test::set_hit_rect,
@@ -447,12 +426,7 @@ pub fn run() {
             audio::audio_levels,
             secrets::secret_set,
             secrets::secret_has,
-            trading::portfolio_fetch,
             rates::currency_rates,
-            trading::portfolio_coin,
-            trading::portfolio_stock,
-            trading::portfolio_record,
-            trading::portfolio_forget,
             usage::usage_fetch,
             usage::usage_tokens,
             #[cfg(windows)]
@@ -659,40 +633,6 @@ pub fn run() {
             translate::translate_download,
             translate::translate_remove,
             translate::translate_file,
-            #[cfg(windows)]
-            pomelo_engine::files_engine_status,
-            #[cfg(windows)]
-            pomelo_engine::files_engine_download,
-            #[cfg(windows)]
-            pomelo_engine::files_engine_remove,
-            #[cfg(windows)]
-            pomelo_engine::files_catalog,
-            #[cfg(windows)]
-            pomelo_engine::files_run,
-            #[cfg(windows)]
-            pomelo_engine::files_cancel,
-            #[cfg(windows)]
-            pomelo_engine::files_license,
-            #[cfg(windows)]
-            pomelo_engine::files_pick_folder,
-            #[cfg(windows)]
-            pomelo_engine::files_buy,
-            #[cfg(windows)]
-            pomelo_engine::files_engine_download_cancel,
-            #[cfg(windows)]
-            pomelo_engine::files_page,
-            #[cfg(windows)]
-            pomelo_engine::link::files_link_key,
-            #[cfg(windows)]
-            pomelo_engine::wheel::pomelo_wheel_set,
-            #[cfg(windows)]
-            pomelo_engine::wheel::pomelo_wheel_state,
-            #[cfg(windows)]
-            pomelo_engine::wheel::pomelo_wheel_open,
-            #[cfg(windows)]
-            pomelo_engine::wheel::pomelo_store_installed,
-            #[cfg(windows)]
-            pomelo_engine::wheel::pomelo_settings,
             phone_share::phone_share_start,
             phone_share::phone_share_stop,
             timer_window::timer_window_open,
@@ -900,14 +840,6 @@ pub fn run() {
             notices::notices_copy_code,
             backup::backup_save,
             backup::backup_open,
-            plugins::plugins_list,
-            plugins::plugins_pick,
-            plugins::plugins_stage,
-            plugins::plugins_commit,
-            plugins::plugins_discard,
-            plugins::plugins_remove,
-            plugins::plugins_storage,
-            plugins::plugins_fetch,
             portable::portable_info,
             portable::portable_check,
             portable::portable_install,
@@ -960,14 +892,6 @@ pub fn run() {
             native::glass_live_stop,
             #[cfg(target_os = "macos")]
             macos::colour::colour_pick,
-            wallpaper::wallpaper_current,
-            wallpaper::wallpaper_list,
-            wallpaper::wallpaper_set,
-            wallpaper::wallpaper_step,
-            wallpaper::wallpaper_fit,
-            wallpaper::wallpaper_folder,
-            wallpaper::wallpaper_pack_download,
-            wallpaper::wallpaper_pack_remove,
             agents::agents_list,
             mic::mic_mute,
             sharing::sharing_hide,
@@ -1045,9 +969,6 @@ pub fn run() {
             camera::install(&window);
             #[cfg(not(target_os = "linux"))]
             hit_test::spawn(app.handle().clone(), window.clone());
-            // Started by a crest:// link.
-            #[cfg(windows)]
-            pomelo_engine::link::handle(app.handle(), std::env::args().skip(1));
             #[cfg(windows)]
             display::spawn(app.handle().clone(), window);
             mirror::spawn(app.handle().clone());
@@ -1598,14 +1519,12 @@ mod tests {
         assert!(ok("taskbar", "focus_get") && ok("taskbar", "focus_set") && ok("taskbar", "quick_get") && ok("taskbar", "quick_radio"));
         assert!(ok("taskbar", "quick_dark") && ok("taskbar", "mic_mute") && ok("taskbar", "quick_power") && ok("taskbar", "web_search"));
         assert!(ok("notch", "quick_night_light") && ok("taskbar", "quick_night_light") && !ok("settings", "quick_night_light"));
-        // The bar's Converter and Calculator read the public reference rates themselves; the crypto widget's coin is the notch's.
+        // The bar's Converter and Calculator read the public reference rates themselves.
         assert!(ok("taskbar", "currency_rates") && ok("taskbar-1", "currency_rates"));
-        assert!(!ok("taskbar", "portfolio_coin") && ok("notch", "portfolio_coin"));
-        assert!(!ok("taskbar", "portfolio_stock") && ok("notch", "portfolio_stock"));
-        // The bar's Depot asks which keys are stored, reads the accounts with them and records its history, as the notch's does. It
-        // never stores, reads or forgets a key: that is the settings' (secret_set, portfolio_forget).
-        assert!(ok("taskbar", "secret_has") && ok("taskbar", "portfolio_fetch") && ok("taskbar", "portfolio_record") && ok("taskbar-1", "portfolio_fetch"));
-        assert!(!ok("taskbar", "secret_set") && !ok("taskbar", "portfolio_forget") && !ok("taskbar", "secret_get"));
+        // The bar asks which keys are stored; it never stores or reads one: that is the settings' (secret_set).
+        assert!(ok("taskbar", "secret_has") && !ok("taskbar", "secret_set") && !ok("taskbar", "secret_get"));
+        // Portfolio, Pomelo, plugins and Wallpapers are gone: the bar's allow-list no longer names their commands.
+        assert!(["portfolio_fetch", "portfolio_record", "wallpaper_current", "wallpaper_set", "files_run", "plugins_list"].iter().all(|c| !ok("taskbar", c)));
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
@@ -1685,11 +1604,6 @@ mod tests {
         assert!(ok("taskbar", "screentime_days") && ok("taskbar-1", "screentime_days") && ok("settings", "screentime_days"));
         assert!(!ok("taskbar", "screentime_set") && !ok("settings", "screentime_set") && ok("notch", "screentime_set"));
         assert!(!ok("taskbar", "screentime_clear") && ok("settings", "screentime_clear"));
-        // Wallpapers runs whole in the bar's panel; the settings window, which has no such page, changes nothing of the desktop.
-        assert!(ok("taskbar", "wallpaper_current") && ok("taskbar", "wallpaper_list") && ok("settings", "wallpaper_current") && ok("settings", "wallpaper_list"));
-        for c in ["wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder", "wallpaper_pack_download", "wallpaper_pack_remove"] {
-            assert!(ok("taskbar", c) && ok("taskbar-1", c) && ok("notch", c) && !ok("settings", c) && !ok("timer", c), "{c}");
-        }
         // The Unread widget's app icons: an icon is no data to keep from the bar.
         assert!(ok("taskbar", "notices_icon") && ok("taskbar-1", "notices_icon"));
         // The desktop's icons, ejecting a drive and the hotspot: the bars' Windows buttons, never the settings window's.
@@ -1715,7 +1629,7 @@ mod tests {
     fn windows_stay_on_crests_own_pages() {
         let ok = |u: &str| super::own_page(&u.parse().unwrap());
         assert!(ok("http://tauri.localhost/index.html") && ok("tauri://localhost/") && ok("about:blank"));
-        // A plugin page or a website dropped as a link.
+        // A page on another host or a website dropped as a link.
         assert!(!ok("http://crestplugin.localhost/hello/index.html"));
         assert!(!ok("https://example.com/") && !ok("file:///C:/Windows/") && !ok("http://tauri.localhost.example.com/"));
     }

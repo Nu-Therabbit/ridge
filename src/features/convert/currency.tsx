@@ -15,8 +15,8 @@ import { MAX_TARGETS, addTarget, convertMoney, currencies, pairOf, removeTarget,
 import { amountText, parseAmount } from "./parse";
 
 /*
- * Currencies at the central banks' reference rates (Frankfurter, the portfolio's source; Rust caches them for a minute). They are
- * asked for in the portfolio's base currency, so both share one cache, and any two others cross through that base. One amount on
+ * Currencies at the central banks' reference rates (Frankfurter; Rust caches them for a minute). They are asked for in the base
+ * currency (Settings → Tools → Converter), so every reader shares one cache, and any two others cross through that base. One amount on
  * top, in as many currencies as are listed under it (#87); a row's currency goes to the top with its value. The rows are put in order
  * by their handle, or by the arrows from the keyboard (#103), and keep it (moreTargets).
  */
@@ -42,7 +42,7 @@ export const moreTargets = createStore<string[]>([], { persist: "convert-currenc
 const ROW = 36, ROW_GAP = 4, EXTRA_ROWS = 4;
 
 export function CurrencyPanel() {
-  const base = effectiveBase(settings.use().trading.base);
+  const base = effectiveBase(settings.use().currency.base);
   const [rates, setRates] = useState<Rates | null>(null);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);

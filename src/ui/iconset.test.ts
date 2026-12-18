@@ -72,9 +72,9 @@ test("iconset.tsx redraws every mapped name from the Phosphor icon of that name"
   assert.deepEqual(missing, []);
 });
 
-test("Ridge's own icons have a Material Symbol too: memory, a board and a rising line", () => {
+test("Ridge's own icons have a Material Symbol too: memory and a board", () => {
   const own = [...read("icons.tsx").matchAll(/export const (\w+) = make\(/g)].map((m) => m[1]);
-  assert.deepEqual(Object.fromEntries(own.map((name) => [name, MATERIAL_NAMES[name]])), { RamIcon: "memory_alt", GpuIcon: "developer_board", DepotIcon: "trending_up" });
+  assert.deepEqual(Object.fromEntries(own.map((name) => [name, MATERIAL_NAMES[name]])), { RamIcon: "memory_alt", GpuIcon: "developer_board" });
   assert.match(read("icons.tsx"), /return material\(/);
 });
 

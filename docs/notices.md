@@ -85,9 +85,9 @@ crest-notify part deploy "Deploying v2" -i rocket -t 600
 | --- | --- |
 | `<id>` | 1 to 32 characters: lowercase letters, digits, `-` and `_` |
 | `[text]` | Up to 48 characters; the words after the id |
-| `-i`, `--icon <name>` | One of Crest's icons (the list is in [plugins.md](plugins.md#icons)); nothing is loaded from outside |
+| `-i`, `--icon <name>` | One of Crest's icons: `puzzle`, `star`, `heart`, `bell`, `clock`, `timer`, `calendar`, `cloud`, `sun`, `moon`, `chart`, `code`, `terminal`, `music`, `book`, `quote`, `globe`, `rocket`, `lightning`, `check`, `warning`, `flag`, `fire`, `coffee`, `game`, `build`, `bug`, `branch`, `download`, `upload`, `cpu`, `battery`, `wifi`, `money`, `cart`, `mail`, `chat`, `user`, `home` or `leaf`; nothing is loaded from outside |
 | `-p`, `--progress <0-100>` | A small bar after the text |
-| `-o`, `--open <tool>` | The tool a click opens: a tool id such as `timer`, `notices`, or `plugin:<id>` for a plugin; it only works while that tool is on |
+| `-o`, `--open <tool>` | The tool a click opens: a tool id such as `timer` or `notices`; it only works while that tool is on |
 | `-t`, `--ttl <seconds>` | Removes the part after that many seconds, at most a day |
 | `-c`, `--clear` | Removes the part |
 | `-s`, `--source <name>` | Shown as the tooltip |

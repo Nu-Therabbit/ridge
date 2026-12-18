@@ -3,7 +3,7 @@ import { ArrowLineUp, Plus, X } from "../../ui/iconset";
 import { isLinux, isMac, noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
-import { tabs, settingsTab, findTab, type NotchTab } from "../../notch/tabs";
+import { tabs, settingsTab, findTab } from "../../notch/tabs";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { t } from "../../i18n";
@@ -446,10 +446,8 @@ function ToolHotkeyRow({ id, adding, onStop }: { id: string; adding: boolean; on
 }
 
 function Panel() {
-  const { behavior: b, tools } = settings.use();
-  // The installed plugins' tools count too: those enabled and those with a saved size.
-  const plugins = [...tools.map((x) => x.id), ...Object.keys(b.sizes)].filter((id) => id.startsWith("plugin:")).map(findTab);
-  const all = [...new Map([...tabs, settingsTab, ...plugins].filter((x): x is NotchTab => !!x).map((x) => [x.id, x])).values()];
+  const { behavior: b } = settings.use();
+  const all = [...new Map([...tabs, settingsTab].map((x) => [x.id, x])).values()];
   const defs = Object.fromEntries(all.map((tab) => [tab.id, tab.size]));
   const quick = currentQuick(defs, b.sizes);
   return (
