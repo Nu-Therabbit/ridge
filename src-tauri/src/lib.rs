@@ -838,7 +838,10 @@ struct FocusState(Mutex<isize>);
 /// Closed → give focus back to the previous app, otherwise typing goes nowhere.
 #[cfg(windows)]
 #[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
+fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>, hit: State<'_, hit_test::HitState>) {
+    if focus && hit.blocks_keyboard() {
+        return;
+    }
     let Ok(own) = window.hwnd() else { return };
     let own = own.0 as isize;
     let foreground = unsafe { GetForegroundWindow() }.0 as isize;

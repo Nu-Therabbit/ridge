@@ -397,8 +397,14 @@ export function Notch() {
   const hoverOff = editing || focus || (passthroughOn && ptCfg.active) || ((asking || pop?.source === "windows") && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
   useEffect(
-    () => setPassthroughConfig(ptCfg.active, ptCfg.tripleClickExit, behavior.passthrough.holdKey),
-    [ptCfg.active, ptCfg.tripleClickExit, behavior.passthrough.holdKey],
+    () =>
+      setPassthroughConfig(
+        ptCfg.active,
+        ptCfg.tripleClickExit,
+        behavior.passthrough.holdKey,
+        passthroughOn && !behavior.passthrough.panelKeyboard,
+      ),
+    [ptCfg.active, ptCfg.tripleClickExit, behavior.passthrough.holdKey, passthroughOn, behavior.passthrough.panelKeyboard],
   );
   // Starting the resize mode from the settings closes the panel onto the closed shape it changes.
   useEffect(() => {

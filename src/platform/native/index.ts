@@ -188,8 +188,8 @@ export function setPassthrough(on: boolean) {
 }
 
 /** Pass-through and Focus mode hit-test config, plus the watched single hold key. */
-export function setPassthroughConfig(active: boolean, tripleClickExit: boolean, holdKey: string) {
-  if (isNative) void invoke("set_passthrough_config", { active, tripleClickExit, holdKey });
+export function setPassthroughConfig(active: boolean, tripleClickExit: boolean, holdKey: string, blockKeyboard = false) {
+  if (isNative) void invoke("set_passthrough_config", { active, tripleClickExit, holdKey, blockKeyboard });
 }
 
 /** Updates the tray menu's Mouse pass-through checkmark. */

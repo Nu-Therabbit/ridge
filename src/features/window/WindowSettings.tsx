@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLineUp, Plus, X } from "../../ui/iconset";
-import { holdKeyLabel, isAllowedHoldKey } from "../../notch/passthrough";
+import { holdKeyClashes, holdKeyLabel, isAllowedHoldKey } from "../../notch/passthrough";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { tabs, settingsTab, findTab } from "../../notch/tabs";
@@ -572,12 +572,23 @@ function Mouse() {
   const b = settings.use().behavior;
   const pt = b.passthrough;
   const setPt = (patch: Partial<typeof pt>) => updateBehavior({ passthrough: { ...pt, ...patch } });
+  const holdClashes = holdKeyClashes(pt.holdKey, b.hotkeys, activeToolHotkeys());
   return (
     <Group title={t("Maus")}>
       <Row icon="mouse" label={t("Mouse pass-through")} hint={t("Every click passes through the notch to the app below")}>
         <Switch label={t("Mouse pass-through")} checked={pt.enabled} onChange={(enabled) => setPt({ enabled })} />
       </Row>
-      <Row icon="keyboard" label={t("Hold key for pass-through")} hint={t("Watched without registering, so games still receive this key")}>
+      <Row
+        icon="keyboard"
+        label={t("Hold key for pass-through")}
+        hint={
+          holdClashes.length > 0 ? (
+            <span className="text-orange">{t("Overlapping Ridge shortcuts are paused while this hold key is set")}</span>
+          ) : (
+            t("Watched without registering, so games still receive this key")
+          )
+        }
+      >
         <HoldKeyBox value={pt.holdKey} onChange={(holdKey) => setPt({ holdKey })} />
       </Row>
       <Row icon="arrow_selector_tool" label={t("Shortcut-opened panel takes clicks")} hint={t("Clicks reach the notch when opened by a shortcut while pass-through is on")}>

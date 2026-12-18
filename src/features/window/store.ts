@@ -71,12 +71,17 @@ function applyHotkeys() {
   // The bar's search only with the bar on, and resting over a full-screen app or in gaming mode as Alt+1..6 do: those keep Alt+Space.
   const barSearch = s.taskbar.enabled && !hotkeysPaused(s.gaming.mode, fullscreen.get());
   const barTodo = todoOnBar(s.taskbar);
-  const key = `${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${h.passthrough}|${launcher.join()}|${JSON.stringify(tools)}`;
+  const holdKey = s.behavior.passthrough.holdKey.trim();
+  const key = `${paused}|${holdKey}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${h.passthrough}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
   const toolClash = toolConflicts(h, tools, launcher);
-  const send = (k: HotkeyKind) => (paused || clash[k] ? "" : normalize(k, h[k]));
+  const send = (k: HotkeyKind) => {
+    if (paused || clash[k]) return "";
+    const norm = normalize(k, h[k]);
+    return holdKey && norm === holdKey ? "" : norm;
+  };
   const config = {
     open: send("open"),
     hide: send("hide"),
@@ -86,7 +91,7 @@ function applyHotkeys() {
     search: barSearch ? send("search") : "",
     todoDone: barTodo ? send("todoDone") : "",
     passthrough: send("passthrough"),
-    tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
+    tools: paused ? [] : tools.filter(([id, keys]) => !toolClash[id] && (!holdKey || keys.trim() !== holdKey)).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };
   const wasPaused = paused;

@@ -91,18 +91,23 @@ export function effectivePassthrough(i: PassthroughInputs): boolean {
 
 /**
  * Toggles pass-through from the user's shortcut or tray menu:
- * - While a window rule alone holds pass-through on (`!userOn && ruleActive`), toggling overrides the rule off without changing `userOn`,
- *   or restores it if already overridden.
- * - Otherwise it flips `userOn` and clears any stale override.
+ * - If currently active (via switch, rule, or both), a single toggle turns pass-through OFF:
+ *   clears `userOn` and sets `ruleOverride = ruleActive` so even switch + rule together turn off in one click.
+ * - If currently overridden off under an active rule, restores the rule (`ruleOverride = false`).
+ * - Otherwise turns `userOn = true`.
  */
 export function togglePassthrough(s: { userOn: boolean; ruleActive: boolean; ruleOverride: boolean }): {
   userOn: boolean;
   ruleOverride: boolean;
 } {
-  if (!s.userOn && s.ruleActive) {
-    return { userOn: false, ruleOverride: !s.ruleOverride };
+  const activeWithoutHold = s.userOn || (s.ruleActive && !s.ruleOverride);
+  if (activeWithoutHold) {
+    return { userOn: false, ruleOverride: s.ruleActive };
   }
-  return { userOn: !s.userOn, ruleOverride: false };
+  if (s.ruleActive && s.ruleOverride) {
+    return { userOn: false, ruleOverride: false };
+  }
+  return { userOn: true, ruleOverride: false };
 }
 
 /** Clears the temporary rule override as soon as the window rule stops applying, restoring the user's own choice. */
@@ -132,4 +137,22 @@ export function hitTestConfig(args: {
 /** Whether a shortcut-opened panel may take keyboard focus. */
 export function panelTakesKeyboard(passthroughOn: boolean, panelKeyboard: boolean): boolean {
   return !passthroughOn || panelKeyboard;
+}
+
+/** Returns any Ridge or tool shortcut ids whose normalized binding is the same bare key as `holdKey`. */
+export function holdKeyClashes(
+  holdKey: string,
+  hotkeys: Record<string, string>,
+  toolHotkeys: readonly [string, string][] = [],
+): string[] {
+  const target = holdKey.trim();
+  if (!target) return [];
+  const clashes: string[] = [];
+  for (const [k, v] of Object.entries(hotkeys)) {
+    if (v.trim() === target) clashes.push(k);
+  }
+  for (const [id, v] of toolHotkeys) {
+    if (v.trim() === target) clashes.push(`tool:${id}`);
+  }
+  return clashes;
 }

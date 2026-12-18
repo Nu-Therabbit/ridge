@@ -92,6 +92,8 @@ pub struct HitState {
     triple_click_exit: AtomicBool,
     /// Optional Win32 VK code for a held-key pass-through (polled without registering so games keep the key).
     hold_vk: AtomicU16,
+    /// When true (`panelKeyboard == false` during pass-through), `keyboard_focus(true)` is ignored and `WS_EX_NOACTIVATE` is set.
+    block_keyboard: AtomicBool,
     /// Panel scale (the page's zoom) as f64 bits; 0 = 1.0.
     zoom: AtomicU64,
     /// The screen edge the notch hangs from, for the drop zone (see HitRect::grown).
@@ -109,6 +111,10 @@ impl HitState {
     /// The notch is kept open (its pin).
     pub(crate) fn kept_open(&self) -> bool {
         *self.pinned.lock().unwrap()
+    }
+
+    pub fn blocks_keyboard(&self) -> bool {
+        self.block_keyboard.load(Ordering::Relaxed)
     }
 
     pub fn set_edge(&self, edge: &str) {
@@ -140,11 +146,43 @@ pub fn set_passthrough(on: bool, state: State<'_, HitState>) {
     state.triple_click_exit.store(on, Ordering::Relaxed);
 }
 
+#[cfg(windows)]
+pub fn apply_no_activate(ex_style: isize, block: bool) -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE;
+    let bit = WS_EX_NOACTIVATE.0 as isize;
+    if block { ex_style | bit } else { ex_style & !bit }
+}
+
 #[tauri::command]
-pub fn set_passthrough_config(active: bool, triple_click_exit: bool, hold_key: String, state: State<'_, HitState>) {
+pub fn set_passthrough_config(
+    active: bool,
+    triple_click_exit: bool,
+    hold_key: String,
+    block_keyboard: bool,
+    window: WebviewWindow,
+    state: State<'_, HitState>,
+) {
     state.passthrough.store(active, Ordering::Relaxed);
     state.triple_click_exit.store(triple_click_exit, Ordering::Relaxed);
     state.hold_vk.store(vk_from_code(&hold_key), Ordering::Relaxed);
+    state.block_keyboard.store(block_keyboard, Ordering::Relaxed);
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER,
+        };
+        let hwnd = HWND(hwnd.0);
+        unsafe {
+            let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let next = apply_no_activate(cur, block_keyboard);
+            if next != cur {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+                let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+        }
+    }
 }
 
 /// Maps a DOM `KeyboardEvent.code` string to a Windows virtual-key code (0 when unset or unknown).
@@ -730,5 +768,15 @@ mod tests {
         assert!(!should_emit_focus_exit(false, true, true, true));
         assert!(!should_emit_focus_exit(true, true, false, true));
         assert!(!should_emit_focus_exit(true, true, true, false));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn apply_no_activate_toggles_ws_ex_noactivate_bit() {
+        use windows::Win32::UI::WindowsAndMessaging::{WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+        let base = WS_EX_TOOLWINDOW.0 as isize;
+        let blocked = apply_no_activate(base, true);
+        assert_ne!(blocked & (WS_EX_NOACTIVATE.0 as isize), 0);
+        assert_eq!(apply_no_activate(blocked, false), base);
     }
 }

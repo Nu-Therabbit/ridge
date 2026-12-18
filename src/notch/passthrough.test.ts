@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   effectivePassthrough,
   hitTestConfig,
+  holdKeyClashes,
   holdKeyLabel,
   isAllowedHoldKey,
   normalizePassthrough,
@@ -58,6 +59,15 @@ test("window rule restores user's own choice when rule stops applying", () => {
   assert.equal(effectivePassthrough({ userOn, ruleActive: true, ruleOverride: false, heldKey: false }), true);
   ruleOverride = onRuleChange(true, false, false);
   assert.equal(effectivePassthrough({ userOn, ruleActive: false, ruleOverride, heldKey: false }), true);
+
+  // Switch AND rule both active -> single toggle turns pass-through OFF immediately
+  ({ userOn, ruleOverride } = togglePassthrough({ userOn: true, ruleActive: true, ruleOverride: false }));
+  assert.equal(userOn, false);
+  assert.equal(ruleOverride, true);
+  assert.equal(effectivePassthrough({ userOn, ruleActive: true, ruleOverride, heldKey: false }), false);
+  // When rule stops afterwards, user's OFF choice remains
+  ruleOverride = onRuleChange(true, false, ruleOverride);
+  assert.equal(effectivePassthrough({ userOn, ruleActive: false, ruleOverride, heldKey: false }), false);
 });
 
 test("hitTestConfig ignores triple-click exit during pass-through and honors Focus mode otherwise", () => {
@@ -98,4 +108,12 @@ test("panelTakesKeyboard respects panelKeyboard option when pass-through is acti
   assert.equal(panelTakesKeyboard(false, false), true);
   assert.equal(panelTakesKeyboard(true, true), true);
   assert.equal(panelTakesKeyboard(true, false), false);
+});
+
+test("holdKeyClashes detects bare global shortcuts that overlap with holdKey", () => {
+  assert.deepEqual(
+    holdKeyClashes("F9", { open: "Ctrl+Alt+Space", hide: "F9", mic: "F10" }, [["timer", "F9"]]),
+    ["hide", "tool:timer"],
+  );
+  assert.deepEqual(holdKeyClashes("", { hide: "F9" }), []);
 });

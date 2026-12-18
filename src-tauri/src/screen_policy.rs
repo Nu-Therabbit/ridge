@@ -188,10 +188,11 @@ pub fn decide(rules: &Rules, foreground: (Context, &str, &str), background: Opti
         (Context::Desktop, Some(bg)) if rules.background => bg,
         _ => foreground,
     };
-    if gaming && context.is_fullscreen() {
+    let behavior = resolve(rules, context, name, path);
+    if gaming && context.is_fullscreen() && matches!(behavior, Behavior::Line | Behavior::Hide) {
         return Behavior::Normal;
     }
-    resolve(rules, context, name, path)
+    behavior
 }
 
 #[cfg(test)]
@@ -356,5 +357,8 @@ mod tests {
         assert_eq!(decide(&r, (Context::Maximized, "notepad", ""), None, false), Behavior::Passthrough);
         assert_eq!(decide(&r, (Context::Exclusive, "game", ""), None, false), Behavior::Passthrough);
         assert_eq!(decide(&r, (Context::Desktop, "explorer", ""), Some((Context::Maximized, "word", "")), false), Behavior::Passthrough);
+        // Gaming mode keeps full screen visible (overrides Line/Hide) but preserves Passthrough.
+        assert_eq!(decide(&r, (Context::Borderless, "game", ""), None, true), Behavior::Normal);
+        assert_eq!(decide(&r, (Context::Exclusive, "game", ""), None, true), Behavior::Passthrough);
     }
 }
