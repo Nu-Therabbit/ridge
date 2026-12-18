@@ -13,7 +13,8 @@ import {
   type Icon,
 } from "../../ui/iconset";
 import { settings, updateSettings } from "../../settings/store";
-import { weatherCooldownRemainingMs, weatherFreshMs, weatherRetryMs } from "../../settings/resources";
+import { weatherCooldownRemainingMs, weatherFreshMs } from "../../settings/resources";
+import { createInFlightDeduper, scheduleModeAwareRetry } from "./retry";
 import { lang, t } from "../../i18n";
 import type { Hue } from "../themes/hues";
 import { createStore } from "../../lib/store";
@@ -69,29 +70,20 @@ function today(): string {
 
 const RETRY_MS = 30_000;
 const failedAt = new Map<string, number>();
+const inFlight = createInFlightDeduper<Forecast>();
 
 function scheduleWeatherRetry(key: string, isActive: () => boolean, run: () => void): () => void {
-  let timer = 0;
-  let active = true;
-  const started = failedAt.get(key) ?? Date.now();
-  const schedule = (delay: number) => {
-    timer = window.setTimeout(() => {
-      timer = 0;
-      if (!active || !isActive()) return;
-      const left = weatherCooldownRemainingMs(failedAt.get(key) ?? started, Date.now(), RETRY_MS, settings.get().resourceMode);
-      if (left > 0) {
-        schedule(left);
-        return;
-      }
-      run();
-    }, delay);
-  };
-  const initial = weatherCooldownRemainingMs(started, Date.now(), RETRY_MS, settings.get().resourceMode);
-  schedule(initial > 0 ? initial : weatherRetryMs(RETRY_MS, settings.get().resourceMode));
-  return () => {
-    active = false;
-    window.clearTimeout(timer);
-  };
+  const fallbackStart = Date.now();
+  return scheduleModeAwareRetry<number>({
+    startedAt: () => failedAt.get(key) ?? fallbackStart,
+    isActive,
+    run,
+    baseRetryMs: RETRY_MS,
+    getMode: () => settings.get().resourceMode,
+    subscribeMode: (fn) => settings.subscribe(fn),
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (id) => window.clearTimeout(id),
+  });
 }
 
 export async function loadForecast(lat: number, lon: number, opts?: { bypassCooldown?: boolean }): Promise<Forecast> {
@@ -103,23 +95,27 @@ export async function loadForecast(lat: number, lon: number, opts?: { bypassCool
     if (lastGood.get()?.key !== key) lastGood.set({ key, at: hit.at, data: hit.data });
     return hit.data;
   }
+  const existing = inFlight.get(key);
+  if (existing) return existing;
   if (!opts?.bypassCooldown && weatherCooldownRemainingMs(failedAt.get(key), Date.now(), RETRY_MS, settings.get().resourceMode) > 0) {
     const saved = savedForecast(lastGood.get(), key, Date.now(), today());
     if (saved) return saved;
     throw new Error("weather-cooldown");
   }
-  try {
-    const data = await fetchForecast(lat, lon);
-    failedAt.delete(key);
-    cache.set(key, { at: Date.now(), data });
-    lastGood.set({ key, at: Date.now(), data });
-    return data;
-  } catch (e) {
-    failedAt.set(key, Date.now());
-    const saved = savedForecast(lastGood.get(), key, Date.now(), today());
-    if (saved) return saved;
-    throw e;
-  }
+  return inFlight.run(key, async () => {
+    try {
+      const data = await fetchForecast(lat, lon);
+      failedAt.delete(key);
+      cache.set(key, { at: Date.now(), data });
+      lastGood.set({ key, at: Date.now(), data });
+      return data;
+    } catch (e) {
+      failedAt.set(key, Date.now());
+      const saved = savedForecast(lastGood.get(), key, Date.now(), today());
+      if (saved) return saved;
+      throw e;
+    }
+  });
 }
 
 async function fetchForecast(lat: number, lon: number): Promise<Forecast> {
