@@ -9,7 +9,7 @@ export type PresetFields = Pick<Settings, "tools" | "closed" | "music">;
 export const PRESETS: Record<Exclude<PresetId, "custom">, { tools: string[]; parts: PartId[] }> = {
   music: { tools: ["overview", "media", "timer"], parts: ["title", "equalizer", "timer", "downloads"] },
   productivity: { tools: ["overview", "timer", "todos", "notes", "clipboard", "shelf", "convert", "weather"], parts: ["timer", "equalizer", "downloads"] },
-  ai: { tools: ["overview", "ask", "usage", "terminal"], parts: ["rings", "equalizer", "downloads"] },
+  ai: { tools: ["overview", "usage", "terminal"], parts: ["rings", "equalizer", "downloads"] },
 };
 
 /**

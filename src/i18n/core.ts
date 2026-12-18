@@ -83,13 +83,11 @@ export function translate(id: string, vars: Record<string, string | number> | un
 }
 
 /**
- * Rust's error texts (AI chat, files, sign-ins) arrive in German. Fixed ones are dictionary ids
+ * Rust's error texts (files, sign-ins, web requests) arrive in German. Fixed ones are dictionary ids
  * themselves; these carry a detail and map to an id with named placeholders.
  */
 const backendPatterns: [RegExp, string][] = [
-  [/^Unbekannter Anbieter: (.*)$/s, "Unbekannter Anbieter: {name}"],
   [/^Schlüssel abgelehnt \((\d+)\): (.*)$/s, "Schlüssel abgelehnt ({code}): {text}"],
-  [/^Nicht gefunden \(404\): Base-URL oder Modell prüfen\. (.*)$/s, "Nicht gefunden (404): Base-URL oder Modell prüfen. {text}"],
   [/^Fehler (\d+): (.*)$/s, "Fehler {code}: {text}"],
   [/^Keine Verbindung: (.*)$/s, "Keine Verbindung: {text}"],
   [/^Verbindung abgebrochen: (.*)$/s, "Verbindung abgebrochen: {text}"],

@@ -17,8 +17,8 @@ export interface ClipItem {
   copiedAt: number;
 }
 
-/** all = clipboard tool on, text = only Ask needs the latest text, off = neither. */
-export type ClipboardMode = "all" | "text" | "off";
+/** all = clipboard tool on, off = nothing is recorded. */
+export type ClipboardMode = "all" | "off";
 
 export interface ClipPreview {
   src: string;
@@ -60,7 +60,7 @@ function createNative(): ClipboardSource {
     void invoke<ClipItem[]>("clipboard_list").then(set);
     void listen<ClipItem[]>("clipboard://update", (e) => set(e.payload));
   };
-  // The notch keeps the history from the start, a bar's window from the first Clipboard or Ask in its panel (subscribe); another
+  // The notch keeps the history from the start, a bar's window from the first Clipboard in its panel (subscribe); another
   // window would load every thumbnail for nothing.
   // shortcut: a bar keeps the history until its page reloads; drop it as the panel closes if its memory ever shows.
   if (isNotchWindow) load();
@@ -138,8 +138,7 @@ function createMock(): ClipboardSource {
     remove: (id) => set(items.filter((i) => i.id !== id)),
     clear: () => set([]),
     mode(mode) {
-      const keep = (i: ClipItem) => mode === "all" || (mode === "text" && (i.kind === "text" || i.kind === "link"));
-      if (items.some((i) => !keep(i))) set(items.filter(keep));
+      if (mode === "off" && items.length) set([]);
     },
   };
 }

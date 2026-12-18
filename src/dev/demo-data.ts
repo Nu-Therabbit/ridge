@@ -1,8 +1,6 @@
 import type { Found } from "../features/now-playing/lrc";
 import type { Forecast, Place } from "../features/weather/store";
 import { MAP_COLS, MAP_ROWS, type RainMap } from "../features/weather/rain";
-import { t } from "../i18n";
-import { hasFixedWords } from "./asked";
 
 /*
  * Sample data for the try-it demo (src/dev/demo.ts). Loaded on demand, so it never reaches the app.
@@ -193,16 +191,3 @@ export const FOUND_LINES = [
   { text: "Invoice paid, thank you", monitor: 1, rect: { x: 700, y: 400, w: 280, h: 28 } },
 ];
 
-// ---------- Ask ----------
-
-/** Canned answers, picked by a word in the question; the demo calls no model. */
-export function demoAnswer(question: string): string {
-  const q = question.toLowerCase();
-  // The quick buttons send their prompt in the UI language, so they are matched by its fixed words.
-  const asked = (key: string) => hasFixedWords(question, t(key));
-  if (asked("Fasse kurz zusammen: {x}") || /summar/.test(q)) return "In short:\n\nRidge puts music, timers, notes and more in the notch, one hover away.\n\nDemo answer: in the app this comes from your own model.";
-  if (asked("Formuliere klarer um: {x}") || /(rephrase|rewrite|polish)/.test(q)) return "A clearer version:\n\nRidge keeps your tools one hover away: music, timers, notes and more, without another window.\n\nDemo answer: in the app this comes from your own model.";
-  if (asked("Übersetze auf {lang}: {x}") || /(translate|übersetz|traduc)/.test(q)) return "Here is a translation:\n\n\"The notch is a small place for big things.\"\n\nThis is a demo answer: in the app Ask sends your question to the model you set up, with your own key.";
-  if (/(regex|code|function|bug|rust|python|typescript|javascript)/.test(q)) return "A small example:\n\nconst clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));\n\nIn the app Ask can read what you copied and answer about it. This reply is canned for the demo.";
-  return "This is a demo reply: no model is called and nothing you type leaves this page.\n\nIn the app, Ask streams answers from Claude, ChatGPT, OpenRouter or any OpenAI-compatible endpoint, using your own API key, with adjustable reasoning effort. The clipboard buttons above summarize, rephrase or translate what you copied.";
-}

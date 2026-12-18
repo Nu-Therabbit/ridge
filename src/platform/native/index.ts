@@ -216,7 +216,7 @@ export function onTrayOpen(handler: (tab: string | null) => void): () => void {
  * false: focus goes back to the previous app if we still have it.
  */
 export function keyboardFocus(focus: boolean) {
-  // The notch's focus only: another window (the Vault's PIN entry in the settings) already has the keyboard.
+  // The notch's focus only: another window (a field in the settings) already has the keyboard.
   if (isNative && isNotchWindow) void invoke("keyboard_focus", { focus });
 }
 

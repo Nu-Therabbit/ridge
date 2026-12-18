@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic.ts";
+import { MAX_CHARS, joinLines, linesOf, plan, sourceOf, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -27,30 +27,28 @@ test("a short sentence is recognised, an unclear one asks for the language", () 
   assert.equal(sourceOf("xx", "Ciao"), null);
 });
 
-test("the local models come first, even with the provider on", () => {
-  assert.deepEqual(plan("Hallo Welt", "de", "en", have("de-en"), true), { kind: "local", pairs: [["de", "en"]] });
+test("the local models translate when they are on this PC", () => {
+  assert.deepEqual(plan("Hallo Welt", "de", "en", have("de-en")), { kind: "local", pairs: [["de", "en"]] });
   // Two languages other than English go through it, with both models.
-  assert.deepEqual(plan("Ciao", "it", "de", have("it-en", "en-de"), false), { kind: "local", pairs: [["it", "en"], ["en", "de"]] });
+  assert.deepEqual(plan("Ciao", "it", "de", have("it-en", "en-de")), { kind: "local", pairs: [["it", "en"], ["en", "de"]] });
 });
 
-test("a missing model is offered for download, or the provider translates once it is turned on", () => {
-  assert.deepEqual(plan("Ciao", "it", "de", have("it-en"), false), { kind: "download", pairs: [["it", "en"], ["en", "de"]], missing: 1 });
-  assert.deepEqual(plan("Ciao", "it", "de", none, false), { kind: "download", pairs: [["it", "en"], ["en", "de"]], missing: 2 });
+test("a missing model is offered for download, never sent elsewhere", () => {
+  assert.deepEqual(plan("Ciao", "it", "de", have("it-en")), { kind: "download", pairs: [["it", "en"], ["en", "de"]], missing: 1 });
+  assert.deepEqual(plan("Ciao", "it", "de", none), { kind: "download", pairs: [["it", "en"], ["en", "de"]], missing: 2 });
   // The engine missing with the models there: a download brings it.
-  assert.equal(plan("Hallo", "de", "en", { engine: false, pairs: have("de-en").pairs }, false).kind, "download");
-  assert.deepEqual(plan("Ciao", "it", "de", none, true), { kind: "provider", from: "it" });
+  assert.equal(plan("Hallo", "de", "en", { engine: false, pairs: have("de-en").pairs }).kind, "download");
 });
 
-test("an unclear language goes to the provider when it is on, otherwise the user picks it", () => {
-  assert.deepEqual(plan("Ciao", null, "en", have("it-en"), true), { kind: "provider", from: null });
-  assert.deepEqual(plan("Ciao", null, "en", have("it-en"), false), { kind: "pick" });
+test("an unclear language is the user's to pick", () => {
+  assert.deepEqual(plan("Ciao", null, "en", have("it-en")), { kind: "pick" });
 });
 
 test("nothing to do for an empty text, the same language, or a text over the limit", () => {
-  assert.equal(plan("  \n ", "de", "en", have("de-en"), true).kind, "empty");
-  assert.equal(plan("Hello", "en", "en", have(), true).kind, "same");
-  assert.equal(plan("a".repeat(MAX_CHARS), "de", "en", have("de-en"), false).kind, "local");
-  assert.equal(plan("a".repeat(MAX_CHARS + 1), "de", "en", have("de-en"), true).kind, "too-long");
+  assert.equal(plan("  \n ", "de", "en", have("de-en")).kind, "empty");
+  assert.equal(plan("Hello", "en", "en", have()).kind, "same");
+  assert.equal(plan("a".repeat(MAX_CHARS), "de", "en", have("de-en")).kind, "local");
+  assert.equal(plan("a".repeat(MAX_CHARS + 1), "de", "en", have("de-en")).kind, "too-long");
 });
 
 test("lines go to the models without the empty ones and come back in their place", () => {
@@ -59,10 +57,4 @@ test("lines go to the models without the empty ones and come back in their place
   assert.deepEqual(lines, ["Hallo", "Wie geht's?"]);
   assert.deepEqual(at, [0, 2]);
   assert.equal(joinLines(text, at, ["Hello", "How are you?"]), "Hello\n\nHow are you?\n");
-});
-
-test("the provider is told the languages and to answer with the translation only", () => {
-  assert.match(providerPrompt("it", "de"), /from Italian into German\./);
-  assert.match(providerPrompt(null, "ja"), /message into Japanese\./);
-  assert.match(providerPrompt(null, "ja"), /translation only/);
 });

@@ -19,8 +19,7 @@ import { closePanel } from "../panel";
 import { answerHit, needsRates } from "../search/answers";
 import { appHits, toolHits, toolLabel, widgetHits } from "../search/catalog";
 import { fileHits, latestSearch } from "../search/files";
-import { askIntent, askReadyNow } from "../search/askIntent";
-import { AI_SETTINGS, aiSetupHit, arrange, keepSelected, settingsSearchHit, understandHit, webOrPathHit, type Hit, type HitIcon, type SearchAction } from "../search/model";
+import { arrange, keepSelected, settingsSearchHit, webOrPathHit, type Hit, type HitIcon } from "../search/model";
 import { RECENT_KEY, readRecent, remember, type Recent } from "../search/recent";
 import { runAction, type RunOutcome } from "../search/run";
 import { SearchGlow } from "./SearchGlow";
@@ -33,7 +32,6 @@ const GLYPHS: Record<Extract<HitIcon, { glyph: string }>["glyph"], Icon> = {
   calc: Calculator,
   clock: Clock,
   setting: SlidersHorizontal,
-  sparkle: Sparkle,
   web: Globe,
   gear: GearSix,
   path: FolderOpen,
@@ -73,23 +71,10 @@ export function SearchPanel() {
   const [files, setFiles] = useState<{ q: string; found: FoundFile[] }>({ q: "", found: [] });
   const [sel, setSel] = useState(-1);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
-  const [askOn, setAskOn] = useState(false);
-  const [thinking, setThinking] = useState(false);
   const [recent, setRecent] = useState(loadRecent);
   // The names the search reads in every one of Ridge's languages; English alone until they are in.
   const [everyLanguage, setEveryLanguage] = useState<Map<string, string[]> | null>(null);
-  const asking = useRef<AbortController | null>(null);
   const list = useRef<HTMLDivElement>(null);
-
-  // Capisci only with Ask set up; a question still out stops when the panel closes.
-  useEffect(() => {
-    let live = true;
-    void askReadyNow().then((on) => live && setAskOn(on));
-    return () => {
-      live = false;
-      asking.current?.abort();
-    };
-  }, []);
 
   // The Launcher's list as the Launcher shows it (mergeApps: no uninstallers, no exe twice), read at each opening; Rust caches it.
   useEffect(() => {
@@ -159,12 +144,11 @@ export function SearchPanel() {
         ...settingHits(query, { ...names, themes }),
         ...widgetHits(query, widgets, s.taskbar.zones, names),
         ...(files.q === query ? fileHits(files.found, query) : []),
-        askOn ? understandHit(query.trim(), t) : aiSetupHit(query.trim(), t),
         settingsSearchHit(query.trim(), t),
         webOrPathHit(query, t),
       ].filter((h): h is Hit => h !== null),
     );
-  }, [query, apps, rates, s, engine, zones, files, askOn, everyLanguage]);
+  }, [query, apps, rates, s, engine, zones, files, everyLanguage]);
 
   // A new list starts on its best row, unless a row was picked with the arrows or the pointer and is still there (files arrive
   // late: Enter must run what was picked). The selected row stays in view.
@@ -212,23 +196,8 @@ export function SearchPanel() {
   const run = async (i: number, alt = false) => {
     const action = alt ? hits[i]?.alt : hits[i]?.action;
     if (!action) return;
-    keepRecent({ text: query, ai: action.do === "understand" });
-    if (action.do === "understand") return understand(action);
+    keepRecent({ text: query });
     show(await runAction(action, engine));
-  };
-  // Capisci: Ask says what the sentence means, and it runs as if its row had been picked, with the same limits and Rückgängig.
-  const understand = async (action: Extract<SearchAction, { do: "understand" }>) => {
-    asking.current?.abort();
-    const stop = new AbortController();
-    asking.current = stop;
-    setOutcome(null);
-    setThinking(true);
-    const answer = await askIntent(action.text, apps, stop.signal);
-    if (stop.signal.aborted) return;
-    setThinking(false);
-    if ("error" in answer) return setOutcome({ error: answer.error });
-    if (!answer.action) return setOutcome({ error: t("Das habe ich nicht verstanden") });
-    show(await runAction(answer.action, engine));
   };
   const keepRecent = (r: Recent) => {
     const next = remember(recent, r);
@@ -310,29 +279,11 @@ export function SearchPanel() {
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-fill-2 text-label-2">
                         <Clock size={14} weight="bold" />
                       </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-footnote text-label">{r.text}</span>
-                        {r.ai && <span className="block truncate text-caption text-label-3">{t("Mit KI")}</span>}
-                      </span>
+                      <span className="min-w-0 flex-1 truncate text-footnote text-label">{r.text}</span>
                     </button>
                   ))}
                 </div>
               </>
-            )}
-            {!askOn && (
-              // Capisci needs a provider set up in Ask: this takes to its page, where the API key goes.
-              <button
-                type="button"
-                className="pressable mb-1 flex items-center gap-2.5 rounded-[10px] bg-fill-2 p-2.5 text-left"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void runAction(AI_SETTINGS, engine).then(show)}
-              >
-                <Sparkle size={18} weight="fill" className="shrink-0 text-accent material:text-primary" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-footnote font-medium text-label">{t("KI einschalten")}</span>
-                  <span className="block text-caption text-label-3">{t("Versteht Sätze in jeder Sprache: Anbieter und API-Schlüssel wählen")}</span>
-                </span>
-              </button>
             )}
             <p className="text-caption text-label-3">{t("Probier")}</p>
             <div className="flex flex-wrap gap-1.5">
@@ -357,11 +308,8 @@ export function SearchPanel() {
             setQuery(v);
             setOutcome(null);
             chosen.current = null;
-            // New text: a question still out to Ask no longer fits it.
-            asking.current?.abort();
-            setThinking(false);
           }}
-          placeholder={t("Apps, Dateien, Widgets, Rechnungen, oder sag Ridge, was es tun soll")}
+          placeholder={t("Apps, Dateien, Widgets, Rechnungen und Einstellungen")}
           width="flex-1"
           autoFocus
           invalid={!!outcome?.error}
@@ -380,8 +328,7 @@ export function SearchPanel() {
       </div>
       <p role="status" className={`flex h-4 min-w-0 items-center gap-1.5 text-caption ${outcome?.error ? "text-red" : "text-label-3"}`}>
         {outcome?.done && <Check size={12} weight="bold" className="shrink-0" />}
-        {thinking && <Sparkle size={12} weight="bold" className="shrink-0" />}
-        <span className="truncate">{thinking ? t("Ask denkt nach…") : (outcome?.error ?? outcome?.done ?? "")}</span>
+        <span className="truncate">{outcome?.error ?? outcome?.done ?? ""}</span>
         {outcome?.undo && (
           <button type="button" className="pressable ml-auto shrink-0 font-medium text-accent hover:underline material:text-primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void undo()}>
             {t("Rückgängig")}

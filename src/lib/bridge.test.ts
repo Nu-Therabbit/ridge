@@ -151,6 +151,8 @@ test("only the known actions reach the notch", () => {
   sendAction(bus, { kind: "refresh", what: "github", force: true });
   bus.emit("bridge://action", { kind: "deleteEverything" });
   bus.emit("bridge://action", { kind: "refresh", what: "vault" });
+  // Vault is gone: its lock is refused like any other unknown action.
+  bus.emit("bridge://action", { kind: "lockVault" });
   assert.deepEqual(ran, [{ kind: "refresh", what: "github", force: true }]);
 });
 
@@ -161,14 +163,6 @@ test("a notices status check reaches the notch", () => {
   onActions(bus, (a) => ran.push(a));
   sendAction(bus, { kind: "refresh", what: "notices" });
   assert.deepEqual(ran, [{ kind: "refresh", what: "notices" }]);
-});
-
-test("a vault lock reaches the notch", () => {
-  const bus = memoryBus();
-  const ran: unknown[] = [];
-  onActions(bus, (a) => ran.push(a));
-  sendAction(bus, { kind: "lockVault" });
-  assert.deepEqual(ran, [{ kind: "lockVault" }]);
 });
 
 test("the bar's requests reach the notch field for field, and nothing in a wrong shape does", () => {
@@ -205,12 +199,11 @@ test("closing_the_settings_window_resumes_hotkeys", () => {
   assert.ok(settingsClosedActions().some((a) => a.kind === "pauseHotkeys" && a.on === false));
 });
 
-test("closing the settings window locks the vault and reads again what the window may have changed", () => {
-  // A closed window runs no React cleanup and no loop of its own: the vault it unlocked, a translation pair or a plugin it
-  // was installing are settled here.
+test("closing the settings window reads again what the window may have changed", () => {
+  // A closed window runs no React cleanup and no loop of its own: a translation pair or a plugin it was installing are
+  // settled here.
   assert.deepEqual(settingsClosedActions(), [
     { kind: "pauseHotkeys", on: false },
-    { kind: "lockVault" },
     { kind: "refresh", what: "offline" },
     { kind: "refresh", what: "plugins" },
   ]);

@@ -23,14 +23,13 @@ const hints: Record<UsageId, string> = {
 };
 
 /**
- * Key sources and their Credential Manager entry; OpenRouter shares the AI chat's key. Claude's is optional: the
+ * Key sources and their Credential Manager entry; OpenRouter's keeps the name it had beside the removed AI chat. Claude's is optional: the
  * claude.ai session key, for people with only the desktop app (usage.rs `fetch_claude_web`).
  */
 const keys: Partial<Record<UsageId, SecretName>> = { claude: "usage.claude-web", openrouter: "ai.openrouter", deepseek: "usage.deepseek", zai: "usage.zai" };
 
 const keyHints: Partial<Record<UsageId, string>> = {
   claude: "Ohne Claude Code, oder solange dessen Anmeldung zu viele Anfragen meldet: der Cookie sessionKey von claude.ai. Er gibt Zugriff auf dein Konto und bleibt auf diesem Gerät",
-  openrouter: "Derselbe Schlüssel wie im AI-Chat",
 };
 
 /** The AI usage cards: drag (or Alt+arrows) to reorder, switch to add or remove, pencil to rename. Keys for the API-key sources below. */

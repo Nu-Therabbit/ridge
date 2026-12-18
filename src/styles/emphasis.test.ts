@@ -37,9 +37,7 @@ test("a primary fill never carries black ink, and notch-coloured ink gives way t
 });
 
 test("chosen branches sit on the secondary container", () => {
-  // The Stop button is a neutral icon button, not a chosen branch.
-  const stop = (file: string, line: string) => file === "features/ask/AskView.tsx" && line.includes('aria-label={t("Stopp")}');
-  assert.deepEqual(lines(/bg-fill-3 text-label(?![-a-zA-Z])/, stop), []);
+  assert.deepEqual(lines(/bg-fill-3 text-label(?![-a-zA-Z])/), []);
   const pills = files.flatMap(({ file, code }) =>
     [...code.matchAll(/<(?:motion\.)?span\b[^>]*>/g)].filter((m) => m[0].includes("layoutId") && m[0].includes("bg-fill-3")).map((m) => `${file}: ${m[0]}`),
   );
@@ -54,7 +52,6 @@ test("every key cap takes Material's shape", () => {
 
 test("the filled buttons drawn in place round their corners on press", () => {
   const buttons: [string, string][] = [
-    ["features/ask/AskView.tsx", 'aria-label={t("Senden")}'],
     ["features/todos/TodosView.tsx", "onClick={save}"],
     ["notch/ClosedResize.tsx", "onClick={() => closedEdit.set(false)}"],
   ];

@@ -16,7 +16,7 @@ export interface LyricLine {
   text: string;
   /** Only when the source times each word (enhanced LRC). */
   words?: LyricWord[];
-  /** From the source or the Ask provider, only when it differs from the text. */
+  /** From the source, only when it differs from the text. */
   translation?: string;
   /** Latin letters for Japanese, Chinese and Korean, from the source or made offline. */
   roman?: string;

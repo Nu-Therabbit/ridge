@@ -7,7 +7,7 @@ import { saved } from "../features/capture/store";
 import { finishedDownload } from "../features/downloads/store";
 
 /** Tools in the dock during the showcase, in this order. */
-const SHOWCASE_TOOLS = ["overview", "media", "discord", "trading", "ask", "convert", "clipboard", "vault", "timer", "weather", "shelf"];
+const SHOWCASE_TOOLS = ["overview", "media", "discord", "trading", "convert", "clipboard", "timer", "weather", "shelf"];
 
 /**
  * Browser only (`?showcase`): English UI, a curated dock and a demo depot key.
@@ -24,7 +24,6 @@ export function startShowcase() {
     ],
     trading: { env: "live", base: "EUR" },
     weather: { name: "Amsterdam", lat: 52.37, lon: 4.89, auto: false },
-    ask: { provider: "anthropic", configs: { ...s.ask.configs, anthropic: { model: "Claude Opus 5.5", effort: "high", baseUrl: "" } } },
   }));
   void secrets.set("t212.key", "showcase");
   navigate("overview");

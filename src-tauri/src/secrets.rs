@@ -12,7 +12,7 @@ use windows::Win32::Security::Credentials::{
 };
 
 /// Allowed names, so the frontend can't create arbitrary entries.
-const ALLOWED: &[&str] = &["t212.key", "t212.secret", "ai.anthropic", "ai.openai", "ai.openrouter", "ai.gemini", "ai.custom", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web", "github.token", "stripe.key", "cloudflare.token", "kraken.key", "kraken.secret", "coinbase.key", "coinbase.secret", "binance.key", "binance.secret", "bitpanda.key", "etoro.key", "etoro.user", "ibkr.token", "ibkr.query"];
+const ALLOWED: &[&str] = &["t212.key", "t212.secret", "ai.openrouter", "discord.secret", "discord.token", "usage.deepseek", "usage.zai", "usage.claude-web", "github.token", "stripe.key", "cloudflare.token", "kraken.key", "kraken.secret", "coinbase.key", "coinbase.secret", "binance.key", "binance.secret", "bitpanda.key", "etoro.key", "etoro.user", "ibkr.token", "ibkr.query"];
 
 const PREFIX: &str = "Ridge/";
 
@@ -128,15 +128,15 @@ mod tests {
 
     #[test]
     fn targets_use_the_ridge_prefix() {
-        assert_eq!(target_name("ai.openai").unwrap(), "Ridge/ai.openai");
+        assert_eq!(target_name("ai.openrouter").unwrap(), "Ridge/ai.openrouter");
         assert_eq!(target_name("discord.token").unwrap(), "Ridge/discord.token");
         assert_eq!(target_name("calendar.k3x9a").unwrap(), "Ridge/calendar.k3x9a");
     }
 
     #[test]
     fn unknown_names_are_rejected() {
-        assert!(target_name("ai.other").is_err());
-        assert!(target_name("Notch/ai.openai").is_err());
+        assert!(target_name("ai.other").is_err() && target_name("ai.openai").is_err());
+        assert!(target_name("Notch/ai.openrouter").is_err());
         assert!(target_name("").is_err());
         assert!(target_name("calendar.").is_err());
         assert!(target_name("calendar.A/b").is_err());

@@ -214,7 +214,7 @@ function SearchBoxRow({ s }: { s: Settings }) {
   const surface = usePreviewSurface(s);
   return (
     <div>
-      <Row icon={SYS_SYMBOL.searchbox} label={t(SYS_INFO.searchbox.label)} hint={t("Apps, Dateien, Rechnungen und Einstellungen, mit KI auf Wunsch")}>
+      <Row icon={SYS_SYMBOL.searchbox} label={t(SYS_INFO.searchbox.label)} hint={t("Apps, Dateien, Widgets, Rechnungen und Einstellungen")}>
         <AddRemove id="sys:searchbox" on={on} />
       </Row>
       <div className="flex flex-wrap gap-3 px-3 pb-3">

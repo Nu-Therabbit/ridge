@@ -3,14 +3,11 @@ import { ArrowsLeftRight, Check, Copy, Trash, X } from "../../ui/iconset";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { createStore } from "../../lib/store";
 import { isMac, isNative } from "../../platform/native";
-import { settings, updateSettings } from "../../settings/store";
+import { settings } from "../../settings/store";
 import { Button, Select } from "../../ui/controls";
-import { lang, locale, t, tBackend } from "../../i18n";
+import { lang, locale, t } from "../../i18n";
 import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/offlineEngine";
-import { providerInfo, streamChat } from "../ask/providers";
-import { askReady } from "../taskbar/search/understand";
-import { secrets } from "../../platform/services";
-import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { LANGS, MAX_CHARS, joinLines, linesOf, plan, sourceOf, targetOf } from "./logic";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -33,7 +30,7 @@ draft.set((d) => ({
 }));
 
 /** The last translation and what it was made from, so reopening the tool does not translate the same text again. */
-const result = createStore<{ key: string; text: string; via: "local" | "provider" | null }>({ key: "", text: "", via: null });
+const result = createStore<{ key: string; text: string }>({ key: "", text: "" });
 
 /** A pause after the last keystroke before the local models translate on their own. */
 const AUTO_MS = 600;
@@ -60,18 +57,8 @@ export function TranslateView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<"busy" | "failed" | null>(null);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
-  const [askOn, setAskOn] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const run = useRef<AbortController | null>(null);
-
-  const ask = s.ask;
-  useEffect(() => {
-    let live = true;
-    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, ask.configs[ask.provider], key)));
-    return () => {
-      live = false;
-    };
-  }, [ask]);
 
   useEffect(() => {
     area.current?.focus({ preventScroll: true });
@@ -80,40 +67,28 @@ export function TranslateView() {
 
   const to = targetOf(pickedTo, s.translate.target, lang());
   const from = sourceOf(pickedFrom, text);
-  const useProvider = s.translate.provider && askOn;
-  const p = plan(text, from, to, status, useProvider);
+  const p = plan(text, from, to, status);
   const key = `${from ?? "auto"}|${to}|${text}`;
 
   const translate = async () => {
-    if (p.kind !== "local" && p.kind !== "provider") return;
+    if (p.kind !== "local") return;
     run.current?.abort();
     const stop = (run.current = new AbortController());
     setBusy(true);
     setError(null);
     try {
-      if (p.kind === "local") {
-        const { lines, at } = linesOf(text);
-        const out = await translateOffline(p.pairs, lines);
-        if (!stop.signal.aborted) result.set({ key, text: joinLines(text, at, out), via: "local" });
-      } else {
-        let reply = "";
-        result.set({ key, text: "", via: "provider" });
-        const config = { ...ask.configs[ask.provider], effort: "off" as const };
-        await streamChat(ask.provider, config, [{ role: "user", content: text }], (d) => {
-          reply += d;
-          result.set({ key, text: reply, via: "provider" });
-        }, stop.signal, providerPrompt(p.from, to));
-      }
-    } catch (e) {
+      const { lines, at } = linesOf(text);
+      const out = await translateOffline(p.pairs, lines);
+      if (!stop.signal.aborted) result.set({ key, text: joinLines(text, at, out) });
+    } catch {
       if (stop.signal.aborted) return;
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg === "no-key" ? t("Kein API-Schlüssel für {p}, in den Einstellungen eintragen.", { p: t(providerInfo[ask.provider].label) }) : p.kind === "local" ? t("Übersetzung fehlgeschlagen") : tBackend(msg));
+      setError(t("Übersetzung fehlgeschlagen"));
     } finally {
       if (run.current === stop) setBusy(false);
     }
   };
 
-  // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
+  // The local models translate by themselves a moment after typing stops.
   useEffect(() => {
     if (p.kind !== "local" || done.key === key) return;
     const timer = window.setTimeout(() => void translate(), AUTO_MS);
@@ -183,15 +158,10 @@ export function TranslateView() {
                 {t("Laden")}
               </Button>
             )}
-            {askOn && (
-              <Button disabled={loading === "busy"} onClick={() => updateSettings((cur) => ({ translate: { ...cur.translate, provider: true } }))}>
-                {t("Mit {p} übersetzen", { p: t(providerInfo[ask.provider].label) })}
-              </Button>
-            )}
           </>
         );
       default:
-        return done.via === "provider" && shown ? <span className="truncate">{t("Übersetzt von {p}", { p: t(providerInfo[ask.provider].label) })}</span> : null;
+        return null;
     }
   })();
 
@@ -255,7 +225,7 @@ export function TranslateView() {
         <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
           {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>
-        <Button primary disabled={busy || (p.kind !== "local" && p.kind !== "provider")} onClick={() => void translate()}>
+        <Button primary disabled={busy || p.kind !== "local"} onClick={() => void translate()}>
           <span title={`${isMac ? "Cmd" : t("Strg")} + Enter`}>{t("Übersetzen")}</span>
         </Button>
       </div>

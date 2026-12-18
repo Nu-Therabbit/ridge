@@ -32,7 +32,7 @@ test("each preset switches exactly its tools and parts", () => {
   assert.deepEqual(partsOn(prod), ["timer", "equalizer", "downloads"]);
   assert.equal(prod.music.titleLyrics, false);
   const ai = applyPreset(base, "ai", base);
-  assert.deepEqual(enabled(ai), ["overview", "ask", "usage", "terminal"]);
+  assert.deepEqual(enabled(ai), ["overview", "usage", "terminal"]);
   assert.deepEqual(partsOn(ai), ["rings", "equalizer", "downloads"]);
 });
 
