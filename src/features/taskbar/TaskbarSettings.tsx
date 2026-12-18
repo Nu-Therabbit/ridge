@@ -21,7 +21,8 @@ import { normalizeFavorites } from "../launcher/apps";
 import { activeTheme, darkInk } from "../themes/store";
 import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../themes/ThemeSettings";
 import { barVeil, themeVeils } from "./look";
-import { EDGE_GAP, fitIcon, HEIGHT, ICON, moveItem, PADDING, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
+import { magnify as magnifyAt } from "./look";
+import { EDGE_GAP, fitIcon, HEIGHT, ICON, MAGNIFY_SCALE, MAGNIFY_SPREAD, moveItem, PADDING, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
 import { demoBarOffered, setTaskbar } from "./store";
 import { coexistencePaused } from "../coexistence/store";
 import { AddSys, AddTool, AddWidget, WidgetOptions } from "./WidgetRows";
@@ -461,7 +462,7 @@ export function TaskbarApps() {
  * Colours, theme and the glass's sliders are the ones of Notch → Themes.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify, magnifyScale, magnifySpread } = settings.use().taskbar;
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
@@ -523,6 +524,14 @@ export function TaskbarLook() {
       <Row icon="zoom_in" label={t("Symbole unter dem Zeiger vergrößern")} hint={t("Ausgeschaltet heben sich die Symbole nur ein wenig an, wie wenn das System Animationen ausschaltet")}>
         <Switch label={t("Symbole unter dem Zeiger vergrößern")} checked={magnify} onChange={(on) => setTaskbar({ magnify: on })} />
       </Row>
+      {magnify && (
+        // One child: Group draws a divider between its children.
+        <div>
+          <MagnifyPreview scale={magnifyScale} spread={magnifySpread} />
+          <FractionRow icon="fullscreen" label={t("Magnified size")} value={magnifyScale} range={MAGNIFY_SCALE} step={0.05} unit="×" onChange={(magnifyScale) => setTaskbar({ magnifyScale })} />
+          <FractionRow icon="swap_horiz" label={t("Magnified neighbours")} value={magnifySpread} range={MAGNIFY_SPREAD} step={0.25} unit={` ${t("icons")}`} onChange={(magnifySpread) => setTaskbar({ magnifySpread })} />
+        </div>
+      )}
       {/* One child: Group draws a divider between its children. */}
       <div className="pb-3">
         <Row icon="apps" label={t("Startsymbol")} />
@@ -600,6 +609,32 @@ export function TaskbarLook() {
         <Button onClick={() => nav.set({ tabId: "settings", section: "themes" })}>{t("Themen")}</Button>
       </Row>
     </Group>
+  );
+}
+
+/** A row of stand-in icons as the bar would draw them with the pointer on the middle one, following the two sliders. */
+function MagnifyPreview({ scale, spread }: { scale: number; spread: number }) {
+  const size = 16, gap = 10;
+  return (
+    <div aria-hidden className="flex items-end justify-center px-3 pt-3 pb-1" style={{ gap, height: size * MAGNIFY_SCALE[1] + 16 }}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <span key={i} data-magnify-sample className="origin-bottom rounded-[5px] bg-label/30 transition-[scale] duration-140 ease-out" style={{ width: size, height: size, scale: magnifyAt((i - 4) * (size + gap), size + gap, scale, spread) }} />
+      ))}
+    </div>
+  );
+}
+
+/** A slider over a range with fractions, its value beside it. */
+function FractionRow({ label, icon, value, range: [min, max], step, unit, onChange }: { label: string; icon: RowSymbol; value: number; range: readonly [number, number]; step: number; unit: string; onChange: (v: number) => void }) {
+  const shown = `${value.toFixed(2)}${unit}`;
+  return (
+    <Row icon={icon} label={label}>
+      <div className="flex w-52 items-center gap-2">
+        {/* To two places: a step of 0.05 is not exact in a float. */}
+        <Slider label={label} value={value} min={min} max={max} step={step} valueText={shown} onChange={(v) => onChange(Math.round(v * 100) / 100)} />
+        <span className="tabular w-20 shrink-0 whitespace-nowrap text-end text-caption text-label-2">{shown}</span>
+      </div>
+    </Row>
   );
 }
 

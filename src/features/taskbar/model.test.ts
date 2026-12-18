@@ -931,3 +931,16 @@ test("the bar's paddings and edge gap: 4 px from older settings, held to their r
   assert.deepEqual(read({ padLeft: -1, padRight: 99, edgeGap: 25 }), [0, 48, 24]);
   assert.deepEqual(read({ padLeft: 12.6, padRight: NaN, edgeGap: "8" }), [12.6, 4, 4]);
 });
+
+test("the magnification: 1.5 over 2.5 places from older settings, held to its ranges, fractions kept", () => {
+  const read = (saved: object) => {
+    const { magnifyScale, magnifySpread } = normalizeTaskbar(saved);
+    return [magnifyScale, magnifySpread];
+  };
+  assert.deepEqual(read({ magnify: true }), [1.5, 2.5]);
+  assert.deepEqual(read({ magnifyScale: 1.5, magnifySpread: 1.75 }), [1.5, 1.75]);
+  assert.deepEqual(read({ magnifyScale: 1.1, magnifySpread: 3.5 }), [1.1, 3.5]);
+  assert.deepEqual(read({ magnifyScale: 0.5, magnifySpread: 9 }), [1.1, 3.5]);
+  assert.deepEqual(read({ magnifyScale: 5, magnifySpread: 0 }), [2, 1.5]);
+  assert.deepEqual(read({ magnifyScale: "2", magnifySpread: NaN }), [1.5, 2.5]);
+});
