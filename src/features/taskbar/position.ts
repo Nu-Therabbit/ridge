@@ -42,7 +42,7 @@ export const TRASH_SIZE = 40;
 /**
  * The trash a dragged item is dropped on to take it off the bar (ItemDrop): over the item's own place (`item`, its span), centred
  * on it and kept 8 px inside the window as a menu is, `off` px from the window's edge on the bar's side as the menus are, so past the
- * bar on the screen's side, where no drop moves an item. It always fits: the bar's window is 632 CSS px tall whatever the bar's
+ * bar on the screen's side, where no drop moves an item. It always fits: the bar's window is 672 CSS px tall whatever the bar's
  * height, capped at three quarters of the work area (bar.rs bar_rect), and the trash needs 48 px past the bar.
  */
 export const trashBox = (edge: BarEdge, item: { x: number; w: number }, off: number, width: number, height: number): Box => ({

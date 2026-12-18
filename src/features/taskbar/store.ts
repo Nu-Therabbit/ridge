@@ -77,7 +77,7 @@ export function startTaskbar() {
     const paused = coexistencePaused.get();
     // Until Rust says whether another notch app runs, nothing is sent: it comes again when it says (coexistence/store.ts).
     if (paused === null) return;
-    const { enabled, height, shape, pinned, autoHide, activeScreenOnly, hideAlways, allScreens, appsOn, position, allDesktops, endTask, keepClear } = settings.get().taskbar;
+    const { enabled, height, shape, pinned, autoHide, activeScreenOnly, hideAlways, allScreens, appsOn, position, allDesktops, endTask, keepClear, edgeGap } = settings.get().taskbar;
     const active = enabled && !paused;
     const wantTray = trayOnBar(settings.get().taskbar.zones);
     // Outside the queue: a flag the display poll reads, which never waits for a bar to be built or taken down.
@@ -140,12 +140,14 @@ export function startTaskbar() {
     const docked = shape === "docked";
     // Another shape keeps its room only when asked (#108).
     const clear = !docked && keepClear;
-    const key = `${active}|${height}|${docked}|${position}|${clear}`;
+    // A docked bar's band has no gap in it: the slider's value waits until the bar leaves the edge.
+    const gap = docked ? 0 : edgeGap;
+    const key = `${active}|${height}|${docked}|${position}|${clear}|${gap}`;
     if (key !== last) {
       last = key;
       // One change at a time, in their order: Rust finishes each (an Off once its window is gone) before the next is sent, after a
       // failed one too.
-      const apply = () => taskbar.apply(active, height, docked, position, clear);
+      const apply = () => taskbar.apply(active, height, docked, position, clear, gap);
       queue = queue.then(apply, apply);
     }
     // The notch off only while the bar is on (#137), after the bar's change so the bar is there first.

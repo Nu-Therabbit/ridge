@@ -29,14 +29,15 @@ use crate::display;
 use crate::hit_test::{self, HitRect, HitState};
 
 pub(super) const LABEL: &str = "taskbar";
-/// Room between the bar and the screen's edges, CSS px.
+/// Room between the bar and the screen's edges, CSS px: what the settings start with and the most they offer.
 const GAP: f64 = 4.0;
+const MAX_GAP: f64 = 24.0;
 /// The heights the settings offer for the bar, CSS px.
 const MIN_HEIGHT: f64 = 32.0;
 const MAX_HEIGHT: f64 = 64.0;
-/// The tallest bar with its gaps. The window is this and `ROOM` tall whatever the bar's own height; the page lays the bar
+/// The tallest bar with its widest gaps. The window is this and `ROOM` tall whatever the bar's own height; the page lays the bar
 /// at its bottom.
-const WINDOW_BAND: f64 = MAX_HEIGHT + 2.0 * GAP;
+const WINDOW_BAND: f64 = MAX_HEIGHT + 2.0 * MAX_GAP;
 /// Above the bar, for its menus and labels: the tallest panel and a margin, CSS px.
 const ROOM: f64 = 560.0;
 /// How long `take_down` waits for a window to go: 300 steps of 10 ms, 3 s in all.
@@ -109,16 +110,17 @@ pub(crate) fn band_off(top: bool, (work_top, height): (f64, f64), band: f64) -> 
 }
 
 /// The band a bar `height` CSS px tall takes off the work area: the bar alone when docked to the screen's edge, the bar and
-/// its gaps otherwise. The height is held to the settings' range; `max` reads NaN as the lowest bar.
-fn band_for(height: f64, docked: bool) -> f64 {
+/// its gaps otherwise. Both are held to the settings' ranges; `max` reads a NaN height as the lowest bar, and a NaN gap is the default.
+fn band_for(height: f64, docked: bool, gap: f64) -> f64 {
     let height = height.max(MIN_HEIGHT).min(MAX_HEIGHT);
-    if docked { height } else { height + 2.0 * GAP }
+    let gap = if gap.is_nan() { GAP } else { gap.clamp(0.0, MAX_GAP) };
+    if docked { height } else { height + 2.0 * gap }
 }
 
 /// Whether the bar reserves a strip of the work area, and how tall in CSS px: docked, its own height; the other shapes only with
 /// Keep room for the bar (#108), and then their whole band, the gaps included, so maximized windows end just above the bar.
-fn strip(height: f64, docked: bool, keep_clear: bool) -> (bool, f64) {
-    (docked || keep_clear, band_for(height, docked))
+fn strip(height: f64, docked: bool, keep_clear: bool, gap: f64) -> (bool, f64) {
+    (docked || keep_clear, band_for(height, docked, gap))
 }
 
 pub(crate) fn pause_for_coexistence(app: &AppHandle) {
@@ -141,12 +143,13 @@ fn disable_bar(app: &AppHandle) {
 
 /// Turns the bar on or off and sets its height, and whether it is docked to the screen's edge (`None`, from an older
 /// caller: not docked), which takes the gaps out of its band, its edge (`"top"`; anything else, or none, the bottom), and whether a
-/// bar that is not docked keeps its room in the work area all the same (`keep_clear`, `strip`). The notch only, from the Taskbar
+/// bar that is not docked keeps its room in the work area all the same (`keep_clear`, `strip`), and the `gap` between such a bar
+/// and the screen's edge (`None` the default). The notch only, from the Taskbar
 /// settings; the Height slider
 /// calls it on every step. One call at a time (`APPLYING`), and the notch sends the next only once this one has returned
 /// (store.ts), so they run in their order.
 #[tauri::command]
-pub async fn taskbar_apply(enabled: bool, height: f64, docked: Option<bool>, edge: Option<String>, keep_clear: Option<bool>, app: AppHandle) -> Result<(), String> {
+pub async fn taskbar_apply(enabled: bool, height: f64, docked: Option<bool>, edge: Option<String>, keep_clear: Option<bool>, gap: Option<f64>, app: AppHandle) -> Result<(), String> {
     // To the end of the call, which never awaits.
     let _applying = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let enabled = enabled && !crate::coexistence::is_paused();
@@ -157,8 +160,9 @@ pub async fn taskbar_apply(enabled: bool, height: f64, docked: Option<bool>, edg
     ENABLED.store(true, Ordering::SeqCst);
     let top = edge.as_deref() == Some("top");
     let moved = TOP.swap(top, Ordering::SeqCst) != top;
-    set_band(&app, band_for(height, docked.unwrap_or(false)));
-    let (reserves, band) = strip(height, docked.unwrap_or(false), keep_clear.unwrap_or(false));
+    let gap = gap.unwrap_or(GAP);
+    set_band(&app, band_for(height, docked.unwrap_or(false), gap));
+    let (reserves, band) = strip(height, docked.unwrap_or(false), keep_clear.unwrap_or(false), gap);
     super::reserve::wish(reserves, band, top);
     // The band went to the other edge, maybe at the same size: the notch reads the work area again.
     if moved {
@@ -524,10 +528,12 @@ mod tests {
     fn a_floating_bar_reserves_its_band_only_when_asked() {
         // Docked: its own height, as Windows' taskbar. The other shapes float over the windows unless Keep room for the bar is on
         // (#108), and then keep their whole band, the gaps under and over the bar included, so windows end just above it.
-        assert_eq!(strip(48.0, true, false), (true, 48.0));
-        assert_eq!(strip(48.0, true, true), (true, 48.0));
-        assert!(!strip(48.0, false, false).0);
-        assert_eq!(strip(48.0, false, true), (true, 48.0 + 2.0 * GAP));
+        assert_eq!(strip(48.0, true, false, GAP), (true, 48.0));
+        assert_eq!(strip(48.0, true, true, 24.0), (true, 48.0));
+        assert!(!strip(48.0, false, false, GAP).0);
+        assert_eq!(strip(48.0, false, true, GAP), (true, 56.0));
+        assert_eq!(strip(48.0, false, true, 0.0), (true, 48.0));
+        assert_eq!(strip(48.0, false, true, 24.0), (true, 96.0));
     }
 
     #[test]
@@ -541,11 +547,11 @@ mod tests {
 
     #[test]
     fn the_bar_window_sits_on_the_work_area_bottom() {
-        assert_eq!(bar_rect((0, 0, 1920, 1080), 1.0, false), (0, 448, 1920, 632));
-        assert_eq!(bar_rect((0, 0, 2560, 1440), 1.5, false), (0, 492, 2560, 948));
-        assert_eq!(bar_rect((0, 0, 3840, 2160), 2.0, false), (0, 896, 3840, 1264));
-        assert_eq!(bar_rect((0, 0, 1920, 1032), 1.0, false), (0, 400, 1920, 632)); // Windows' taskbar still reserving its band
-        assert_eq!(bar_rect((64, 0, 1856, 1080), 1.0, false), (64, 448, 1856, 632)); // an appbar on the left
+        assert_eq!(bar_rect((0, 0, 1920, 1080), 1.0, false), (0, 408, 1920, 672));
+        assert_eq!(bar_rect((0, 0, 2560, 1440), 1.5, false), (0, 432, 2560, 1008));
+        assert_eq!(bar_rect((0, 0, 3840, 2160), 2.0, false), (0, 816, 3840, 1344));
+        assert_eq!(bar_rect((0, 0, 1920, 1032), 1.0, false), (0, 360, 1920, 672)); // Windows' taskbar still reserving its band
+        assert_eq!(bar_rect((64, 0, 1856, 1080), 1.0, false), (64, 408, 1856, 672)); // an appbar on the left
     }
 
     #[test]
@@ -559,19 +565,19 @@ mod tests {
         assert_eq!(ground((0, 0, 1920, 1080), None, false), (0, 0, 1920, 1080));
         assert_eq!(ground((0, 0, 1920, 1036), Some(s(0, 1036, 1920, 1080)), false), (0, 0, 1920, 1080));
         // The window's bottom on the screen's edge, not one band above it.
-        assert_eq!(bar_rect(ground((0, 0, 1920, 1036), Some(s(0, 1036, 1920, 1080)), false), 1.0, false), (0, 448, 1920, 632));
+        assert_eq!(bar_rect(ground((0, 0, 1920, 1036), Some(s(0, 1036, 1920, 1080)), false), 1.0, false), (0, 408, 1920, 672));
         assert_eq!(ground((64, 0, 1856, 1036), Some(s(64, 1036, 1920, 1080)), false), (64, 0, 1856, 1080)); // a side appbar narrows both
     }
 
     #[test]
     fn a_top_bar_hangs_from_the_work_area_top_or_its_strip() {
         let s = |left, top, right, bottom| RECT { left, top, right, bottom };
-        assert_eq!(bar_rect((0, 0, 1920, 1080), 1.0, true), (0, 0, 1920, 632));
-        assert_eq!(bar_rect((0, 48, 1920, 1032), 1.0, true), (0, 48, 1920, 632)); // another appbar on top
+        assert_eq!(bar_rect((0, 0, 1920, 1080), 1.0, true), (0, 0, 1920, 672));
+        assert_eq!(bar_rect((0, 48, 1920, 1032), 1.0, true), (0, 48, 1920, 672)); // another appbar on top
         assert_eq!(bar_rect((0, 0, 1366, 768), 1.0, true), (0, 0, 1366, 576));
         // Windows took the strip off the work area's top: the window starts on the screen's edge again.
         assert_eq!(ground((0, 44, 1920, 1036), Some(s(0, 0, 1920, 44)), true), (0, 0, 1920, 1080));
-        assert_eq!(bar_rect(ground((0, 44, 1920, 1036), Some(s(0, 0, 1920, 44)), true), 1.0, true), (0, 0, 1920, 632));
+        assert_eq!(bar_rect(ground((0, 44, 1920, 1036), Some(s(0, 0, 1920, 44)), true), 1.0, true), (0, 0, 1920, 672));
         assert_eq!(ground((64, 44, 1856, 1036), Some(s(64, 0, 1920, 44)), true), (64, 0, 1856, 1080)); // a side appbar narrows both
     }
 
@@ -607,10 +613,14 @@ mod tests {
 
     #[test]
     fn the_band_has_no_gaps_when_the_bar_is_docked() {
-        assert_eq!(band_for(44.0, false), 52.0);
-        assert_eq!(band_for(44.0, true), 44.0);
-        assert_eq!(band_for(100.0, true), 64.0);
-        assert_eq!(band_for(f64::NAN, false), 40.0);
+        assert_eq!(band_for(44.0, false, GAP), 52.0);
+        assert_eq!(band_for(44.0, true, GAP), 44.0);
+        assert_eq!(band_for(44.0, true, 24.0), 44.0);
+        assert_eq!(band_for(100.0, true, GAP), 64.0);
+        assert_eq!(band_for(f64::NAN, false, GAP), 40.0);
+        assert_eq!(band_for(44.0, false, -3.0), 44.0);
+        assert_eq!(band_for(44.0, false, 99.0), 92.0);
+        assert_eq!(band_for(44.0, false, f64::NAN), 52.0);
     }
 
     #[test]

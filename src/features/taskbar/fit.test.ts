@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { barInner, itemGap } from "./look.ts";
 import { FIT_MARGIN, fitBar, splitApps, type Fit, type FitEntry, type FitMeasure } from "./fit.ts";
 
 const e = (id: string, w: number, gives?: FitEntry["gives"]): FitEntry => ({ id, w, gives });
@@ -171,4 +172,18 @@ test("the last apps go first, and the app in front and those asking for attentio
   assert.deepEqual(splitApps(keys, 3, ["e", "d"]), { shown: ["a", "d", "e"], hidden: ["b", "c"] });
   assert.deepEqual(splitApps(keys, 1, ["e", "d", "e"]), { shown: ["e"], hidden: ["a", "b", "c", "d"] });
   assert.deepEqual(splitApps(keys, 5, ["e"]), { shown: keys, hidden: [] });
+});
+
+test("padding and the edge gap take their room from the apps, in every shape", () => {
+  const at = (shape: "docked" | "floating" | "capsule" | "tiles", edgeGap: number, padLeft: number, padRight: number) =>
+    fitBar(bar({ inner: barInner(1440, shape, edgeGap, padLeft, padRight), gap: itemGap(shape), row: shape === "capsule", count: 60 }), null);
+  for (const shape of ["docked", "floating", "capsule", "tiles"] as const) {
+    const roomy = at(shape, 0, 0, 0), padded = at(shape, 0, 48, 48);
+    assert.equal(roomy.mode, "overflow", shape);
+    assert.equal(padded.mode, "overflow", shape);
+    assert.ok(padded.visible < roomy.visible, shape);
+    const gapped = at(shape, 24, 48, 48);
+    if (shape === "docked") assert.deepEqual(gapped, padded);
+    else assert.ok(gapped.visible < padded.visible, shape);
+  }
 });

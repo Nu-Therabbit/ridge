@@ -173,18 +173,20 @@ body {
   }
 
   /* A docked bar's end buttons reach out over its padding to the screen's corners (TaskbarWindow useCorners, #99), so a click
-     with the pointer pushed into the corner lands on them. Wider than the padding: past the window there is no pointer. */
+     with the pointer pushed into the corner lands on them. Wider than the padding (look.ts cornerReach): past the window there
+     is no pointer. */
   [data-corner]::before {
     content: "";
     position: absolute;
     inset-block: 0;
-    width: 8px;
   }
   [data-corner="left"]::before {
     right: 100%;
+    width: var(--corner-left, 8px);
   }
   [data-corner="right"]::before {
     left: 100%;
+    width: var(--corner-right, 8px);
   }
 
   /* The bar's items: their own span, lit by the bar's hovered state, never :hover. The bar's window lets the pointer through off its

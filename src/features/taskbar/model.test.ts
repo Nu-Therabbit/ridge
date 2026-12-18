@@ -919,3 +919,15 @@ test("the bin's warning counts its items, one in the singular", () => {
   assert.deepEqual(emptyWarning(1), ["1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."]);
   assert.deepEqual(emptyWarning(7), ["{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", { n: 7 }]);
 });
+
+test("the bar's paddings and edge gap: 4 px from older settings, held to their ranges, fractions kept", () => {
+  const read = (saved: object) => {
+    const { padLeft, padRight, edgeGap } = normalizeTaskbar(saved);
+    return [padLeft, padRight, edgeGap];
+  };
+  assert.deepEqual(read({ height: 48, shape: "capsule" }), [4, 4, 4]);
+  assert.deepEqual(read({ padLeft: 0, padRight: 0, edgeGap: 0 }), [0, 0, 0]);
+  assert.deepEqual(read({ padLeft: 48, padRight: 48, edgeGap: 24 }), [48, 48, 24]);
+  assert.deepEqual(read({ padLeft: -1, padRight: 99, edgeGap: 25 }), [0, 48, 24]);
+  assert.deepEqual(read({ padLeft: 12.6, padRight: NaN, edgeGap: "8" }), [12.6, 4, 4]);
+});
