@@ -82,7 +82,7 @@ export type BtView = "off" | "loading" | "failed" | "empty" | "list";
 /** The page's view from the radio (null until read: the page opened from the Device batteries widget), the last read (null before the first) and whether the latest read failed. */
 export function btView(on: boolean | null, devices: BtDevice[] | null, failed: boolean): BtView {
   if (on === null) return "loading";
-  if (!on) return "off";
+  if (!on) return devices?.some((d) => d.connected) ? "list" : "off";
   if (devices === null) return failed ? "failed" : "loading";
   return devices.length ? "list" : "empty";
 }

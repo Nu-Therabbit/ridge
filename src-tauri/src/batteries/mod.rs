@@ -6,6 +6,13 @@
 
 pub mod ble;
 pub mod bluetooth;
+pub mod hid;
+pub mod hid_corsair;
+pub mod hid_hyperx;
+pub mod hid_logitech;
+pub mod hid_razer;
+pub mod hid_standard;
+pub mod hid_steelseries;
 pub mod notices;
 
 use ble::{parse_gatt_report, BleBatteryReport};
@@ -43,6 +50,9 @@ pub trait DeviceSeam {
     fn list_paired(&self) -> Vec<PairedNode>;
     fn read_devnode_battery(&self, address: &str, container: Option<[u8; 16]>) -> Option<DevNodeBattery>;
     fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport>;
+    fn read_hid_devices(&self) -> Vec<DeviceReading> {
+        Vec::new()
+    }
 }
 
 fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
@@ -141,6 +151,14 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         }
     }
 
+    for hid_dev in seam.read_hid_devices() {
+        let name_lower = hid_dev.name.to_ascii_lowercase();
+        if merged.iter().any(|r| r.connected && r.name.to_ascii_lowercase() == name_lower) {
+            continue;
+        }
+        merged.push(hid_dev);
+    }
+
     merged.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
     merged
 }
@@ -200,6 +218,10 @@ impl DeviceSeam for WinDeviceSeam {
 
     fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport> {
         ble::read_ble_gatt_cached(id, address)
+    }
+
+    fn read_hid_devices(&self) -> Vec<DeviceReading> {
+        hid::read_all_hid(&hid::WinHidIo)
     }
 }
 
@@ -367,10 +389,11 @@ mod tests {
     fn never_uses_radio_scanning_enumeration() {
         let bt = include_str!("bluetooth.rs");
         let ble = include_str!("ble.rs");
+        let hid = include_str!("hid.rs");
         let mod_rs = include_str!("mod.rs");
         let forbidden_aep = concat!("DeviceInformationKind::", "AssociationEndpoint");
         let forbidden_adv = concat!("BluetoothLEAdvertisement", "Watcher");
-        for src in [bt, ble, mod_rs] {
+        for src in [bt, ble, hid, mod_rs] {
             assert!(!src.contains(forbidden_aep), "must not watch AssociationEndpoint (issue #48)");
             assert!(!src.contains(forbidden_adv), "must not start active BLE advertisement scan");
         }
@@ -564,5 +587,54 @@ mod tests {
         let w2 = tracker.update(&reading(20, Some(false)));
         assert_eq!(w2.len(), 1);
         assert_eq!(w2[0].reason, NoticeReason::Warning);
+    }
+
+    #[test]
+    fn hid_devices_merge_and_trigger_notices_through_device_seam() {
+        struct HidSeam {
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for HidSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                Vec::new()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let make_hid = |battery: u8, charging: Option<bool>| DeviceReading {
+            key: "hid:046d:c547:slot:1".into(),
+            id: "hid#046d#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            address: String::new(),
+            macs: Vec::new(),
+            container: None,
+            connected: true,
+            battery: Some(battery),
+            charging,
+        };
+
+        let mut tracker = DeviceNoticeTracker::default();
+        let r0 = merge_and_read(&HidSeam { hid: vec![make_hid(50, Some(false))] });
+        assert_eq!(r0.len(), 1);
+        assert!(tracker.update(&r0).is_empty());
+
+        let r_low = merge_and_read(&HidSeam { hid: vec![make_hid(15, Some(false))] });
+        let n_low = tracker.update(&r_low);
+        assert_eq!(n_low.len(), 1);
+        assert_eq!(n_low[0].reason, NoticeReason::Warning);
+
+        let r_chg = merge_and_read(&HidSeam { hid: vec![make_hid(82, Some(true))] });
+        let n_chg = tracker.update(&r_chg);
+        assert_eq!(n_chg.len(), 1);
+        assert_eq!(n_chg[0].reason, NoticeReason::Charged);
     }
 }

@@ -70,6 +70,7 @@ const dev = (p: Partial<BtDevice>): BtDevice => ({ id: "1", name: "Buds", catego
 
 test("the Bluetooth page lists the paired devices once its radio is on and they are read", () => {
   assert.equal(btView(false, [dev({})], false), "off");
+  assert.equal(btView(false, [dev({ connected: true, battery: 80 })], false), "list"); // 2.4 GHz / wired HID devices still show when BT radio is off
   assert.equal(btView(true, null, false), "loading");
   assert.equal(btView(true, null, true), "failed"); // a failed first read is not "no paired devices"
   assert.equal(btView(true, [], false), "empty");

@@ -58,6 +58,7 @@ windows-collections = "0.3"
 # Also in the tree through `windows`, which does not re-export IAsyncOperation: Wi-Fi's Cancel keeps the connect under way (wifi.rs).
 windows-future = "0.3"
 windows = { version = "0.62", features = [
+  "Win32_Devices_HumanInterfaceDevice",
   "Foundation",
   "Foundation_Collections",
   "Security_Credentials",
