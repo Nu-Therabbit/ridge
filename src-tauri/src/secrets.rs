@@ -51,10 +51,9 @@ pub(crate) fn custom_confirm(id: &str, fingerprint: &str) -> Result<(), String> 
 }
 
 #[cfg(windows)]
-pub(crate) fn custom_revoke(id: &str) {
-    if let Some(target) = confirmation_target(id) {
-        let _ = delete_target(&target);
-    }
+pub(crate) fn custom_revoke(id: &str) -> Result<(), String> {
+    let target = confirmation_target(id).ok_or("Unknown provider")?;
+    delete_target(&target)
 }
 
 #[cfg(windows)]

@@ -31,7 +31,7 @@ const isDraftDirty = (saved: CustomProvider, draft: DraftState | undefined): boo
 export function CustomSettings() {
   const providers = settings.use().customProviders;
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, DraftState>>({});
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftState>>(() => new Map());
 
   const add = () => {
     const created = newProvider(template, undefined, settings.get().customProviders.map((p) => p.id));
@@ -55,16 +55,18 @@ export function CustomSettings() {
     const cleaned = cleanName(name);
     updateSettings((s) => ({ customProviders: renameProvider(s.customProviders, id, cleaned) }));
     setDrafts((cur) => {
-      const existing = cur[id];
+      const existing = cur.get(id);
       if (!existing || !oldSaved || existing.provider.name !== oldSaved.name) return cur;
-      return { ...cur, [id]: { ...existing, provider: { ...existing.provider, name: cleaned } } };
+      const next = new Map(cur);
+      next.set(id, { ...existing, provider: { ...existing.provider, name: cleaned } });
+      return next;
     });
   };
   const clearDraft = (id: string) =>
     setDrafts((cur) => {
-      if (!(id in cur)) return cur;
-      const next = { ...cur };
-      delete next[id];
+      if (!cur.has(id)) return cur;
+      const next = new Map(cur);
+      next.delete(id);
       return next;
     });
   const editing = providers.find((p) => p.id === editingId) ?? null;
@@ -75,7 +77,7 @@ export function CustomSettings() {
         <ProviderList
           items={providers.map((p) => {
             const open = editing?.id === p.id;
-            const dirty = isDraftDirty(p, drafts[p.id]);
+            const dirty = isDraftDirty(p, drafts.get(p.id));
             return {
               id: p.id,
               name: p.name || t("Custom provider"),
@@ -100,8 +102,14 @@ export function CustomSettings() {
         <Editor
           key={editing.id}
           saved={editing}
-          draftState={drafts[editing.id]}
-          onChangeDraft={(next) => setDrafts((cur) => ({ ...cur, [editing.id]: next }))}
+          draftState={drafts.get(editing.id)}
+          onChangeDraft={(next) =>
+            setDrafts((cur) => {
+              const map = new Map(cur);
+              map.set(editing.id, next);
+              return map;
+            })
+          }
           onClearDraft={() => clearDraft(editing.id)}
           onRemoved={() => setEditingId((cur) => (cur === editing.id ? null : cur))}
         />
