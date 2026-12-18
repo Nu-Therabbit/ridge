@@ -306,34 +306,57 @@ fn parse_hook(args: &[String]) -> Result<Command, String> {
 }
 
 #[cfg(windows)]
-fn read_hook_stdin(limit: usize) -> Option<String> {
+enum StdinRead {
+    Ok(String),
+    TooLarge,
+    Invalid,
+}
+
+#[cfg(windows)]
+fn read_hook_stdin_from(reader: &mut impl Read, limit: usize) -> StdinRead {
     let mut buf = Vec::new();
-    std::io::stdin().take((limit + 1) as u64).read_to_end(&mut buf).ok()?;
+    if reader.take((limit + 1) as u64).read_to_end(&mut buf).is_err() {
+        return StdinRead::Invalid;
+    }
     if buf.len() > limit {
+        return StdinRead::TooLarge;
+    }
+    match String::from_utf8(buf) {
+        Ok(s) => StdinRead::Ok(s),
+        Err(_) => StdinRead::Invalid,
+    }
+}
+
+#[cfg(windows)]
+fn run_hook_with(
+    agent: &str,
+    event: Option<&str>,
+    timeout: u64,
+    reader: &mut impl Read,
+    limit: usize,
+    send_fn: impl FnOnce(&Request, Duration) -> Result<Option<Reply>, u8>,
+) -> Option<String> {
+    if agent != hook_claude::AGENT {
         return None;
     }
-    String::from_utf8(buf).ok()
+    let prepared = match read_hook_stdin_from(reader, limit) {
+        StdinRead::Ok(raw) => hook_claude::prepare(&raw, event, timeout)?,
+        StdinRead::TooLarge => hook_claude::oversized_stdin_notice(event, timeout),
+        StdinRead::Invalid => return None,
+    };
+    let wait = if prepared.request.hook.as_ref().is_some_and(|h| h.notify_only) { 3 } else { timeout };
+    let reply = send_fn(&prepared.request, Duration::from_secs(wait)).ok().flatten();
+    let json = hook_claude::format_reply(&prepared.context, reply)?;
+    serde_json::to_string(&json).ok()
 }
 
 #[cfg(windows)]
 fn hook(agent: &str, event: Option<&str>, timeout: u64) -> ExitCode {
     // Stdout is reserved strictly for the agent's hookSpecificOutput JSON; errors fall back silently to the agent's own prompt.
     QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
-    if agent != hook_claude::AGENT {
-        return ExitCode::SUCCESS;
-    }
-    let Some(raw) = read_hook_stdin(hook_claude::MAX_STDIN) else {
-        return ExitCode::SUCCESS;
-    };
-    let Some(prepared) = hook_claude::prepare(&raw, event, timeout) else {
-        return ExitCode::SUCCESS;
-    };
-    let wait = if prepared.request.hook.as_ref().is_some_and(|h| h.notify_only) { 3 } else { timeout };
-    let reply = exchange(&prepared.request, Duration::from_secs(wait)).ok().flatten();
-    if let Some(json) = hook_claude::format_reply(&prepared.context, reply) {
-        if let Ok(line) = serde_json::to_string(&json) {
-            println!("{line}");
-        }
+    let mut stdin = std::io::stdin();
+    if let Some(line) = run_hook_with(agent, event, timeout, &mut stdin, hook_claude::MAX_STDIN, exchange) {
+        println!("{line}");
     }
     ExitCode::SUCCESS
 }
@@ -769,5 +792,33 @@ mod tests {
         assert!(parse_args(&args(&["hook"])).is_err());
         assert!(parse_args(&args(&["hook", "Claude Code"])).is_err());
         assert!(parse_args(&args(&["hook", "claude-code", "-t", "0"])).is_err());
+    }
+
+    #[test]
+    fn hook_when_ridge_is_closed_outputs_nothing_and_succeeds() {
+        let mut stdin = std::io::Cursor::new(br#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#);
+        let mut called = false;
+        let out = run_hook_with("claude-code", None, 1800, &mut stdin, 4096, |req, _| {
+            called = true;
+            assert!(req.hook.is_some());
+            Err(3)
+        });
+        assert!(called);
+        assert!(out.is_none());
+    }
+
+    #[test]
+    fn hook_oversized_stdin_sends_fallback_notice_only() {
+        let huge = vec![b'a'; 128];
+        let mut stdin = std::io::Cursor::new(huge);
+        let mut sent = None;
+        let out = run_hook_with("claude-code", Some("PermissionRequest"), 1800, &mut stdin, 64, |req, _| {
+            sent = Some(req.clone());
+            Ok(Some(Reply::new("accepted", None)))
+        });
+        assert!(out.is_none());
+        let h = sent.expect("fallback notice_only should be sent").hook.unwrap();
+        assert!(h.notify_only);
+        assert_eq!(h.event["kind"], "notice_only");
     }
 }

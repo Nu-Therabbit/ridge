@@ -11,9 +11,11 @@ import {
   applyHookSession,
   canShowHookRequest,
   clearSessionWaiting,
+  collectHandBackIds,
   parseHookEvent,
+  pruneStaleHookSessions,
   removeHookRequest,
-  shouldHandBackHook,
+  shouldSuppressHookNotice,
   type HookNoticeItem,
   type HookRequest,
   type HookSession,
@@ -66,6 +68,12 @@ function dropHookRequest(id: number) {
   if (target?.sessionId) {
     hookSessions.set((sessions) => clearSessionWaiting(sessions, next, target.sessionId, Date.now()));
   }
+  const pop = hookPop.get();
+  if (pop && pop.eventName === "Notification" && (pop.notificationType === "permission_prompt" || /needs your permission/i.test(pop.body))) {
+    if (!pop.sessionId || pop.sessionId === target?.sessionId) {
+      dismissHookPop();
+    }
+  }
 }
 
 export async function answerHook(id: number, answer: HookAnswer | null): Promise<boolean> {
@@ -96,16 +104,26 @@ function receiveHook(raw: HookIn) {
       return;
     }
     hookRequests.set((list) => addHookRequest(list, parsed.request));
+    void noticeSource.ackHook(parsed.request.id);
     if (parsed.request.sessionId) {
       hookSessions.set((list) =>
-        applyHookSession(list, {
-          sessionId: parsed.request.sessionId!,
-          agent: parsed.request.agent,
-          cwd: parsed.request.cwd,
-          phase: "waiting",
-          tool: parsed.request.tool,
-          updatedAt: parsed.request.at,
-        }),
+        pruneStaleHookSessions(
+          applyHookSession(
+            list,
+            {
+              sessionId: parsed.request.sessionId!,
+              agent: parsed.request.agent,
+              cwd: parsed.request.cwd,
+              phase: "waiting",
+              tool: parsed.request.tool,
+              startedAt: parsed.request.at,
+              updatedAt: parsed.request.at,
+            },
+            hookRequests.get(),
+          ),
+          hookRequests.get(),
+          Date.now(),
+        ),
       );
     }
     return;
@@ -114,34 +132,46 @@ function receiveHook(raw: HookIn) {
   if (parsed.kind === "notice") {
     if (parsed.notice.sessionId && (parsed.notice.eventName === "Stop" || parsed.notice.eventName === "SubagentStop")) {
       hookSessions.set((list) =>
-        applyHookSession(list, {
-          sessionId: parsed.notice.sessionId!,
-          agent: parsed.notice.agent,
-          cwd: parsed.notice.cwd,
-          phase: "done",
-          tool: null,
-          updatedAt: parsed.notice.at,
-        }),
+        applyHookSession(
+          list,
+          {
+            sessionId: parsed.notice.sessionId!,
+            agent: parsed.notice.agent,
+            cwd: parsed.notice.cwd,
+            phase: "done",
+            tool: null,
+            startedAt: parsed.notice.at,
+            updatedAt: parsed.notice.at,
+          },
+          hookRequests.get(),
+        ),
       );
     }
     if (!ctx.hooksOn || ctx.presenting || ctx.screenSharing || ctx.fullscreen || ctx.locked) return;
+    if (shouldSuppressHookNotice(parsed.notice, hookRequests.get())) return;
     popHookNotice(parsed.notice);
     return;
   }
 
-  hookSessions.set((list) => applyHookSession(list, parsed.session));
+  hookSessions.set((list) => pruneStaleHookSessions(applyHookSession(list, parsed.session, hookRequests.get()), hookRequests.get(), Date.now()));
 }
 
 function enforceHandBack() {
-  const ctx = visibility();
-  if (!ctx.hooksOn) {
+  const { clearAll, handBackIds } = collectHandBackIds(visibility(), hookRequests.get());
+  if (clearAll) {
+    const prev = hookRequests.get();
     hookRequests.set([]);
+    for (const r of prev) {
+      if (r.sessionId) {
+        hookSessions.set((sessions) => clearSessionWaiting(sessions, [], r.sessionId, Date.now()));
+      }
+    }
     dismissHookPop();
     return;
   }
-  if (shouldHandBackHook(ctx)) {
-    for (const req of hookRequests.get()) {
-      void answerHook(req.id, null);
+  if (handBackIds.length > 0) {
+    for (const id of handBackIds) {
+      void answerHook(id, null);
     }
     dismissHookPop();
   }
@@ -152,6 +182,9 @@ export function startHookWatch() {
   started = true;
   noticeSource.onHook(receiveHook);
   noticeSource.onHookClosed(dropHookRequest);
+  window.setInterval(() => {
+    hookSessions.set((list) => pruneStaleHookSessions(list, hookRequests.get(), Date.now()));
+  }, 60_000);
   windowShell.onHidden((hidden) => {
     windowHidden = hidden;
   });

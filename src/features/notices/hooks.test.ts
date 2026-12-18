@@ -1,14 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isSessionUuid } from "../agents/sessions.ts";
 import {
   addHookRequest,
   applyHookSession,
   canShowHookRequest,
   cleanHookText,
   clearSessionWaiting,
+  collectHandBackIds,
+  formatHookKeyText,
   parseHookEvent,
+  pruneStaleHookSessions,
   removeHookRequest,
   shouldHandBackHook,
+  shouldSuppressHookNotice,
   type HookVisibility,
 } from "./hooks.ts";
 
@@ -23,9 +28,28 @@ const clearCtx: HookVisibility = {
   locked: false,
 };
 
-test("cleanHookText strips control and bidi override characters", () => {
+test("cleanHookText strips control, zero-width, line separator, and bidi override characters", () => {
   assert.equal(cleanHookText("  hi\x07\u202Eworld\nline2  ", false), "hiworld line2");
-  assert.equal(cleanHookText("line1\nline2\u2066\x00", true), "line1\nline2");
+  assert.equal(cleanHookText("line1\nline2\u2066\x00\u200B\uFEFF\u061C\u2028\x85", true), "line1\nline2");
+});
+
+test("formatHookKeyText and parseHookEvent reveal invisible/control characters in key fields", () => {
+  assert.equal(formatHookKeyText("echo \x1b[31mhi\r\u200B\u202E", true), "echo ␛[31mhi␍\\u{200B}\\u{202E}");
+  const parsed = parseHookEvent({
+    id: 4,
+    agent: "claude-code",
+    at: 200,
+    event: {
+      kind: "question",
+      questions: [{ question: "Run\u2028now?", options: [{ label: "Yes\u200B" }] }],
+    },
+  });
+  assert.equal(parsed?.kind, "request");
+  if (parsed?.kind === "request" && parsed.request.kind === "question") {
+    assert.equal(parsed.request.questions[0].question, "Run\\u{2028}now?");
+    assert.equal(parsed.request.questions[0].options[0].label, "Yes\\u{200B}");
+    assert.equal(parsed.request.questions[0].options[0].value, "Yes\u200B");
+  }
 });
 
 test("parseHookEvent sanitizes fields and strips suggestions when shortened", () => {
@@ -45,8 +69,8 @@ test("parseHookEvent sanitizes fields and strips suggestions when shortened", ()
   });
   assert.equal(parsed?.kind, "request");
   if (parsed?.kind === "request" && parsed.request.kind === "approval") {
-    assert.equal(parsed.request.tool, "Write");
-    assert.deepEqual(parsed.request.paths, ["C:\\a.txt"]);
+    assert.equal(parsed.request.tool, "Write\\u{202E}");
+    assert.deepEqual(parsed.request.paths, ["C:\\a\\u{0007}.txt"]);
     assert.equal(parsed.request.shortened, true);
     assert.deepEqual(parsed.request.suggestions, []);
   }
@@ -75,9 +99,9 @@ test("hook request queue and session state updates", () => {
   assert.deepEqual(q.map((x) => x.id), [1, 2]);
   assert.deepEqual(removeHookRequest(q, 1).map((x) => x.id), [2]);
 
-  const s1 = applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: "E:\\Dev", phase: "working", tool: "Bash", updatedAt: 1 });
+  const s1 = applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: "E:\\Dev", phase: "working", tool: "Bash", startedAt: 1, updatedAt: 1 });
   assert.equal(s1.length, 1);
-  const s2 = applyHookSession(s1, { sessionId: "s1", agent: "claude-code", cwd: "E:\\Dev", phase: "stopped", tool: null, updatedAt: 2 });
+  const s2 = applyHookSession(s1, { sessionId: "s1", agent: "claude-code", cwd: "E:\\Dev", phase: "stopped", tool: null, startedAt: 2, updatedAt: 2 });
   assert.equal(s2.length, 0);
 });
 
@@ -87,8 +111,8 @@ test("clearSessionWaiting transitions waiting session to working only when no re
   assert.ok(r1?.kind === "request" && r2?.kind === "request");
 
   const sessions = applyHookSession(
-    applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: null, phase: "waiting", tool: "Bash", updatedAt: 10 }),
-    { sessionId: "s2", agent: "claude-code", cwd: null, phase: "done", tool: null, updatedAt: 11 },
+    applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: null, phase: "waiting", tool: "Bash", startedAt: 10, updatedAt: 10 }),
+    { sessionId: "s2", agent: "claude-code", cwd: null, phase: "done", tool: null, startedAt: 11, updatedAt: 11 },
   );
 
   // Still has a pending request for s1 -> remains waiting.
@@ -100,9 +124,41 @@ test("clearSessionWaiting transitions waiting session to working only when no re
   const s1 = cleared.find((s) => s.sessionId === "s1");
   assert.equal(s1?.phase, "working");
   assert.equal(s1?.tool, null);
+  assert.equal(s1?.startedAt, 10);
   assert.equal(s1?.updatedAt, 40);
 
   // Non-waiting session s2 is untouched.
   const untouched = clearSessionWaiting(cleared, [], "s2", 50);
   assert.equal(untouched.find((s) => s.sessionId === "s2")?.phase, "done");
+});
+
+test("applyHookSession keeps waiting phase while request is pending, prunes stale sessions, suppresses permission popups, and collects hand-back ids", () => {
+  const r1 = parseHookEvent({ id: 1, agent: "claude-code", at: 10, event: { kind: "approval", sessionId: "s1", tool: "Bash" } });
+  assert.ok(r1?.kind === "request");
+
+  const waiting = applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: null, phase: "waiting", tool: "Bash", startedAt: 10, updatedAt: 10 }, [r1.request]);
+  const afterPreTool = applyHookSession(waiting, { sessionId: "s1", agent: "claude-code", cwd: null, phase: "working", tool: "Read", startedAt: 20, updatedAt: 20 }, [r1.request]);
+  assert.equal(afterPreTool[0].phase, "waiting");
+  assert.equal(afterPreTool[0].tool, "Bash");
+  assert.equal(afterPreTool[0].startedAt, 10);
+
+  const stale = applyHookSession(afterPreTool, { sessionId: "s2", agent: "claude-code", cwd: null, phase: "done", tool: null, startedAt: 1, updatedAt: 1 });
+  const pruned = pruneStaleHookSessions(stale, [r1.request], 40 * 60_000, 30 * 60_000);
+  assert.deepEqual(pruned.map((s) => s.sessionId), ["s1"]);
+
+  const permNotice = parseHookEvent({
+    id: 0,
+    agent: "claude-code",
+    at: 30,
+    event: { kind: "notice", event: "Notification", notificationType: "permission_prompt", sessionId: "s1", title: "Claude Code", body: "Claude needs your permission to use Bash" },
+  });
+  assert.ok(permNotice?.kind === "notice");
+  assert.equal(shouldSuppressHookNotice(permNotice.notice, [r1.request]), true);
+  assert.equal(shouldSuppressHookNotice(permNotice.notice, []), false);
+
+  assert.deepEqual(collectHandBackIds({ ...clearCtx, locked: true }, [r1.request]), { clearAll: false, handBackIds: [1] });
+  assert.deepEqual(collectHandBackIds({ ...clearCtx, hooksOn: false }, [r1.request]), { clearAll: true, handBackIds: [] });
+
+  assert.equal(isSessionUuid("550e8400-e29b-41d4-a716-446655440000"), true);
+  assert.equal(isSessionUuid("x & calc"), false);
 });

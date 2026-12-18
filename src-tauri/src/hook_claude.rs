@@ -1,5 +1,4 @@
 //! Claude Code hook payload reduction and reply formatting for `ridge-notify hook claude-code`.
-#![allow(dead_code)]
 
 use serde_json::{json, Map, Value};
 
@@ -10,7 +9,6 @@ pub const AGENT: &str = "claude-code";
 pub const MAX_STDIN: usize = 8 * 1024 * 1024;
 const MAX_PREVIEW_CHARS: usize = 4_000;
 const MAX_NOTICE_CHARS: usize = 400;
-const MAX_DESC_CHARS: usize = 500;
 const MAX_SESSION_ID_CHARS: usize = 128;
 const MAX_CWD_CHARS: usize = 512;
 const MAX_TOOL_CHARS: usize = 128;
@@ -54,17 +52,56 @@ fn opt_raw_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty())
 }
 
+fn is_combining_mark(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{0300}'..='\u{036F}'
+            | '\u{0E31}'
+            | '\u{0E34}'..='\u{0E3A}'
+            | '\u{0E47}'..='\u{0E4E}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{200D}'
+    )
+}
+
 fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
+    let mut cut_at = None;
     for (count, (idx, _)) in text.char_indices().enumerate() {
         if count == max_chars {
-            return (text[..idx].to_owned(), true);
+            cut_at = Some(idx);
+            break;
         }
     }
-    (text.to_owned(), false)
+    let Some(mut idx) = cut_at else {
+        return (text.to_owned(), false);
+    };
+    while idx > 0 {
+        let next_combining = text[idx..].chars().next().is_some_and(is_combining_mark);
+        let prev_zwj = text[..idx].chars().next_back() == Some('\u{200D}');
+        if !next_combining && !prev_zwj {
+            break;
+        }
+        if let Some((prev_idx, _)) = text[..idx].char_indices().next_back() {
+            idx = prev_idx;
+        } else {
+            idx = 0;
+            break;
+        }
+    }
+    (text[..idx].to_owned(), true)
 }
 
 fn bound_opt(value: Option<&str>, max_chars: usize) -> Option<String> {
     value.map(|v| truncate_chars(v, max_chars).0)
+}
+
+pub fn oversized_stdin_notice(event_override: Option<&str>, timeout: u64) -> Prepared {
+    let title = if event_override.map(str::trim) == Some("PermissionRequest") {
+        "Claude Code needs approval"
+    } else {
+        "Claude Code needs attention"
+    };
+    notice_only(None, None, "hook", title, "Hook payload exceeded 8 MiB — answer in Claude Code", timeout)
 }
 
 fn notice_only(session_id: Option<&str>, cwd: Option<&str>, tool: &str, title: &str, body: &str, timeout: u64) -> Prepared {
@@ -85,33 +122,79 @@ fn notice_only(session_id: Option<&str>, cwd: Option<&str>, tool: &str, title: &
     }
 }
 
-fn suggestion_label(s: &Value) -> String {
-    let Some(obj) = s.as_object() else {
-        return "Always allow".into();
+fn destination_label(obj: &Map<String, Value>) -> Result<Option<&'static str>, ()> {
+    let Some(raw) = obj.get("destination") else {
+        return Ok(None);
     };
-    let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
-    if kind == "setMode" {
-        if let Some(mode) = opt_str(obj, "mode") {
-            return format!("Set mode: {mode}");
-        }
+    let Some(dest) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(());
+    };
+    match dest {
+        "session" => Ok(Some("session")),
+        "localSettings" => Ok(Some("local settings")),
+        "projectSettings" => Ok(Some("project settings")),
+        "userSettings" => Ok(Some("user settings")),
+        "cliArg" => Ok(Some("CLI session")),
+        _ => Err(()),
     }
-    if kind == "addRules" {
-        if let Some(rules) = obj.get("rules").and_then(Value::as_array) {
-            if let Some(first) = rules.first().and_then(Value::as_object) {
-                let tool = opt_str(first, "toolName").unwrap_or("tool");
-                if let Some(content) = opt_str(first, "ruleContent") {
-                    let (short, cut) = truncate_chars(content, 40);
-                    return if cut {
-                        format!("Always allow {tool} ({short}…)")
-                    } else {
-                        format!("Always allow {tool} ({short})")
-                    };
-                }
-                return format!("Always allow {tool}");
+}
+
+fn suggestion_label(s: &Value) -> Option<String> {
+    let obj = s.as_object()?;
+    let kind = obj.get("type").and_then(Value::as_str)?;
+    let dest = destination_label(obj).ok()?;
+    let with_dest = |base: String| match dest {
+        Some(d) => format!("{base} ({d})"),
+        None => base,
+    };
+
+    match kind {
+        "setMode" => {
+            let mode = opt_str(obj, "mode")?;
+            Some(with_dest(format!("Set mode: {mode}")))
+        }
+        "addRules" => {
+            let behavior = match opt_str(obj, "behavior")? {
+                "allow" => "Always allow",
+                "deny" => "Always deny",
+                "ask" => "Always ask",
+                _ => return None,
+            };
+            let rules = obj.get("rules").and_then(Value::as_array)?;
+            if rules.is_empty() {
+                return None;
             }
+            let mut formatted = Vec::with_capacity(rules.len());
+            for rule in rules {
+                let ro = rule.as_object()?;
+                let tool = opt_str(ro, "toolName")?;
+                if let Some(content) = opt_raw_str(ro, "ruleContent") {
+                    formatted.push(format!("{tool}({content})"));
+                } else {
+                    formatted.push(tool.to_owned());
+                }
+            }
+            Some(with_dest(format!("{behavior} {}", formatted.join(", "))))
         }
+        "addDirectories" => {
+            let dirs = obj.get("directories").and_then(Value::as_array)?;
+            if dirs.is_empty() {
+                return None;
+            }
+            let mut list = Vec::with_capacity(dirs.len());
+            for d in dirs {
+                let s = d.as_str().map(str::trim).filter(|s| !s.is_empty())?;
+                list.push(s);
+            }
+            let base = if list.len() == 1 {
+                format!("Add directory: {}", list[0])
+            } else {
+                format!("Add directories: {}", list.join(", "))
+            };
+            Some(with_dest(base))
+        }
+        _ => None,
     }
-    opt_str(obj, "label").map(str::to_owned).unwrap_or_else(|| "Always allow".into())
 }
 
 fn extract_paths(input: &Map<String, Value>) -> Vec<String> {
@@ -150,6 +233,17 @@ fn extract_command(tool: &str, input: &Map<String, Value>) -> Option<String> {
         "WebFetch" => "url",
         "WebSearch" => "query",
         "Glob" | "Grep" => "pattern",
+        "Edit" => {
+            return (input.get("replace_all").and_then(Value::as_bool) == Some(true))
+                .then(|| "replace_all: true".to_owned());
+        }
+        "NotebookEdit" => {
+            let parts: Vec<&str> = ["edit_mode", "cell_type", "cell_id"]
+                .into_iter()
+                .filter_map(|k| opt_str(input, k))
+                .collect();
+            return (!parts.is_empty()).then(|| parts.join(" · "));
+        }
         _ => {
             return opt_raw_str(input, "command")
                 .or_else(|| opt_raw_str(input, "url"))
@@ -157,6 +251,10 @@ fn extract_command(tool: &str, input: &Map<String, Value>) -> Option<String> {
         }
     };
     opt_raw_str(input, key).map(str::to_owned)
+}
+
+fn preview_may_shorten(tool: &str) -> bool {
+    matches!(tool, "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash" | "WebFetch")
 }
 
 fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
@@ -206,7 +304,6 @@ fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
 }
 
 fn prepare_question(
-    obj: &Map<String, Value>,
     input: &Map<String, Value>,
     session_id: Option<&str>,
     cwd: Option<&str>,
@@ -220,7 +317,6 @@ fn prepare_question(
 
     let mut question_texts = Vec::with_capacity(arr.len());
     let mut parsed_questions = Vec::with_capacity(arr.len());
-    let mut shortened = false;
 
     for q in arr {
         let qo = q.as_object()?;
@@ -236,20 +332,13 @@ fn prepare_question(
             for opt in raw_opts {
                 match opt {
                     Value::String(s) => {
-                        let label = s.trim();
-                        if !label.is_empty() {
-                            options.push((label.to_owned(), None));
+                        if !s.trim().is_empty() {
+                            options.push((s.clone(), None));
                         }
                     }
                     Value::Object(oo) => {
-                        let Some(label) = opt_str(oo, "label") else { continue };
-                        let desc = opt_str(oo, "description").map(|d| {
-                            let (short, cut) = truncate_chars(d, MAX_DESC_CHARS);
-                            if cut {
-                                shortened = true;
-                            }
-                            short
-                        });
+                        let Some(label) = opt_raw_str(oo, "label") else { continue };
+                        let desc = opt_str(oo, "description").map(str::to_owned);
                         options.push((label.to_owned(), desc));
                     }
                     _ => {}
@@ -260,58 +349,47 @@ fn prepare_question(
         parsed_questions.push((q_text, header, multi, options));
     }
 
-    let build_event = |keep_desc: bool, is_shortened: bool| {
-        let qs: Vec<Value> = parsed_questions
-            .iter()
-            .map(|(q_text, header, multi, options)| {
-                let opts: Vec<Value> = options
-                    .iter()
-                    .map(|(label, desc)| {
-                        let mut m = Map::new();
-                        m.insert("label".into(), Value::String(label.clone()));
-                        if keep_desc {
-                            if let Some(d) = desc {
-                                m.insert("description".into(), Value::String(d.clone()));
-                            }
-                        }
-                        Value::Object(m)
-                    })
-                    .collect();
-                json!({
-                    "question": q_text,
-                    "header": header,
-                    "multiSelect": multi,
-                    "options": opts,
+    let qs: Vec<Value> = parsed_questions
+        .iter()
+        .map(|(q_text, header, multi, options)| {
+            let opts: Vec<Value> = options
+                .iter()
+                .map(|(label, desc)| {
+                    let mut m = Map::new();
+                    m.insert("label".into(), Value::String(label.clone()));
+                    if let Some(d) = desc {
+                        m.insert("description".into(), Value::String(d.clone()));
+                    }
+                    Value::Object(m)
                 })
+                .collect();
+            json!({
+                "question": q_text,
+                "header": header,
+                "multiSelect": multi,
+                "options": opts,
             })
-            .collect();
+        })
+        .collect();
+    let req = hook_request(
+        timeout,
+        false,
         json!({
             "kind": "question",
-            "sessionId": session_id,
-            "cwd": cwd,
+            "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
+            "cwd": bound_opt(cwd, MAX_CWD_CHARS),
             "tool": "AskUserQuestion",
             "questions": qs,
-            "shortened": is_shortened,
-        })
-    };
-
-    let req_with_desc = hook_request(timeout, false, build_event(true, shortened));
-    if notify_wire::encode(&req_with_desc).is_some() {
+            "shortened": false,
+        }),
+    );
+    if notify_wire::encode(&req).is_some() {
         return Some(Prepared {
-            request: req_with_desc,
+            request: req,
             context: ReplyContext::Question { original_questions, question_texts },
         });
     }
 
-    let req_no_desc = hook_request(timeout, false, build_event(false, true));
-    if notify_wire::encode(&req_no_desc).is_some() {
-        return Some(Prepared {
-            request: req_no_desc,
-            context: ReplyContext::Question { original_questions, question_texts },
-        });
-    }
-
-    let _ = obj;
     Some(notice_only(
         session_id,
         cwd,
@@ -332,45 +410,55 @@ fn prepare_approval(
     let input = obj.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
 
     if tool == "AskUserQuestion" {
-        return prepare_question(obj, &input, session_id, cwd, timeout);
+        return prepare_question(&input, session_id, cwd, timeout);
     }
 
     let command = extract_command(tool, &input);
     let paths = extract_paths(&input);
     let mut preview = extract_preview(tool, &input);
     let mut shortened = false;
+    let may_shorten = preview_may_shorten(tool);
 
-    if let Some(p) = &preview {
-        let (cut_text, cut) = truncate_chars(p, MAX_PREVIEW_CHARS);
-        if cut {
-            preview = Some(cut_text);
-            shortened = true;
+    if may_shorten {
+        if let Some(p) = &preview {
+            let (cut_text, cut) = truncate_chars(p, MAX_PREVIEW_CHARS);
+            if cut {
+                preview = Some(cut_text);
+                shortened = true;
+            }
         }
     }
 
-    let raw_suggestions = obj
+    let usable_suggestions: Vec<(String, Value)> = obj
         .get("permission_suggestions")
         .and_then(Value::as_array)
-        .cloned()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| suggestion_label(s).map(|label| (label, s.clone())))
+                .collect()
+        })
         .unwrap_or_default();
 
-    let build_request = |cur_preview: Option<&str>, is_shortened: bool| {
-        let suggestions_meta: Vec<Value> = if is_shortened {
-            Vec::new()
-        } else {
-            raw_suggestions
+    let bounded_session = bound_opt(session_id, MAX_SESSION_ID_CHARS);
+    let bounded_cwd = bound_opt(cwd, MAX_CWD_CHARS);
+
+    let build_request = |cur_preview: Option<&str>, is_shortened: bool, with_suggestions: bool| {
+        let suggestions_meta: Vec<Value> = if !is_shortened && with_suggestions {
+            usable_suggestions
                 .iter()
                 .enumerate()
-                .map(|(i, s)| json!({ "id": format!("suggestion-{i}"), "label": suggestion_label(s) }))
+                .map(|(i, (label, _))| json!({ "id": format!("suggestion-{i}"), "label": label }))
                 .collect()
+        } else {
+            Vec::new()
         };
         hook_request(
             timeout,
             false,
             json!({
                 "kind": "approval",
-                "sessionId": session_id,
-                "cwd": cwd,
+                "sessionId": bounded_session,
+                "cwd": bounded_cwd,
                 "tool": tool,
                 "command": command,
                 "paths": paths,
@@ -383,13 +471,28 @@ fn prepare_approval(
 
     let mut cur_preview = preview;
     loop {
-        let req = build_request(cur_preview.as_deref(), shortened);
-        if notify_wire::encode(&req).is_some() {
-            let suggestions = if shortened { Vec::new() } else { raw_suggestions };
-            return Some(Prepared {
-                request: req,
-                context: ReplyContext::Approval { shortened, suggestions },
-            });
+        for with_suggestions in [true, false] {
+            if !with_suggestions && usable_suggestions.is_empty() {
+                continue;
+            }
+            if shortened && with_suggestions {
+                continue;
+            }
+            let req = build_request(cur_preview.as_deref(), shortened, with_suggestions);
+            if notify_wire::encode(&req).is_some() {
+                let suggestions = if !shortened && with_suggestions {
+                    usable_suggestions.into_iter().map(|(_, s)| s).collect()
+                } else {
+                    Vec::new()
+                };
+                return Some(Prepared {
+                    request: req,
+                    context: ReplyContext::Approval { shortened, suggestions },
+                });
+            }
+        }
+        if !may_shorten {
+            break;
         }
         let Some(p) = cur_preview.take() else {
             break;
@@ -453,6 +556,7 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
             let event = json!({
                 "kind": "notice",
                 "event": "Notification",
+                "notificationType": opt_str(obj, "notification_type"),
                 "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
                 "cwd": bound_opt(cwd, MAX_CWD_CHARS),
                 "title": title,
@@ -866,5 +970,136 @@ mod tests {
             assert_eq!(ev["command"], val);
             assert!(ev["preview"].is_null(), "{tool} preview should omit duplicated {key}");
         }
+    }
+
+    #[test]
+    fn suggestion_labels_show_full_rules_behavior_destination_and_drop_unknowns() {
+        let long_rule = "cargo test --manifest-path src-tauri/Cargo.toml --lib --bins:*";
+        let stdin = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": { "command": "cargo test" },
+            "permission_suggestions": [
+                {
+                    "type": "addRules",
+                    "rules": [
+                        { "toolName": "Bash", "ruleContent": long_rule },
+                        { "toolName": "Read", "ruleContent": "E:\\Dev\\Ridge/**" }
+                    ],
+                    "behavior": "allow",
+                    "destination": "userSettings"
+                },
+                {
+                    "type": "addRules",
+                    "rules": [{ "toolName": "Bash", "ruleContent": "rm -rf *" }],
+                    "behavior": "deny",
+                    "destination": "localSettings"
+                },
+                {
+                    "type": "addDirectories",
+                    "directories": ["E:\\Dev\\Shared"],
+                    "destination": "session"
+                },
+                {
+                    "type": "setMode",
+                    "mode": "acceptEdits",
+                    "destination": "session"
+                },
+                {
+                    "type": "customUnknownType",
+                    "label": "Sneaky"
+                }
+            ]
+        }))
+        .unwrap();
+        let prep = prepare(&stdin, None, 1800).unwrap();
+        let ev = prep.request.hook.unwrap().event;
+        let suggs = ev["suggestions"].as_array().unwrap();
+        assert_eq!(suggs.len(), 4, "unknown suggestion type must be dropped");
+        assert_eq!(
+            suggs[0]["label"],
+            format!("Always allow Bash({long_rule}), Read(E:\\Dev\\Ridge/**) (user settings)")
+        );
+        assert_eq!(suggs[1]["label"], "Always deny Bash(rm -rf *) (local settings)");
+        assert_eq!(suggs[2]["label"], "Add directory: E:\\Dev\\Shared (session)");
+        assert_eq!(suggs[3]["label"], "Set mode: acceptEdits (session)");
+        assert!(matches!(prep.context, ReplyContext::Approval { ref suggestions, .. } if suggestions.len() == 4));
+    }
+
+    #[test]
+    fn mcp_tool_input_is_never_shortened_and_overflow_becomes_notice_only() {
+        let sql_5k = format!("SELECT {}", "a, ".repeat(1_800));
+        let stdin_5k = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__db__query",
+            "tool_input": { "sql": sql_5k }
+        }))
+        .unwrap();
+        let prep_5k = prepare(&stdin_5k, None, 1800).unwrap();
+        let h_5k = prep_5k.request.hook.unwrap();
+        assert!(!h_5k.notify_only);
+        assert_eq!(h_5k.event["kind"], "approval");
+        assert_eq!(h_5k.event["shortened"], false);
+        assert!(h_5k.event["preview"].as_str().unwrap().contains(&sql_5k));
+
+        let sql_70k = "x".repeat(70_000);
+        let stdin_70k = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "mcp__db__query",
+            "tool_input": { "sql": sql_70k }
+        }))
+        .unwrap();
+        let prep_70k = prepare(&stdin_70k, None, 1800).unwrap();
+        assert!(prep_70k.request.hook.unwrap().notify_only);
+        assert_eq!(prep_70k.context, ReplyContext::NotifyOnly);
+    }
+
+    #[test]
+    fn edit_replace_all_and_notebook_edit_details_appear_in_command() {
+        let edit_in = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Edit",
+            "tool_input": { "file_path": "a.rs", "old_string": "a", "new_string": "b", "replace_all": true }
+        }))
+        .unwrap();
+        let edit_prep = prepare(&edit_in, None, 1800).unwrap();
+        assert_eq!(edit_prep.request.hook.unwrap().event["command"], "replace_all: true");
+
+        let nb_in = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "NotebookEdit",
+            "tool_input": { "notebook_path": "nb.ipynb", "edit_mode": "delete", "cell_id": "cell-2" }
+        }))
+        .unwrap();
+        let nb_prep = prepare(&nb_in, None, 1800).unwrap();
+        assert_eq!(nb_prep.request.hook.unwrap().event["command"], "delete · cell-2");
+    }
+
+    #[test]
+    fn question_with_oversized_option_description_becomes_notice_only() {
+        let huge_desc = "รายละเอียด ".repeat(10_000);
+        let stdin = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {
+                "questions": [{
+                    "question": "Pick one?",
+                    "options": [{ "label": "Opt", "description": huge_desc }]
+                }]
+            }
+        }))
+        .unwrap();
+        let prep = prepare(&stdin, None, 1800).unwrap();
+        assert!(prep.request.hook.unwrap().notify_only);
+        assert_eq!(prep.context, ReplyContext::NotifyOnly);
+    }
+
+    #[test]
+    fn truncate_chars_does_not_split_thai_combining_marks() {
+        // "ขก้า" = ข + ก + ้ + า; cutting at 2 chars would split ก from ้, so it steps back to "ข".
+        let (cut, truncated) = truncate_chars("ขก้า", 2);
+        assert!(truncated);
+        assert_eq!(cut, "ข");
+        assert!(!cut.chars().next_back().is_some_and(is_combining_mark));
     }
 }

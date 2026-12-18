@@ -22,6 +22,7 @@ export interface HookApproval {
 }
 
 export interface HookQuestionOption {
+  value: string;
   label: string;
   description: string | null;
 }
@@ -53,6 +54,7 @@ export interface HookNoticeItem {
   agent: string;
   at: number;
   eventName: string;
+  notificationType: string | null;
   sessionId: string | null;
   cwd: string | null;
   tool: string | null;
@@ -66,6 +68,7 @@ export interface HookSession {
   cwd: string | null;
   phase: "idle" | "working" | "waiting" | "done" | "stopped";
   tool: string | null;
+  startedAt: number;
   updatedAt: number;
 }
 
@@ -85,7 +88,23 @@ export interface HookVisibility {
   locked: boolean;
 }
 
-/** Strips ASCII control chars (keeping \n only when multiline) and Unicode bidi override chars. */
+function isInvisibleOrControl(code: number): boolean {
+  return (
+    code < 0x20 ||
+    code === 0x7f ||
+    (code >= 0x80 && code <= 0x9f) ||
+    code === 0x061c ||
+    (code >= 0x200b && code <= 0x200f) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    (code >= 0x202a && code <= 0x202e) ||
+    code === 0x2060 ||
+    (code >= 0x2066 && code <= 0x2069) ||
+    code === 0xfeff
+  );
+}
+
+/** Strips ASCII/C1 control chars, zero-width chars, line separators, and bidi override chars. */
 export function cleanHookText(value: unknown, multiline = false): string {
   if (typeof value !== "string") return "";
   let out = "";
@@ -95,9 +114,7 @@ export function cleanHookText(value: unknown, multiline = false): string {
       out += " ";
     } else if (ch === "\n" && multiline) {
       out += ch;
-    } else if (code < 0x20 || code === 0x7f) {
-      continue;
-    } else if ((code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) {
+    } else if (isInvisibleOrControl(code)) {
       continue;
     } else {
       out += ch;
@@ -106,9 +123,41 @@ export function cleanHookText(value: unknown, multiline = false): string {
   return out.trim();
 }
 
+/** Reveals control, zero-width, line-separator, and bidi characters in key fields instead of silently dropping them. */
+export function formatHookKeyText(value: unknown, multiline = false): string {
+  if (typeof value !== "string") return "";
+  let out = "";
+  for (const ch of value) {
+    const code = ch.codePointAt(0)!;
+    if (ch === "\n" && multiline) {
+      out += "\n";
+    } else if (ch === "\n") {
+      out += "␊";
+    } else if (ch === "\r") {
+      out += "␍";
+    } else if (ch === "\t") {
+      out += "␉";
+    } else if (code === 0x1b) {
+      out += "␛";
+    } else if (code === 0x00) {
+      out += "␀";
+    } else if (isInvisibleOrControl(code)) {
+      out += `\\u{${code.toString(16).toUpperCase().padStart(4, "0")}}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 const optText = (v: unknown, multiline = false): string | null => {
   const s = cleanHookText(v, multiline);
   return s ? s : null;
+};
+
+const optKeyText = (v: unknown, multiline = false): string | null => {
+  if (typeof v !== "string" || !v.trim()) return null;
+  return formatHookKeyText(v, multiline);
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -123,15 +172,17 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
   const agent = cleanHookText(raw.agent) || "claude-code";
 
   if (kind === "approval") {
-    const tool = optText(e.tool);
+    const tool = optKeyText(e.tool)?.trim();
     if (!tool) return null;
     const shortened = e.shortened === true;
-    const paths = Array.isArray(e.paths) ? e.paths.map((p) => cleanHookText(p)).filter(Boolean) : [];
+    const paths = Array.isArray(e.paths)
+      ? e.paths.map((p) => (typeof p === "string" && p.trim() ? formatHookKeyText(p).trim() : "")).filter(Boolean)
+      : [];
     const suggestions: HookSuggestion[] =
       !shortened && Array.isArray(e.suggestions)
         ? e.suggestions
             .filter(isObj)
-            .map((s) => ({ id: cleanHookText(s.id), label: cleanHookText(s.label) || "Always allow" }))
+            .map((s) => ({ id: cleanHookText(s.id), label: formatHookKeyText(s.label).trim() || "Always allow" }))
             .filter((s) => s.id.length > 0)
         : [];
     return {
@@ -144,7 +195,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
         sessionId,
         cwd,
         tool,
-        command: optText(e.command, true),
+        command: optKeyText(e.command, true),
         paths,
         preview: optText(e.preview, true),
         shortened,
@@ -158,13 +209,17 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
     const questions: HookQuestionItem[] = [];
     for (const q of e.questions) {
       if (!isObj(q)) return null;
-      const question = optText(q.question, true);
+      const question = optKeyText(q.question, true);
       if (!question) return null;
       const options: HookQuestionOption[] = Array.isArray(q.options)
         ? q.options
             .filter(isObj)
-            .map((o) => ({ label: cleanHookText(o.label), description: optText(o.description, true) }))
-            .filter((o) => o.label.length > 0)
+            .filter((o) => typeof o.label === "string" && o.label.trim().length > 0)
+            .map((o) => ({
+              value: o.label as string,
+              label: formatHookKeyText(o.label),
+              description: optText(o.description, true),
+            }))
         : [];
       questions.push({
         question,
@@ -182,7 +237,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
         at: raw.at,
         sessionId,
         cwd,
-        tool: optText(e.tool) ?? "AskUserQuestion",
+        tool: optKeyText(e.tool)?.trim() ?? "AskUserQuestion",
         questions,
         shortened: e.shortened === true,
       },
@@ -201,6 +256,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
         agent,
         at: raw.at,
         eventName,
+        notificationType: optText(e.notificationType),
         sessionId,
         cwd,
         tool: optText(e.tool),
@@ -221,6 +277,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
         cwd,
         phase,
         tool: optText(e.tool),
+        startedAt: raw.at,
         updatedAt: raw.at,
       },
     };
@@ -247,9 +304,17 @@ export function removeHookRequest(list: HookRequest[], id: number): HookRequest[
   return list.filter((x) => x.id !== id);
 }
 
-export function applyHookSession(list: HookSession[], next: HookSession): HookSession[] {
+export function applyHookSession(list: HookSession[], next: HookSession, pendingRequests: HookRequest[] = []): HookSession[] {
   if (next.phase === "stopped") return list.filter((s) => s.sessionId !== next.sessionId);
-  return [next, ...list.filter((s) => s.sessionId !== next.sessionId)].slice(0, 20);
+  const prev = list.find((s) => s.sessionId === next.sessionId);
+  const hasPending = pendingRequests.some((r) => r.sessionId === next.sessionId);
+  const merged: HookSession = {
+    ...next,
+    startedAt: prev?.startedAt ?? next.startedAt,
+    phase: next.phase !== "waiting" && hasPending ? "waiting" : next.phase,
+    tool: next.phase !== "waiting" && hasPending && prev?.phase === "waiting" ? prev.tool : next.tool,
+  };
+  return [merged, ...list.filter((s) => s.sessionId !== next.sessionId)].slice(0, 20);
 }
 
 /** Transitions a waiting session back to working once its last pending hook request is answered or closed. */
@@ -263,4 +328,29 @@ export function clearSessionWaiting(
   return sessions.map((s) =>
     s.sessionId === sessionId && s.phase === "waiting" ? { ...s, phase: "working", tool: null, updatedAt: now } : s,
   );
+}
+
+/** Drops stale sessions (e.g. crashed CLI without SessionEnd) unless they still have a pending request. */
+export function pruneStaleHookSessions(
+  sessions: HookSession[],
+  requests: HookRequest[],
+  now: number,
+  maxAgeMs = 30 * 60_000,
+): HookSession[] {
+  return sessions.filter((s) => now - s.updatedAt <= maxAgeMs || requests.some((r) => r.sessionId === s.sessionId));
+}
+
+/** Suppresses redundant permission-prompt Notification popups when an interactive request is already queued. */
+export function shouldSuppressHookNotice(notice: HookNoticeItem, requests: HookRequest[]): boolean {
+  if (notice.eventName !== "Notification") return false;
+  const isPerm = notice.notificationType === "permission_prompt" || /needs your permission/i.test(notice.body);
+  if (!isPerm) return false;
+  return requests.some((r) => !notice.sessionId || r.sessionId === notice.sessionId);
+}
+
+/** Computes which requests to hand back when visibility/privacy rules change. */
+export function collectHandBackIds(ctx: HookVisibility, requests: HookRequest[]): { clearAll: boolean; handBackIds: number[] } {
+  if (!ctx.hooksOn) return { clearAll: true, handBackIds: [] };
+  if (shouldHandBackHook(ctx)) return { clearAll: false, handBackIds: requests.map((r) => r.id) };
+  return { clearAll: false, handBackIds: [] };
 }

@@ -9,7 +9,7 @@ import { Button, Empty, Skeleton } from "../../ui/controls";
 import { t } from "../../i18n";
 import { hookRequests, hookSessions } from "../notices/hooksStore";
 import { agents, refreshAgentsNow, useAgentsViewer, type AgentsError } from "./store";
-import { resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
+import { isSessionUuid, resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
 
 /** Rows drawn; the order puts the sessions that need the user first, so what is cut is the least urgent. */
 const SHOWN = 200;
@@ -142,7 +142,7 @@ export function AgentsView() {
     .filter((h) => !sessions.some((s) => s.sessionId === h.sessionId))
     .map((h) => ({
       key: `hook:${h.sessionId}`,
-      sessionId: h.sessionId,
+      sessionId: isSessionUuid(h.sessionId) ? h.sessionId : null,
       kind: "interactive",
       title: h.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? h.agent,
       cwd: h.cwd ?? "",
@@ -150,7 +150,7 @@ export function AgentsView() {
       status: h.phase,
       phase: h.phase,
       waitingFor: h.phase === "waiting" ? "permission prompt" : null,
-      startedAt: h.updatedAt,
+      startedAt: h.startedAt,
       pid: null,
     }));
   const merged = [...extraHooks, ...sessions];

@@ -30,7 +30,6 @@ mod file_search;
 mod fps;
 mod map_tiles;
 mod hit_test;
-mod hook_claude;
 #[cfg(windows)]
 mod resources;
 mod idle;
@@ -136,7 +135,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
     "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
-    "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_answer",
+    "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
     "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
@@ -657,6 +656,8 @@ pub fn run() {
             notices::notices_request_access,
             #[cfg(windows)]
             notices::notices_answer,
+            #[cfg(windows)]
+            notices::notices_hook_ack,
             #[cfg(windows)]
             notices::notices_hook_answer,
             #[cfg(windows)]
@@ -1236,6 +1237,7 @@ mod tests {
         // which holds the history and takes the notices out of Windows' notification centre too.
         // Only the notch decides for an agent.
         assert!(ok("notch", "notices_hook_answer") && !ok("settings", "notices_hook_answer") && !ok("taskbar", "notices_hook_answer"));
+        assert!(ok("notch", "notices_hook_ack") && !ok("settings", "notices_hook_ack") && !ok("taskbar", "notices_hook_ack"));
         assert!(ok("taskbar", "notices_open_app") && ok("taskbar", "notices_copy_code") && !ok("taskbar", "notices_remove_windows"));
         // The detached timer window is the notch's: the bar's Timer shows no button for it.
         assert!(!ok("taskbar", "timer_window_open") && !ok("taskbar", "timer_window_close"));

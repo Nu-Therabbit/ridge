@@ -73,8 +73,10 @@ impl Switches {
 struct Served {
     cli_rate: Mutex<RateLimiter>,
     hook_rate: Mutex<RateLimiter>,
+    hook_notify_rate: Mutex<RateLimiter>,
     asks: Mutex<Waiting<Vec<String>, String>>,
-    hooks: Mutex<Waiting<(), HookAnswer>>,
+    hooks: Mutex<Waiting<Option<tokio::sync::oneshot::Sender<()>>, HookAnswer>>,
+    hook_ack_timeout: Duration,
 }
 
 impl Default for Served {
@@ -82,8 +84,10 @@ impl Default for Served {
         Served {
             cli_rate: Mutex::new(RateLimiter::new()),
             hook_rate: Mutex::new(RateLimiter::new()),
+            hook_notify_rate: Mutex::new(RateLimiter::new()),
             asks: Mutex::new(Waiting::new(MAX_ASKS)),
             hooks: Mutex::new(Waiting::new(MAX_HOOKS)),
+            hook_ack_timeout: Duration::from_secs(5),
         }
     }
 }
@@ -273,12 +277,28 @@ impl<M, A> Waiting<M, A> {
     fn remove(&mut self, id: u64) -> bool {
         self.pending.remove(&id).is_some()
     }
+
+    fn with_meta(&mut self, id: u64, f: impl FnOnce(&mut M)) -> bool {
+        let Some((meta, _)) = self.pending.get_mut(&id) else {
+            return false;
+        };
+        f(meta);
+        true
+    }
 }
 
 impl Served {
     /// The webview may only pick one of a script question's options.
     fn answer_ask(&self, id: u64, choice: Option<String>) -> bool {
         self.asks.lock().unwrap().answer(id, choice, |options, c| options.contains(c))
+    }
+
+    fn ack_hook(&self, id: u64) -> bool {
+        self.hooks.lock().unwrap().with_meta(id, |tx| {
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(());
+            }
+        })
     }
 
     /// An answer too long for one reply line is refused, so the user can shorten it instead of losing it.
@@ -298,6 +318,12 @@ fn hook_reply(answer: Option<HookAnswer>) -> Reply {
 #[tauri::command]
 pub fn notices_answer(id: u64, choice: Option<String>, state: State<'_, NoticesState>) -> bool {
     state.served.answer_ask(id, choice)
+}
+
+/// Confirms the webview received and displayed a hook request.
+#[tauri::command]
+pub fn notices_hook_ack(id: u64, state: State<'_, NoticesState>) -> bool {
+    state.served.ack_hook(id)
 }
 
 /// The user decided on a hook's request (or handed it back to the agent: `answer` None).
@@ -1190,11 +1216,15 @@ async fn serve(mut pipe: NamedPipeServer, session: u32, served: Arc<Served>, emi
             let on = served.hooks.lock().unwrap().on;
             if !on {
                 turned_off()
+            } else if h.notify_only {
+                if !served.hook_notify_rate.lock().unwrap().allow(now_ms()) {
+                    Reply::new("limited", None)
+                } else {
+                    emit(Delivery::Hook(HookIn { id: 0, agent: h.agent, event: h.event, at: now_ms() }));
+                    Reply::new("accepted", None)
+                }
             } else if !served.hook_rate.lock().unwrap().allow(now_ms()) {
                 Reply::new("limited", None)
-            } else if h.notify_only {
-                emit(Delivery::Hook(HookIn { id: 0, agent: h.agent, event: h.event, at: now_ms() }));
-                Reply::new("accepted", None)
             } else {
                 wait_for_hook(&mut pipe, h, &served, &emit).await
             }
@@ -1285,13 +1315,47 @@ async fn wait_for_answer(pipe: &mut NamedPipeServer, r: notify_wire::Request, se
 /// Shows a hook's request and waits for the user's decision. With every slot taken the hook hears "no decision" at once, so
 /// its agent asks by itself.
 async fn wait_for_hook(pipe: &mut NamedPipeServer, hook: notify_wire::Hook, served: &Served, emit: &impl Fn(Delivery)) -> Reply {
-    let added = served.hooks.lock().unwrap().add(());
-    let (id, answered) = match added {
+    let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+    let added = served.hooks.lock().unwrap().add(Some(ack_tx));
+    let (id, mut answered) = match added {
         Ok(added) => added,
         Err(Refused::Off) => return turned_off(),
         Err(Refused::Full) => return Reply::new("unanswered", Some("too-many-hooks")),
     };
     emit(Delivery::Hook(HookIn { id, agent: hook.agent, event: hook.event, at: now_ms() }));
+    let mut byte = [0u8; 1];
+    tokio::select! {
+        biased;
+        a = &mut answered => {
+            let still_open = served.hooks.lock().unwrap().remove(id);
+            if a.is_err() || still_open {
+                emit(Delivery::HookClosed(id));
+            }
+            return hook_reply(a.ok().flatten());
+        }
+        res = ack_rx => {
+            if res.is_err() {
+                let close = served.hooks.lock().unwrap().remove(id);
+                if close {
+                    emit(Delivery::HookClosed(id));
+                }
+                return Reply::new("unanswered", Some("no-ui"));
+            }
+        }
+        _ = pipe.read(&mut byte) => {
+            if served.hooks.lock().unwrap().remove(id) {
+                emit(Delivery::HookClosed(id));
+            }
+            return Reply::new("unanswered", None);
+        }
+        _ = tokio::time::sleep(served.hook_ack_timeout) => {
+            let close = served.hooks.lock().unwrap().remove(id);
+            if close {
+                emit(Delivery::HookClosed(id));
+            }
+            return Reply::new("unanswered", Some("no-ui"));
+        }
+    }
     let (answer, close) = wait(pipe, id, answered, &served.hooks, hook.timeout).await;
     if close {
         emit(Delivery::HookClosed(id));
@@ -1469,12 +1533,12 @@ mod tests {
         let s = served(both());
         let asks: Vec<_> = (0..MAX_ASKS).map(|_| s.asks.lock().unwrap().add(opts(&["a"])).unwrap()).collect();
         assert_eq!(s.asks.lock().unwrap().add(opts(&["a"])).err(), Some(Refused::Full));
-        let hooks: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
-        assert_eq!(s.hooks.lock().unwrap().add(()).err(), Some(Refused::Full));
+        let hooks: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(None).unwrap()).collect();
+        assert_eq!(s.hooks.lock().unwrap().add(None).err(), Some(Refused::Full));
         // A freed slot of one kind opens nothing for the other.
         assert!(s.answer_hook(hooks[0].0, None));
         assert_eq!(s.asks.lock().unwrap().add(opts(&["a"])).err(), Some(Refused::Full));
-        assert!(s.hooks.lock().unwrap().add(()).is_ok());
+        assert!(s.hooks.lock().unwrap().add(None).is_ok());
         assert!(MAX_SERVING >= MAX_ASKS + MAX_HOOKS + 4);
         drop(asks);
     }
@@ -1484,14 +1548,14 @@ mod tests {
         use tokio::sync::oneshot::error::TryRecvError;
         let s = served(both());
         let (_, mut ask) = s.asks.lock().unwrap().add(opts(&["a"])).unwrap();
-        let (_, mut hook) = s.hooks.lock().unwrap().add(()).unwrap();
+        let (_, mut hook) = s.hooks.lock().unwrap().add(None).unwrap();
         s.switch(Switches { hooks: false, ..both() });
         assert_eq!(hook.try_recv(), Err(TryRecvError::Closed));
         assert_eq!(ask.try_recv(), Err(TryRecvError::Empty));
-        assert_eq!(s.hooks.lock().unwrap().add(()).err(), Some(Refused::Off));
+        assert_eq!(s.hooks.lock().unwrap().add(None).err(), Some(Refused::Off));
 
         s.switch(both());
-        let (_, mut hook) = s.hooks.lock().unwrap().add(()).unwrap();
+        let (_, mut hook) = s.hooks.lock().unwrap().add(None).unwrap();
         s.switch(Switches { cli: false, ..both() });
         assert_eq!(ask.try_recv(), Err(TryRecvError::Closed));
         assert_eq!(hook.try_recv(), Err(TryRecvError::Empty));
@@ -1500,7 +1564,7 @@ mod tests {
     #[test]
     fn a_hook_answer_too_long_for_a_reply_stays_open() {
         let s = served(both());
-        let (id, mut rx) = s.hooks.lock().unwrap().add(()).unwrap();
+        let (id, mut rx) = s.hooks.lock().unwrap().add(None).unwrap();
         let typed = |text: String| HookAnswer { decision: notify_wire::Decision::Answer, answers: vec![notify_wire::Answer { selected: vec![], text: Some(text) }], ..allow() };
         assert!(!s.answer_hook(id, Some(typed("ก".repeat(notify_wire::MAX_FRAME / 3)))));
         assert!(s.answer_hook(id, Some(typed("ก".repeat(20_000)))));
@@ -1624,7 +1688,7 @@ mod tests {
     #[test]
     fn pipe_hook_over_its_limit_gets_no_decision_at_once() {
         let s = served(both());
-        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
+        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(None).unwrap()).collect();
         let start = std::time::Instant::now();
         let reply = exchange(s.clone(), HOOK, |_, _| panic!("a refused hook is not shown"));
         assert_eq!(reply.trim(), r#"{"result":"unanswered","reason":"too-many-hooks"}"#);
@@ -1682,7 +1746,7 @@ mod tests {
         assert_eq!(off.trim(), r#"{"result":"off","reason":"turned-off"}"#);
 
         let s = served(Switches { windows: false, cli: false, hooks: true });
-        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(()).unwrap()).collect();
+        let held: Vec<_> = (0..MAX_HOOKS).map(|_| s.hooks.lock().unwrap().add(None).unwrap()).collect();
         let delivered = Arc::new(AtomicBool::new(false));
         let saw = delivered.clone();
         let reply = exchange(s, notify, move |d, _| {
@@ -1694,5 +1758,33 @@ mod tests {
         assert_eq!(reply.trim(), r#"{"result":"accepted"}"#);
         assert!(delivered.load(Ordering::SeqCst));
         drop(held);
+    }
+
+    #[test]
+    fn pipe_notify_only_burst_does_not_rate_limit_interactive_hooks() {
+        let s = served(both());
+        for _ in 0..notify_wire::RATE_MAX {
+            assert!(s.hook_notify_rate.lock().unwrap().allow(now_ms()));
+        }
+        let notify = "{\"hook\":{\"agent\":\"claude-code\",\"timeout\":10,\"notify_only\":true,\"event\":{\"kind\":\"state\",\"phase\":\"working\"}}}\n";
+        assert_eq!(exchange(s.clone(), notify, |_, _| {}).trim(), r#"{"result":"limited"}"#);
+        assert_eq!(exchange(s, HOOK, answer_all).trim(), r#"{"result":"answered","hook":{"decision":"allow"}}"#);
+    }
+
+    #[test]
+    fn pipe_unacked_hook_returns_no_decision_promptly() {
+        let mut s = Served::default();
+        s.switch(both());
+        s.hook_ack_timeout = Duration::from_millis(80);
+        let s = Arc::new(s);
+        let closed = Arc::new(AtomicBool::new(false));
+        let saw_closed = closed.clone();
+        let reply = exchange(s, HOOK, move |d, _| {
+            if let Delivery::HookClosed(_) = d {
+                saw_closed.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(reply.trim(), r#"{"result":"unanswered","reason":"no-ui"}"#);
+        assert!(closed.load(Ordering::SeqCst));
     }
 }

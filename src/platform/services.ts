@@ -1829,6 +1829,7 @@ export const noticeSource = {
   },
   answerHook: (id: number, answer: HookAnswer | null): Promise<boolean> =>
     isNative ? invoke<boolean>("notices_hook_answer", { id, answer }) : Promise.resolve(true),
+  ackHook: (id: number): Promise<void> => (isNative ? invoke("notices_hook_ack", { id }) : Promise.resolve()),
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();

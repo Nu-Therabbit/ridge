@@ -66,7 +66,20 @@ export function HookRequestView() {
   );
 }
 
+const ARM_DELAY_MS = 700;
+
+function useArmed(id: number): boolean {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    setArmed(false);
+    const timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [id]);
+  return armed;
+}
+
 function ApprovalBody({ req }: { req: HookApproval }) {
+  const armed = useArmed(req.id);
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -143,11 +156,18 @@ function ApprovalBody({ req }: { req: HookApproval }) {
             </Button>
             {!req.shortened &&
               req.suggestions.map((s) => (
-                <Button key={s.id} icon={Checks} disabled={busy} onClick={() => void send("allow", s.id)}>
-                  {s.label}
-                </Button>
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={busy || !armed}
+                  onClick={() => void send("allow", s.id)}
+                  className="pressable pressable-fill flex min-h-7 items-center gap-1.5 rounded-[12px] bg-fill-2 px-3 py-1 text-start text-footnote font-medium whitespace-normal break-all text-label disabled:opacity-35"
+                >
+                  <Checks size={13} weight="bold" className="shrink-0" />
+                  <span>{s.label}</span>
+                </button>
               ))}
-            <Button primary icon={Check} disabled={busy} onClick={() => void send("allow")}>
+            <Button primary icon={Check} disabled={busy || !armed} onClick={() => void send("allow")}>
               {t("Allow")}
             </Button>
           </div>
@@ -158,6 +178,7 @@ function ApprovalBody({ req }: { req: HookApproval }) {
 }
 
 function QuestionBody({ req }: { req: HookQuestion }) {
+  const armed = useArmed(req.id);
   const [selected, setSelected] = useState<string[][]>(() => req.questions.map(() => []));
   const [texts, setTexts] = useState<string[]>(() => req.questions.map(() => ""));
   const [busy, setBusy] = useState(false);
@@ -185,7 +206,7 @@ function QuestionBody({ req }: { req: HookQuestion }) {
     }));
     const ok = await answerHook(req.id, { decision: "answer", answers });
     setBusy(false);
-    if (!ok) setError(t("Answer is too long for the channel (max 64 KB)"));
+    if (!ok) setError(t("Answer could not be sent (too long or already answered)"));
   };
 
   return (
@@ -198,12 +219,12 @@ function QuestionBody({ req }: { req: HookQuestion }) {
             {q.options.length > 0 && (
               <div className="mt-1 flex flex-col gap-1">
                 {q.options.map((opt, oi) => {
-                  const picked = selected[qi]?.includes(opt.label) ?? false;
+                  const picked = selected[qi]?.includes(opt.value) ?? false;
                   return (
                     <button
                       key={`${qi}-${oi}`}
                       type="button"
-                      onClick={() => toggle(qi, opt.label, q.multiSelect)}
+                      onClick={() => toggle(qi, opt.value, q.multiSelect)}
                       className={`pressable flex items-start gap-2 rounded-[8px] px-2.5 py-1.5 text-start transition-colors ${
                         picked ? "bg-accent/20 text-label ring-1 ring-accent" : "bg-fill-2 text-label-2 hover:text-label"
                       }`}
@@ -243,7 +264,7 @@ function QuestionBody({ req }: { req: HookQuestion }) {
         <Button disabled={busy} onClick={() => void answerHook(req.id, null)}>
           {t("Hand back")}
         </Button>
-        <Button primary icon={Check} disabled={!canSubmit || busy} onClick={() => void submit()}>
+        <Button primary icon={Check} disabled={!canSubmit || busy || !armed} onClick={() => void submit()}>
           {t("Submit")}
         </Button>
       </div>
