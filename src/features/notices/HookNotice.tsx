@@ -35,11 +35,18 @@ export function hookNotice(req: HookRequest, max: number) {
       actionsWidth: buttons,
       actions: (
         <span className="flex" style={{ gap: BUTTON_GAP }}>
-          <NoticeButton wide label={actionLabel} onClick={() => openOn("hook")}>
+          <button
+            type="button"
+            aria-label={actionLabel}
+            title={actionLabel}
+            className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+            style={{ height: BUTTON, paddingInline: PAD }}
+            onClick={() => openOn("hook")}
+          >
             <span className="truncate text-footnote font-medium" style={{ maxWidth: LABEL_MAX }}>
               {actionLabel}
             </span>
-          </NoticeButton>
+          </button>
           <NoticeButton label={t("Hand back")} onClick={() => void answerHook(req.id, null)}>
             <X size={12} weight="bold" />
           </NoticeButton>
@@ -80,9 +87,16 @@ export function hookColumn(req: HookRequest): { w: number; h: number; draw: () =
     draw: () => (
       <span className="flex flex-col items-center" style={{ gap: BUTTON_GAP }} title={summary(req)}>
         <Robot size={ICON} weight="bold" />
-        <NoticeButton label={req.kind === "question" ? t("Answer") : t("Review")} onClick={() => openOn("hook")}>
+        <button
+          type="button"
+          aria-label={req.kind === "question" ? t("Answer") : t("Review")}
+          title={req.kind === "question" ? t("Answer") : t("Review")}
+          className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+          style={{ width: BUTTON, height: BUTTON }}
+          onClick={() => openOn("hook")}
+        >
           <ArrowRight size={12} weight="bold" />
-        </NoticeButton>
+        </button>
         <NoticeButton label={t("Hand back")} onClick={() => void answerHook(req.id, null)}>
           <X size={12} weight="bold" />
         </NoticeButton>

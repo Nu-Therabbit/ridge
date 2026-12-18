@@ -251,3 +251,16 @@ export function applyHookSession(list: HookSession[], next: HookSession): HookSe
   if (next.phase === "stopped") return list.filter((s) => s.sessionId !== next.sessionId);
   return [next, ...list.filter((s) => s.sessionId !== next.sessionId)].slice(0, 20);
 }
+
+/** Transitions a waiting session back to working once its last pending hook request is answered or closed. */
+export function clearSessionWaiting(
+  sessions: HookSession[],
+  requests: HookRequest[],
+  sessionId: string | null,
+  now: number,
+): HookSession[] {
+  if (!sessionId || requests.some((r) => r.sessionId === sessionId)) return sessions;
+  return sessions.map((s) =>
+    s.sessionId === sessionId && s.phase === "waiting" ? { ...s, phase: "working", tool: null, updatedAt: now } : s,
+  );
+}

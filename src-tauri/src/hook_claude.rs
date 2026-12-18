@@ -11,6 +11,9 @@ pub const MAX_STDIN: usize = 8 * 1024 * 1024;
 const MAX_PREVIEW_CHARS: usize = 4_000;
 const MAX_NOTICE_CHARS: usize = 400;
 const MAX_DESC_CHARS: usize = 500;
+const MAX_SESSION_ID_CHARS: usize = 128;
+const MAX_CWD_CHARS: usize = 512;
+const MAX_TOOL_CHARS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReplyContext {
@@ -47,6 +50,10 @@ fn opt_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
+fn opt_raw_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    obj.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+}
+
 fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
     for (count, (idx, _)) in text.char_indices().enumerate() {
         if count == max_chars {
@@ -56,15 +63,21 @@ fn truncate_chars(text: &str, max_chars: usize) -> (String, bool) {
     (text.to_owned(), false)
 }
 
+fn bound_opt(value: Option<&str>, max_chars: usize) -> Option<String> {
+    value.map(|v| truncate_chars(v, max_chars).0)
+}
+
 fn notice_only(session_id: Option<&str>, cwd: Option<&str>, tool: &str, title: &str, body: &str, timeout: u64) -> Prepared {
-    let (short_tool, _) = truncate_chars(tool, 64);
+    let (short_tool, _) = truncate_chars(tool, MAX_TOOL_CHARS);
+    let (short_title, _) = truncate_chars(title, 120);
+    let (short_body, _) = truncate_chars(body, MAX_NOTICE_CHARS);
     let event = json!({
         "kind": "notice_only",
-        "sessionId": session_id,
-        "cwd": cwd,
+        "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
+        "cwd": bound_opt(cwd, MAX_CWD_CHARS),
         "tool": short_tool,
-        "title": title,
-        "body": body,
+        "title": short_title,
+        "body": short_body,
     });
     Prepared {
         request: hook_request(timeout.min(10).max(1), true, event),
@@ -138,12 +151,12 @@ fn extract_command(tool: &str, input: &Map<String, Value>) -> Option<String> {
         "WebSearch" => "query",
         "Glob" | "Grep" => "pattern",
         _ => {
-            return opt_str(input, "command")
-                .or_else(|| opt_str(input, "url"))
+            return opt_raw_str(input, "command")
+                .or_else(|| opt_raw_str(input, "url"))
                 .map(str::to_owned);
         }
     };
-    opt_str(input, key).map(str::to_owned)
+    opt_raw_str(input, key).map(str::to_owned)
 }
 
 fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
@@ -175,7 +188,10 @@ fn extract_preview(tool: &str, input: &Map<String, Value>) -> Option<String> {
         _ => {
             let mut rest = Map::new();
             for (k, v) in input {
-                if matches!(k.as_str(), "command" | "url" | "file_path" | "path" | "notebook_path" | "target_file" | "destination" | "source" | "paths") {
+                if matches!(
+                    k.as_str(),
+                    "command" | "url" | "pattern" | "query" | "file_path" | "path" | "notebook_path" | "target_file" | "destination" | "source" | "paths"
+                ) {
                     continue;
                 }
                 rest.insert(k.clone(), v.clone());
@@ -208,7 +224,7 @@ fn prepare_question(
 
     for q in arr {
         let qo = q.as_object()?;
-        let q_text = opt_str(qo, "question")?.to_owned();
+        let q_text = opt_raw_str(qo, "question")?.to_owned();
         let header = opt_str(qo, "header").map(str::to_owned);
         let multi = qo
             .get("multiSelect")
@@ -419,8 +435,8 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
             let event = json!({
                 "kind": "notice",
                 "event": event_name,
-                "sessionId": session_id,
-                "cwd": cwd,
+                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
+                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
                 "title": title,
                 "body": body,
             });
@@ -437,8 +453,8 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
             let event = json!({
                 "kind": "notice",
                 "event": "Notification",
-                "sessionId": session_id,
-                "cwd": cwd,
+                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
+                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
                 "title": title,
                 "body": body,
             });
@@ -453,12 +469,15 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
                 "SessionEnd" => "stopped",
                 _ => "working",
             };
-            let tool = (event_name == "PreToolUse").then(|| opt_str(obj, "tool_name")).flatten();
+            let tool = (event_name == "PreToolUse")
+                .then(|| opt_str(obj, "tool_name"))
+                .flatten()
+                .map(|t| truncate_chars(t, MAX_TOOL_CHARS).0);
             let event = json!({
                 "kind": "state",
                 "event": event_name,
-                "sessionId": session_id,
-                "cwd": cwd,
+                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
+                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
                 "phase": phase,
                 "tool": tool,
             });
@@ -771,6 +790,81 @@ mod tests {
                 assert_eq!(h.event["phase"], p);
             }
             assert_eq!(prep.context, ReplyContext::NotifyOnly);
+        }
+    }
+
+    #[test]
+    fn preserves_raw_whitespace_in_question_keys_and_bash_command() {
+        let q_raw = "  Pick one? ";
+        let stdin_q = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {
+                "questions": [{ "question": q_raw, "options": ["A", "B"] }]
+            }
+        }))
+        .unwrap();
+        let prep_q = prepare(&stdin_q, None, 1800).unwrap();
+        let reply = Reply {
+            hook: Some(HookAnswer {
+                decision: Decision::Answer,
+                option: None,
+                reason: None,
+                answers: vec![Answer { selected: vec!["A".into()], text: None }],
+            }),
+            ..Reply::new("answered", None)
+        };
+        let out = format_reply(&prep_q.context, Some(reply)).unwrap();
+        assert_eq!(out["hookSpecificOutput"]["decision"]["updatedInput"]["answers"][q_raw], "A");
+
+        let cmd_raw = "  echo hi  ";
+        let stdin_cmd = serde_json::to_string(&json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": { "command": cmd_raw }
+        }))
+        .unwrap();
+        let prep_cmd = prepare(&stdin_cmd, None, 1800).unwrap();
+        assert_eq!(prep_cmd.request.hook.unwrap().event["command"], cmd_raw);
+    }
+
+    #[test]
+    fn non_interactive_and_notice_only_bound_huge_fields_within_frame() {
+        let huge = "x".repeat(70_000);
+        for (ev, tool_name) in [("Stop", "Bash"), ("Notification", "Bash"), ("PreToolUse", &huge)] {
+            let stdin = serde_json::to_string(&json!({
+                "session_id": huge,
+                "cwd": huge,
+                "hook_event_name": ev,
+                "tool_name": tool_name,
+                "message": huge,
+            }))
+            .unwrap();
+            let prep = prepare(&stdin, None, 1800).unwrap();
+            assert!(notify_wire::encode(&prep.request).is_some(), "{ev} must fit MAX_FRAME");
+        }
+
+        let no = notice_only(Some(&huge), Some(&huge), &huge, &huge, &huge, 5);
+        assert!(notify_wire::encode(&no.request).is_some(), "notice_only must fit MAX_FRAME");
+    }
+
+    #[test]
+    fn glob_grep_websearch_do_not_duplicate_pattern_or_query_in_preview() {
+        for (tool, key, val) in [
+            ("Glob", "pattern", "**/*.rs"),
+            ("Grep", "pattern", "fn main"),
+            ("WebSearch", "query", "tauri windows"),
+        ] {
+            let stdin = serde_json::to_string(&json!({
+                "hook_event_name": "PermissionRequest",
+                "tool_name": tool,
+                "tool_input": { key: val }
+            }))
+            .unwrap();
+            let prep = prepare(&stdin, None, 1800).unwrap();
+            let ev = prep.request.hook.unwrap().event;
+            assert_eq!(ev["command"], val);
+            assert!(ev["preview"].is_null(), "{tool} preview should omit duplicated {key}");
         }
     }
 }

@@ -95,7 +95,7 @@ function ApprovalBody({ req }: { req: HookApproval }) {
         {req.paths.length > 0 && (
           <div className="flex flex-col gap-0.5 text-caption text-label-2">
             {req.paths.map((p) => (
-              <div key={p} dir="ltr" className="truncate font-mono text-[11px]" title={p}>
+              <div key={p} dir="ltr" className="break-all whitespace-pre-wrap font-mono text-[11px]" title={p}>
                 {p}
               </div>
             ))}
@@ -197,11 +197,11 @@ function QuestionBody({ req }: { req: HookQuestion }) {
             <div className="text-body font-medium whitespace-pre-wrap text-label">{q.question}</div>
             {q.options.length > 0 && (
               <div className="mt-1 flex flex-col gap-1">
-                {q.options.map((opt) => {
+                {q.options.map((opt, oi) => {
                   const picked = selected[qi]?.includes(opt.label) ?? false;
                   return (
                     <button
-                      key={opt.label}
+                      key={`${qi}-${oi}`}
                       type="button"
                       onClick={() => toggle(qi, opt.label, q.multiSelect)}
                       className={`pressable flex items-start gap-2 rounded-[8px] px-2.5 py-1.5 text-start transition-colors ${

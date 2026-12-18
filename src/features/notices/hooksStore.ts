@@ -10,6 +10,7 @@ import {
   addHookRequest,
   applyHookSession,
   canShowHookRequest,
+  clearSessionWaiting,
   parseHookEvent,
   removeHookRequest,
   shouldHandBackHook,
@@ -58,20 +59,35 @@ export function dismissHookPop() {
   hookPop.set(null);
 }
 
+function dropHookRequest(id: number) {
+  const target = hookRequests.get().find((x) => x.id === id);
+  const next = removeHookRequest(hookRequests.get(), id);
+  hookRequests.set(next);
+  if (target?.sessionId) {
+    hookSessions.set((sessions) => clearSessionWaiting(sessions, next, target.sessionId, Date.now()));
+  }
+}
+
 export async function answerHook(id: number, answer: HookAnswer | null): Promise<boolean> {
   if (answer === null) {
-    hookRequests.set((list) => removeHookRequest(list, id));
+    dropHookRequest(id);
     void noticeSource.answerHook(id, null);
     return true;
   }
   const ok = await noticeSource.answerHook(id, answer);
-  if (ok) hookRequests.set((list) => removeHookRequest(list, id));
+  if (ok) dropHookRequest(id);
   return ok;
 }
 
 function receiveHook(raw: HookIn) {
   const parsed = parseHookEvent(raw);
-  if (!parsed) return;
+  if (!parsed) {
+    if (raw.id > 0) void noticeSource.answerHook(raw.id, null);
+    return;
+  }
+  if (parsed.kind !== "request" && raw.id > 0) {
+    void noticeSource.answerHook(raw.id, null);
+  }
   const ctx = visibility();
 
   if (parsed.kind === "request") {
@@ -135,7 +151,7 @@ export function startHookWatch() {
   if (started) return;
   started = true;
   noticeSource.onHook(receiveHook);
-  noticeSource.onHookClosed((id) => hookRequests.set((list) => removeHookRequest(list, id)));
+  noticeSource.onHookClosed(dropHookRequest);
   windowShell.onHidden((hidden) => {
     windowHidden = hidden;
   });

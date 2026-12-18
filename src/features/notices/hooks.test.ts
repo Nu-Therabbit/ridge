@@ -5,6 +5,7 @@ import {
   applyHookSession,
   canShowHookRequest,
   cleanHookText,
+  clearSessionWaiting,
   parseHookEvent,
   removeHookRequest,
   shouldHandBackHook,
@@ -78,4 +79,30 @@ test("hook request queue and session state updates", () => {
   assert.equal(s1.length, 1);
   const s2 = applyHookSession(s1, { sessionId: "s1", agent: "claude-code", cwd: "E:\\Dev", phase: "stopped", tool: null, updatedAt: 2 });
   assert.equal(s2.length, 0);
+});
+
+test("clearSessionWaiting transitions waiting session to working only when no requests remain", () => {
+  const r1 = parseHookEvent({ id: 1, agent: "claude-code", at: 10, event: { kind: "approval", sessionId: "s1", tool: "Bash" } });
+  const r2 = parseHookEvent({ id: 2, agent: "claude-code", at: 20, event: { kind: "approval", sessionId: "s1", tool: "Read" } });
+  assert.ok(r1?.kind === "request" && r2?.kind === "request");
+
+  const sessions = applyHookSession(
+    applyHookSession([], { sessionId: "s1", agent: "claude-code", cwd: null, phase: "waiting", tool: "Bash", updatedAt: 10 }),
+    { sessionId: "s2", agent: "claude-code", cwd: null, phase: "done", tool: null, updatedAt: 11 },
+  );
+
+  // Still has a pending request for s1 -> remains waiting.
+  const kept = clearSessionWaiting(sessions, [r2.request], "s1", 30);
+  assert.equal(kept.find((s) => s.sessionId === "s1")?.phase, "waiting");
+
+  // No pending requests left for s1 -> becomes working with tool: null.
+  const cleared = clearSessionWaiting(sessions, [], "s1", 40);
+  const s1 = cleared.find((s) => s.sessionId === "s1");
+  assert.equal(s1?.phase, "working");
+  assert.equal(s1?.tool, null);
+  assert.equal(s1?.updatedAt, 40);
+
+  // Non-waiting session s2 is untouched.
+  const untouched = clearSessionWaiting(cleared, [], "s2", 50);
+  assert.equal(untouched.find((s) => s.sessionId === "s2")?.phase, "done");
 });
