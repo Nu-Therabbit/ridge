@@ -64,6 +64,39 @@ pub struct DeviceNoticeTracker {
 }
 
 impl DeviceNoticeTracker {
+    fn check_low(d: &DeviceReading, p: u8, tracked: &mut TrackedDevice, notices: &mut Vec<BtNotice>) {
+        if p > WARNING_LEVEL {
+            tracked.warned_low = false;
+            tracked.warned_critical = false;
+        } else if p <= CRITICAL_LEVEL {
+            if !tracked.warned_critical {
+                tracked.warned_critical = true;
+                tracked.warned_low = true;
+                notices.push(BtNotice {
+                    name: d.name.clone(),
+                    connected: true,
+                    battery: Some(p),
+                    charging: d.charging,
+                    categories: d.categories.clone(),
+                    reason: NoticeReason::Critical,
+                });
+            }
+        } else {
+            tracked.warned_critical = false;
+            if !tracked.warned_low {
+                tracked.warned_low = true;
+                notices.push(BtNotice {
+                    name: d.name.clone(),
+                    connected: true,
+                    battery: Some(p),
+                    charging: d.charging,
+                    categories: d.categories.clone(),
+                    reason: NoticeReason::Warning,
+                });
+            }
+        }
+    }
+
     /// Records the initial connected devices without emitting notices (what is already connected at startup stays silent).
     pub fn seed(&mut self, readings: &[DeviceReading]) {
         self.devices.clear();
@@ -109,54 +142,37 @@ impl DeviceNoticeTracker {
                     tracked.name = d.name.clone();
                     tracked.categories = d.categories.clone();
                     if let Some(p) = d.battery {
-                        let charging = d.charging.unwrap_or(false);
-
-                        // 80% charged while charging: fires once per crossing into [80..=100] while charging.
-                        if charging && p >= CHARGED_LEVEL {
-                            if !tracked.notified_charged {
-                                tracked.notified_charged = true;
-                                notices.push(BtNotice {
-                                    name: d.name.clone(),
-                                    connected: true,
-                                    battery: Some(p),
-                                    charging: d.charging,
-                                    categories: d.categories.clone(),
-                                    reason: NoticeReason::Charged,
-                                });
+                        match d.charging {
+                            Some(true) => {
+                                tracked.warned_low = false;
+                                tracked.warned_critical = false;
+                                if p >= CHARGED_LEVEL {
+                                    if !tracked.notified_charged {
+                                        tracked.notified_charged = true;
+                                        notices.push(BtNotice {
+                                            name: d.name.clone(),
+                                            connected: true,
+                                            battery: Some(p),
+                                            charging: d.charging,
+                                            categories: d.categories.clone(),
+                                            reason: NoticeReason::Charged,
+                                        });
+                                    }
+                                } else {
+                                    tracked.notified_charged = false;
+                                }
                             }
-                        } else {
-                            tracked.notified_charged = false;
-                        }
-
-                        // Warning / critical thresholds while discharging.
-                        if charging || p > WARNING_LEVEL {
-                            tracked.warned_low = false;
-                            tracked.warned_critical = false;
-                        } else if p <= CRITICAL_LEVEL {
-                            if !tracked.warned_critical {
-                                tracked.warned_critical = true;
-                                tracked.warned_low = true;
-                                notices.push(BtNotice {
-                                    name: d.name.clone(),
-                                    connected: true,
-                                    battery: Some(p),
-                                    charging: d.charging,
-                                    categories: d.categories.clone(),
-                                    reason: NoticeReason::Critical,
-                                });
+                            Some(false) => {
+                                tracked.notified_charged = false;
+                                Self::check_low(d, p, tracked, &mut notices);
                             }
-                        } else {
-                            tracked.warned_critical = false;
-                            if !tracked.warned_low {
-                                tracked.warned_low = true;
-                                notices.push(BtNotice {
-                                    name: d.name.clone(),
-                                    connected: true,
-                                    battery: Some(p),
-                                    charging: d.charging,
-                                    categories: d.categories.clone(),
-                                    reason: NoticeReason::Warning,
-                                });
+                            None => {
+                                // Unknown charging state: keep `notified_charged` sticky while >= 80% so a transient
+                                // `Some(true) -> None -> Some(true)` never fires a duplicate 80% notice.
+                                if p < CHARGED_LEVEL {
+                                    tracked.notified_charged = false;
+                                }
+                                Self::check_low(d, p, tracked, &mut notices);
                             }
                         }
                     }

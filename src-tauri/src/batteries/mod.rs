@@ -44,15 +44,15 @@ pub trait DeviceSeam {
     fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport>;
 }
 
-fn stable_key(node: &PairedNode) -> String {
-    if let Some(c) = node.container {
+fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
+    if let Some(mac) = normalize_mac(address) {
+        return format!("mac:{mac}");
+    }
+    if let Some(c) = container {
         let hex: String = c.iter().map(|b| format!("{b:02x}")).collect();
         return format!("container:{hex}");
     }
-    if let Some(mac) = normalize_mac(&node.address) {
-        return format!("mac:{mac}");
-    }
-    format!("id:{}", node.id)
+    format!("id:{id}")
 }
 
 fn same_device(a: &DeviceReading, b: &PairedNode) -> bool {
@@ -90,7 +90,7 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         };
 
         let reading = DeviceReading {
-            key: stable_key(&node),
+            key: stable_key(node.container, &node.address, &node.id),
             id: node.id.clone(),
             name: node.name.clone(),
             categories: node.categories.clone(),
@@ -106,6 +106,12 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             let best_battery = existing.battery.or(reading.battery);
             let best_charging = existing.charging.or(reading.charging);
             let best_container = existing.container.or(reading.container);
+            let best_address = if normalize_mac(&existing.address).is_some() {
+                existing.address.clone()
+            } else {
+                reading.address.clone()
+            };
+            let stable_id = existing.id.clone();
             if reading.connected && !existing.connected {
                 *existing = reading;
             }
@@ -113,6 +119,8 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             existing.battery = best_battery;
             existing.charging = best_charging;
             existing.container = best_container;
+            existing.address = best_address;
+            existing.key = stable_key(existing.container, &existing.address, &stable_id);
         } else {
             merged.push(reading);
         }
@@ -350,5 +358,70 @@ mod tests {
             assert!(!src.contains(forbidden_aep), "must not watch AssociationEndpoint (issue #48)");
             assert!(!src.contains(forbidden_adv), "must not start active BLE advertisement scan");
         }
+    }
+
+    #[test]
+    fn dual_mode_switching_classic_and_ble_keeps_stable_identity_without_false_notices() {
+        let mut tracker = DeviceNoticeTracker::default();
+
+        // 1. Classic-only connected (with container + MAC), BLE node missing/disconnected.
+        let seam1 = FakeDeviceSeam::new(vec![node("classic-1", "Buds", "aa:bb:cc:dd:ee:ff", Some(42), true, false)]);
+        let r1 = merge_and_read(&seam1);
+        assert_eq!(r1.len(), 1);
+        let key1 = r1[0].key.clone();
+        assert!(tracker.update(&r1).is_empty(), "initial seed is silent");
+
+        // 2. Both Classic and BLE connected (BLE node has no container, same MAC).
+        let seam2 = FakeDeviceSeam::new(vec![
+            node("classic-1", "Buds", "aa:bb:cc:dd:ee:ff", Some(42), true, false),
+            node("le-1", "Buds", "aa:bb:cc:dd:ee:ff", None, true, true),
+        ]);
+        let r2 = merge_and_read(&seam2);
+        assert_eq!(r2[0].key, key1);
+        assert!(tracker.update(&r2).is_empty());
+
+        // 3. Only BLE connected (Classic disconnected or removed).
+        let seam3 = FakeDeviceSeam::new(vec![node("le-1", "Buds", "aa:bb:cc:dd:ee:ff", None, true, true)]);
+        let r3 = merge_and_read(&seam3);
+        assert_eq!(r3[0].key, key1);
+        assert!(tracker.update(&r3).is_empty(), "switching to BLE must not emit disconnect/connect");
+
+        // 4. Back to Classic only.
+        let r4 = merge_and_read(&seam1);
+        assert_eq!(r4[0].key, key1);
+        assert!(tracker.update(&r4).is_empty(), "switching back to Classic must not emit disconnect/connect");
+    }
+
+    #[test]
+    fn charged_80_notice_does_not_repeat_when_charging_goes_unknown_then_back_to_charging() {
+        let mut tracker = DeviceNoticeTracker::default();
+        let reading = |battery: u8, charging: Option<bool>| {
+            vec![DeviceReading {
+                key: "mac:112233445566".into(),
+                id: "le-1".into(),
+                name: "Mouse".into(),
+                categories: vec!["Input.Mouse".into()],
+                address: "11:22:33:44:55:66".into(),
+                container: None,
+                connected: true,
+                battery: Some(battery),
+                charging,
+            }]
+        };
+
+        assert!(tracker.update(&reading(60, Some(true))).is_empty()); // seed at 60% charging
+        let n1 = tracker.update(&reading(80, Some(true)));
+        assert_eq!(n1.len(), 1);
+        assert_eq!(n1[0].reason, NoticeReason::Charged);
+
+        // Transient unknown charging state at >= 80% must NOT reset notified_charged.
+        assert!(tracker.update(&reading(82, None)).is_empty());
+        assert!(tracker.update(&reading(85, Some(true))).is_empty());
+
+        // Dropping below 80% resets, so charging to 80% again fires once more.
+        assert!(tracker.update(&reading(75, None)).is_empty());
+        let n2 = tracker.update(&reading(80, Some(true)));
+        assert_eq!(n2.len(), 1);
+        assert_eq!(n2[0].reason, NoticeReason::Charged);
     }
 }

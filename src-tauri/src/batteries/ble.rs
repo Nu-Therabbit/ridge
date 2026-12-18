@@ -114,9 +114,9 @@ fn read_device_battery_service(device: &BluetoothLEDevice) -> Option<BleBatteryR
     let services = services_res.Services().ok()?;
     let service: GattDeviceService = services.First().ok()?.next()?;
 
-    let level_bytes = read_char_bytes(&service, GATT_BATTERY_LEVEL_CHAR_UUID_U128, true).unwrap_or_default();
-    let power_state_bytes = read_char_bytes(&service, GATT_BATTERY_POWER_STATE_CHAR_UUID_U128, false);
-    let level_status_bytes = read_char_bytes(&service, GATT_BATTERY_LEVEL_STATUS_CHAR_UUID_U128, false);
+    let level_bytes = read_char_bytes(&service, GATT_BATTERY_LEVEL_CHAR_UUID_U128).unwrap_or_default();
+    let power_state_bytes = read_char_bytes(&service, GATT_BATTERY_POWER_STATE_CHAR_UUID_U128);
+    let level_status_bytes = read_char_bytes(&service, GATT_BATTERY_LEVEL_STATUS_CHAR_UUID_U128);
 
     let _ = service.Close();
     if level_bytes.is_empty() {
@@ -130,7 +130,7 @@ fn read_device_battery_service(device: &BluetoothLEDevice) -> Option<BleBatteryR
 }
 
 #[cfg(windows)]
-fn read_char_bytes(service: &GattDeviceService, uuid: u128, allow_uncached_fallback: bool) -> Option<Vec<u8>> {
+fn read_char_bytes(service: &GattDeviceService, uuid: u128) -> Option<Vec<u8>> {
     let chars_res = service
         .GetCharacteristicsForUuidWithCacheModeAsync(GUID::from_u128(uuid), BluetoothCacheMode::Cached)
         .and_then(|op| op.join())
@@ -139,11 +139,7 @@ fn read_char_bytes(service: &GattDeviceService, uuid: u128, allow_uncached_fallb
         return None;
     }
     let ch: GattCharacteristic = chars_res.Characteristics().ok()?.First().ok()?.next()?;
-    let cached = read_gatt_value(&ch, BluetoothCacheMode::Cached);
-    if cached.is_some() || !allow_uncached_fallback {
-        return cached;
-    }
-    read_gatt_value(&ch, BluetoothCacheMode::Uncached)
+    read_gatt_value(&ch, BluetoothCacheMode::Uncached).or_else(|| read_gatt_value(&ch, BluetoothCacheMode::Cached))
 }
 
 #[cfg(windows)]

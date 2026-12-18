@@ -353,21 +353,34 @@ fn run(app: AppHandle) {
         }
         // `false` until the watcher has listed every paired device and that has settled: that reading is the baseline, not a change.
         let mut enumerated = false;
+        let mut seeded = false;
+        let bt_gen = Arc::new(AtomicU64::new(0));
         enum BtWork {
-            Scan { paired: Vec<crate::batteries::PairedNode>, seed_only: bool },
-            Reset,
+            Scan { gen: u64, paired: Vec<crate::batteries::PairedNode>, seed_only: bool },
+            Reset { gen: u64 },
         }
         let (to_bt, bt_jobs) = std::sync::mpsc::channel::<BtWork>();
         let bt_app = app.clone();
+        let worker_gen = bt_gen.clone();
         thread::spawn(move || {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mut tracker = crate::batteries::notices::DeviceNoticeTracker::default();
             for job in bt_jobs {
                 match job {
-                    BtWork::Reset => tracker.reset(),
-                    BtWork::Scan { paired: nodes, seed_only } => {
+                    BtWork::Reset { gen } => {
+                        if bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
+                            tracker.reset();
+                        }
+                    }
+                    BtWork::Scan { gen, paired: nodes, seed_only } => {
+                        if !bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
+                            continue;
+                        }
                         let seam = crate::batteries::WinDeviceSeam::from_paired(nodes);
                         let readings = crate::batteries::merge_and_read(&seam);
+                        if !bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
+                            continue;
+                        }
                         seed().devices = readings.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
                         if seed_only {
                             tracker.seed(&readings);
@@ -480,12 +493,16 @@ fn run(app: AppHandle) {
                 WM_TIMER if msg.wParam.0 == BT_TIMER => {
                     let _ = KillTimer(Some(hwnd), BT_TIMER);
                     let nodes: Vec<_> = lock(&paired).values().filter_map(crate::batteries::paired_node_from_info).collect();
-                    let _ = to_bt.send(BtWork::Scan { paired: nodes, seed_only: !enumerated });
+                    let seed_only = !enumerated || !seeded;
+                    if enumerated {
+                        seeded = true;
+                    }
+                    let _ = to_bt.send(BtWork::Scan { gen: bt_gen.load(Ordering::SeqCst), paired: nodes, seed_only });
                 }
                 WM_TIMER if msg.wParam.0 == BT_POLL_TIMER && watcher.is_some() => {
-                    if enumerated && !crate::standby::asleep() {
+                    if enumerated && seeded && !crate::standby::asleep() {
                         let nodes: Vec<_> = lock(&paired).values().filter_map(crate::batteries::paired_node_from_info).collect();
-                        let _ = to_bt.send(BtWork::Scan { paired: nodes, seed_only: false });
+                        let _ = to_bt.send(BtWork::Scan { gen: bt_gen.load(Ordering::SeqCst), paired: nodes, seed_only: false });
                     }
                 }
                 WM_VOL if volume_on => {
@@ -559,6 +576,7 @@ fn run(app: AppHandle) {
                 WM_SOURCES => {
                     let sources = SOURCES.load(Ordering::SeqCst);
                     if (sources & SRC_BT != 0) != watcher.is_some() {
+                        let gen = bt_gen.fetch_add(1, Ordering::SeqCst) + 1;
                         if sources & SRC_BT != 0 {
                             watcher = bt_watch(h, paired.clone());
                             if watcher.is_some() {
@@ -570,12 +588,13 @@ fn run(app: AppHandle) {
                             }
                             let _ = KillTimer(Some(hwnd), BT_TIMER);
                             let _ = KillTimer(Some(hwnd), BT_POLL_TIMER);
-                            let _ = to_bt.send(BtWork::Reset);
+                            let _ = to_bt.send(BtWork::Reset { gen });
                             lock(&paired).clear();
                             seed().devices.clear();
                         }
                         // The next full scan is a new baseline, not a change.
                         enumerated = false;
+                        seeded = false;
                     }
                     volume_alert = sources & SRC_VOLUME != 0;
                     let bar = BAR_STATUS.load(Ordering::SeqCst);
@@ -942,6 +961,10 @@ pub(crate) struct BtDevice {
 
 pub(crate) fn bt_props() -> IIterable<HSTRING> {
     IIterable::from([BT_CONNECTED, BT_CATEGORY, BT_ADDRESS, BT_CONTAINER].map(HSTRING::from).to_vec())
+}
+
+fn bt_generation_current(job_gen: u64, current_gen: u64) -> bool {
+    job_gen == current_gen
 }
 
 /// The paired devices as the watcher reported them, by device instance id. Kept from its events, which come at each change.
@@ -1496,5 +1519,11 @@ mod tests {
         assert!(!insert_pressed(&mut last, (false, false)));
         assert!(insert_pressed(&mut last, (true, false)));
         assert_eq!(last, Some((true, false)));
+    }
+
+    #[test]
+    fn bt_generation_guard_drops_stale_jobs() {
+        assert!(bt_generation_current(3, 3));
+        assert!(!bt_generation_current(2, 3));
     }
 }
