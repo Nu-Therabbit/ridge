@@ -1,6 +1,6 @@
 // The settings the bar's search changes by name: the bar's size, look and switches, the volume, the brightness, Do Not Disturb,
 // the desktop icons and the theme, each with a number, a step or an option. A colour by name opens Themes, since the accent lives
-// in the theme. Names are the Settings pages' own t() keys, read in the interface's language and in English. Pure.
+// in the theme. Names are the Settings pages' own t() keys, matched as the interface shows them. Pure.
 
 import { fold } from "../../settings/search.ts";
 import { HEIGHT, ICON, TRANSPARENCY, WIDGET_SIZE } from "../model.ts";
@@ -13,10 +13,9 @@ export type SettingSpec = { id: SettingId; names: readonly string[]; section: st
 );
 type NumberSpec = SettingSpec & { kind: "number" };
 
-/** How the names are read: t() and Ridge's other languages (searchNames in the panel), and the themes a theme's name picks from. */
+/** How the names are read (t()), and the themes a theme's name picks from. */
 export interface NamesContext {
   tr: Tr;
-  others: (key: string) => readonly string[];
   themes: readonly { id: string; name: string }[];
 }
 
@@ -63,26 +62,26 @@ function parse(query: string): { words: string[]; value: number | null } {
   return { words, value };
 }
 
-const both = (key: string, ctx: NamesContext) => fold([ctx.tr(key), ...ctx.others(key)].join(" "));
+const shown = (key: string, ctx: NamesContext) => fold(ctx.tr(key));
 
-/** Whether a word of the text is a colour's name, in any of Ridge's languages, or the text is a #rrggbb code. */
+/** Whether a word of the text is a colour's name, or the text is a #rrggbb code. */
 export function isColourQuery(query: string, ctx: NamesContext): boolean {
   if (/^#[0-9a-f]{6}$/i.test(query.trim())) return true;
-  const names = new Set(COLOUR_KEYS.flatMap((k) => both(k, ctx).split(" ")));
+  const names = new Set(COLOUR_KEYS.flatMap((k) => shown(k, ctx).split(" ")));
   return fold(query)
     .split(/\s+/)
     .some((w) => w.length > 2 && names.has(w));
 }
 
-/** A name's folded words, in the interface's language and in each of the others. */
-const nameWords = (key: string, ctx: NamesContext): string[][] => [ctx.tr(key), ...ctx.others(key)].map((s) => fold(s).split(/\s+/).filter(Boolean));
+/** A name's folded words. */
+const nameWords = (key: string, ctx: NamesContext): string[] => shown(key, ctx).split(/\s+/).filter(Boolean);
 const startsOne = (words: string[], w: string) => words.some((n) => n.startsWith(w));
 
 /**
  * The setting rows for the text: set to its number, a step up and down and its page, a switch flipped, or an option picked.
  * A word counts where it starts a word of the setting's own name; the bar's name ("Taskleiste") only joins one that does, so
- * "bar" or "app" alone finds nothing. A row is weak (never the one Enter runs unasked) unless the whole own name was typed, in
- * either language, and it says what to do: a step or an option not named is weak too.
+ * "bar" or "app" alone finds nothing. A row is weak (never the one Enter runs unasked) unless the whole own name was typed
+ * and it says what to do: a step or an option not named is weak too.
  */
 export function settingHits(query: string, ctx: NamesContext): Hit[] {
   const { tr } = ctx;
@@ -95,11 +94,11 @@ export function settingHits(query: string, ctx: NamesContext): Hit[] {
   for (const spec of SETTINGS) {
     const [own, ...aliases] = spec.names;
     const ownWords = nameWords(own, ctx);
-    const named = words.filter((w) => ownWords.some((ws) => startsOne(ws, w)));
+    const named = words.filter((w) => startsOne(ownWords, w));
     if (!named.length) continue;
-    const aliasWords = aliases.flatMap((a) => nameWords(a, ctx).flat());
+    const aliasWords = aliases.flatMap((a) => nameWords(a, ctx));
     const rest = words.filter((w) => !named.includes(w) && !startsOne(aliasWords, w));
-    const whole = ownWords.some((ws) => ws.join("") === named.join(""));
+    const whole = ownWords.join("") === named.join("");
     const name = tr(own);
     const row = (suffix: string, title: string, action: Hit["action"], sure = whole): Hit => ({
       key: `setting:${spec.id}:${suffix}`,
@@ -117,7 +116,7 @@ export function settingHits(query: string, ctx: NamesContext): Hit[] {
         continue;
       }
       for (const option of spec.options) {
-        if (rest.every((w) => both(option.label, ctx).includes(w))) hits.push(row(option.value, `${name}: ${tr(option.label)}`, { do: "set", id: spec.id, to: option.value }, whole && rest.length > 0));
+        if (rest.every((w) => shown(option.label, ctx).includes(w))) hits.push(row(option.value, `${name}: ${tr(option.label)}`, { do: "set", id: spec.id, to: option.value }, whole && rest.length > 0));
       }
       continue;
     }

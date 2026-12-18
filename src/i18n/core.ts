@@ -1,83 +1,23 @@
 /*
- * The pure part of the translation (no dictionaries, no DOM), so tests can run it:
- * the languages, which one the system asks for, the Intl locale, the lookup with its
- * fallbacks and the patterns for Rust's German error texts.
+ * The pure part of the translation (no dictionary, no DOM), so tests and scripts can run it:
+ * the lookup, the Intl locale, the patterns for Rust's German error texts and the test for German text.
  */
 
-/** The interface languages, in the order the setting lists them. */
-export const LANGUAGES = ["en", "zh-CN", "zh-TW", "es", "hi", "ar", "fr", "pt-BR", "ru", "ja", "de", "it", "uk"] as const;
-export type Language = (typeof LANGUAGES)[number];
-export type LanguageSetting = "system" | Language;
 export type Dict = Record<string, string>;
 
-/** Each language in its own name, as the setting shows it. */
-export const LANGUAGE_NAMES: Record<Language, string> = {
-  en: "English",
-  "zh-CN": "简体中文",
-  "zh-TW": "繁體中文",
-  es: "Español",
-  hi: "हिन्दी",
-  ar: "العربية",
-  fr: "Français",
-  "pt-BR": "Português (Brasil)",
-  ru: "Русский",
-  ja: "日本語",
-  de: "Deutsch",
-  it: "Italiano",
-  uk: "Українська",
-};
-
-/** The Intl locale when the system's own locale is not one of the language's regions. */
-const LOCALES: Record<Language, string> = {
-  en: "en-GB",
-  "zh-CN": "zh-CN",
-  "zh-TW": "zh-TW",
-  es: "es-ES",
-  hi: "hi-IN",
-  ar: "ar",
-  fr: "fr-FR",
-  "pt-BR": "pt-BR",
-  ru: "ru-RU",
-  ja: "ja-JP",
-  de: "de-DE",
-  it: "it-IT",
-  uk: "uk-UA",
-};
-
-export const isLanguage = (v: unknown): v is Language => (LANGUAGES as readonly unknown[]).includes(v);
-
-/** The interface language for a BCP 47 tag ("es-MX" → es, "zh-TW" → none: no Traditional Chinese), or null. */
-export function languageOf(tag: string): Language | null {
-  let loc: Intl.Locale;
+/** The Intl locale (numbers, dates, weekdays): the system's own when it is English, so its region's formats stay (en-US), otherwise British. */
+export function localeFor(systemTag: string | undefined): string {
   try {
-    loc = new Intl.Locale(tag).maximize();
+    if (systemTag && new Intl.Locale(systemTag).language === "en") return systemTag;
   } catch {
-    return null;
+    // Not a language tag.
   }
-  if (loc.language === "zh") {
-    if (loc.script === "Hans") return "zh-CN";
-    if (loc.script === "Hant") return "zh-TW";
-    return null;
-  }
-  if (loc.language === "pt") return "pt-BR";
-  return isLanguage(loc.language) ? loc.language : null;
+  return "en-GB";
 }
 
-/** The setting as a language: "system" (or anything unknown) follows `systemTag`, English when it is not supported. */
-export function resolveLanguage(setting: unknown, systemTag: string | undefined): Language {
-  if (isLanguage(setting)) return setting;
-  return languageOf(systemTag ?? "") ?? "en";
-}
-
-/** The Intl locale: the system's own when it is the same language (es-MX keeps Mexican formats), otherwise the language's default. Arabic keeps Latin digits, like the numbers t() and the clock write. */
-export function localeFor(lang: Language, systemTag: string | undefined): string {
-  const tag = systemTag && languageOf(systemTag) === lang ? systemTag : LOCALES[lang];
-  return lang === "ar" ? new Intl.Locale(tag, { numberingSystem: "latn" }).toString() : tag;
-}
-
-/** One entry: the language's text, else the fallback's (English), else the German id. Empty entries count as missing. */
-export function translate(id: string, vars: Record<string, string | number> | undefined, dict: Dict, fallback: Dict | null): string {
-  const s = dict[id] || fallback?.[id] || id;
+/** One entry: the dictionary's text, else the id itself, which is already English in newer code. An empty entry counts as missing. */
+export function translate(id: string, vars: Record<string, string | number> | undefined, dict: Dict): string {
+  const s = dict[id] || id;
   // One pass, so a value that contains "{x}" is never replaced again.
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
 }
@@ -102,4 +42,33 @@ export function backendText(msg: string, t: (id: string, vars?: Record<string, s
     return t(id, Object.fromEntries(names.map((n, i) => [n, m[i + 1]])));
   }
   return t(msg);
+}
+
+// Words that are German and not also English ("die", "war", "am" are left out).
+const GERMAN_WORDS = new RegExp(
+  "(?<![\\p{L}])(" +
+    "der|das|den|dem|des|und|oder|nicht|kein|keine|keinen|keiner|ein|eine|einen|einem|einer|mit|von|zum|zur|auf|bei|nach|ist|sind|wird|werden|" +
+    "kann|konnte|noch|nur|schon|wie|wenn|beim|vom|ohne|mehr|alle|sich|auch|bitte|gerade|jetzt|heute|morgen|gestern|neu|neue|neuer|suchen|" +
+    "zu|wenig|gilt|einstellungen|datei|dateien|woche|ziehen|fehler|leiste|taskleiste|bildschirm|ordner|gefunden|verbindung" +
+    ")(?![\\p{L}])",
+  "iu",
+);
+
+/** Whether a text reads as German. A German id needs its English in en.json; English written in code is shown as it is. */
+export function looksGerman(text: string): boolean {
+  return /[äöüÄÖÜß]/.test(text) || GERMAN_WORDS.test(text);
+}
+
+const words = (text: string): string[] => text.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+
+/**
+ * A test for ids that need their English in the dictionary, for `npm run i18n`: the German ids there were when the interface
+ * became English only (scripts/german-ids.json, so a deleted entry or a plain noun like "Wetter" is caught), text with a word
+ * only those ids use, and text that reads as German.
+ */
+export function needsEnglish(germanIds: readonly string[], dict: Dict): (text: string) => boolean {
+  const known = new Set(germanIds);
+  const english = new Set(Object.values(dict).flatMap(words));
+  const german = new Set(germanIds.flatMap(words).filter((w) => !english.has(w)));
+  return (text) => known.has(text) || looksGerman(text) || words(text.replace(/\{\w+\}/g, " ")).some((w) => german.has(w));
 }

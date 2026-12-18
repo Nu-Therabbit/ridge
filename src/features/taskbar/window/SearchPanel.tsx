@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Calculator, Check, Clock, File, Folder, FolderOpen, GearSix, Globe, SlidersHorizontal, Sparkle, X, type Icon } from "../../../ui/iconset";
 import { Button, TextField } from "../../../ui/controls";
-import { english, locale, namesInEveryLanguage, t } from "../../../i18n";
+import { locale, t } from "../../../i18n";
 import { fileSearch, launcher, type FoundFile } from "../../../platform/services";
 import { fetchRates } from "../../../platform/rates";
 import { settings, updateSettings } from "../../../settings/store";
@@ -22,7 +22,7 @@ import { arrange, keepSelected, settingsSearchHit, webOrPathHit, type Hit, type 
 import { RECENT_KEY, readRecent, remember, type Recent } from "../search/recent";
 import { runAction, type RunOutcome } from "../search/run";
 import { SearchGlow } from "./SearchGlow";
-import { COLOUR_KEYS, SETTINGS, settingHits } from "../search/settingsTable";
+import { settingHits } from "../search/settingsTable";
 import { barWindows } from "../store";
 import { toolInfo } from "../toolInfo";
 import { label } from "../../window/hotkeys";
@@ -71,8 +71,6 @@ export function SearchPanel() {
   const [sel, setSel] = useState(-1);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [recent, setRecent] = useState(loadRecent);
-  // The names the search reads in every one of Ridge's languages; English alone until they are in.
-  const [everyLanguage, setEveryLanguage] = useState<Map<string, string[]> | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
   // The Launcher's list as the Launcher shows it (mergeApps: no uninstallers, no exe twice), read at each opening; Rust caches it.
@@ -108,25 +106,9 @@ export function SearchPanel() {
     searchFiles(query);
   }, [query, searchFiles]);
 
-  // Once a panel: the names of the settings, their options, the colours, the tools and the widgets, in every language.
-  useEffect(() => {
-    let live = true;
-    const keys = [
-      ...SETTINGS.flatMap((x) => [...x.names, ...(x.kind === "choice" ? x.options.map((o) => o.label) : [])]),
-      ...COLOUR_KEYS,
-      ...s.tools.flatMap((x) => toolLabel(x.id, toolInfo) ?? []),
-      ...PART_IDS.map((id) => partInfo[id].label),
-    ];
-    void namesInEveryLanguage(keys).then((m) => live && setEveryLanguage(m));
-    return () => {
-      live = false;
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const zones = useMemo(() => allZones(), []);
   const hits = useMemo(() => {
     if (!query.trim()) return [];
-    const names = { tr: t, others: (key: string) => everyLanguage?.get(key) ?? [english(t(key))] };
     const running = (id: string) => barWindows.get().groups.some((g) => g.windows.length > 0 && g.pins.some((p) => p.id === id));
     const money = rates ? (amount: number, from: string, to: string) => convertMoney(amount, from, to, rates) : undefined;
     const tools = s.tools.filter((x) => x.enabled).flatMap((x) => {
@@ -139,15 +121,15 @@ export function SearchPanel() {
       [
         answerHit(query, { now: new Date(), locale: locale(), h12: s.units.clock === "12", zones, money }),
         ...appHits(apps, query, running, t),
-        ...toolHits(query, tools, names),
-        ...settingHits(query, { ...names, themes }),
-        ...widgetHits(query, widgets, s.taskbar.zones, names),
+        ...toolHits(query, tools, t),
+        ...settingHits(query, { tr: t, themes }),
+        ...widgetHits(query, widgets, s.taskbar.zones, t),
         ...(files.q === query ? fileHits(files.found, query) : []),
         settingsSearchHit(query.trim(), t),
         webOrPathHit(query, t),
       ].filter((h): h is Hit => h !== null),
     );
-  }, [query, apps, rates, s, engine, zones, files, everyLanguage]);
+  }, [query, apps, rates, s, engine, zones, files]);
 
   // A new list starts on its best row, unless a row was picked with the arrows or the pointer and is still there (files arrive
   // late: Enter must run what was picked). The selected row stays in view.

@@ -1,6 +1,5 @@
 import { createStore, setAside } from "../lib/store";
 import type { LinePeek } from "../notch/preview";
-import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
 import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
@@ -90,8 +89,6 @@ export interface Settings {
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
   alarm: { sound: AlarmSound; volume: number; duration: AlarmDuration };
-  /** Interface language: "system" follows Windows (English when it is not one of src/i18n/core.ts). */
-  lang: LanguageSetting;
   /** Temperature and clock format; picked from the Windows region on first start. */
   units: { temp: "c" | "f"; clock: "24" | "12" };
   /**
@@ -203,7 +200,6 @@ const defaults: Settings = {
   gaming: { mode: "off" },
   privacyDots: false,
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
-  lang: "system",
   units: regionUnits(),
   presentation: { manual: false, auto: true, hideFromCapture: false },
   updates: { auto: true },
@@ -304,6 +300,7 @@ function besideBar(s: Settings): Settings {
 /** The settings of removed tools and features, dropped as they load. `trading` still hands its base currency to `currency`. */
 interface Removed {
   language?: unknown;
+  lang?: unknown;
   ask?: unknown;
   terminal?: unknown;
   trading?: { base?: unknown };
@@ -320,7 +317,7 @@ interface Removed {
 /** A base currency Ridge offers, or "" for the region's. */
 const normalizeBase = (b: unknown): string => (typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "");
 
-function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
+function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Tools Ridge no longer has go, plugins' (`plugin:<id>`) among them.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id));
@@ -333,8 +330,6 @@ function migrate({ language: _old, ask: _ask, terminal: _terminal, trading, wall
   return besideBar({
     ...defaults,
     ...s,
-    // The old `language` was forced to English, never a choice: those settings start from the system language.
-    lang: s.lang === "system" || isLanguage(s.lang) ? s.lang : "system",
     fullscreenClick: s.fullscreenClick === true,
     tools,
     // Until it moved here, the base currency was the Depot's.

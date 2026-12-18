@@ -1,113 +1,81 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { backendText, LANGUAGE_NAMES, LANGUAGES, languageOf, localeFor, resolveLanguage, translate, type Dict } from "./core.ts";
+import { backendText, localeFor, looksGerman, needsEnglish, translate, type Dict } from "./core.ts";
 
-test("the system language picks a supported language, English otherwise", () => {
-  assert.equal(resolveLanguage("system", "it-IT"), "it");
-  assert.equal(resolveLanguage("system", "es-MX"), "es");
-  assert.equal(resolveLanguage("system", "fr-CA"), "fr");
-  assert.equal(resolveLanguage("system", "de-AT"), "de");
-  assert.equal(resolveLanguage("system", "ar-EG"), "ar");
-  assert.equal(resolveLanguage("system", "zh"), "zh-CN");
-  assert.equal(resolveLanguage("system", "zh-SG"), "zh-CN");
-  assert.equal(resolveLanguage("system", "zh-TW"), "zh-TW");
-  assert.equal(resolveLanguage("system", "zh-HK"), "zh-TW");
-  assert.equal(resolveLanguage("system", "zh-MO"), "zh-TW");
-  assert.equal(resolveLanguage("system", "zh-Hant"), "zh-TW");
-  assert.equal(resolveLanguage("system", "zh-Hans"), "zh-CN");
-  assert.equal(resolveLanguage("system", "pt-PT"), "pt-BR");
-  assert.equal(resolveLanguage("system", "uk-UA"), "uk");
-  assert.equal(resolveLanguage("system", "nl-NL"), "en");
-  assert.equal(resolveLanguage("system", ""), "en");
-  assert.equal(resolveLanguage("system", undefined), "en");
-  assert.equal(resolveLanguage("system", "not a tag!"), "en");
+const en = JSON.parse(readFileSync(new URL("./en.json", import.meta.url), "utf8")) as Dict;
+const tEn = (id: string, vars?: Record<string, string | number>) => translate(id, vars, en);
+
+test("English is the only dictionary", () => {
+  assert.deepEqual(readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".json")), ["en.json"]);
 });
 
-test("a chosen language wins over the system, an unknown one follows it", () => {
-  assert.equal(resolveLanguage("ja", "it-IT"), "ja");
-  assert.equal(resolveLanguage("pt-BR", "en-US"), "pt-BR");
-  assert.equal(resolveLanguage("xx", "ru-RU"), "ru");
-  assert.equal(resolveLanguage(undefined, "hi-IN"), "hi");
+test("the locale is the system's own when that is English, British otherwise", () => {
+  assert.equal(localeFor("en-US"), "en-US");
+  assert.equal(localeFor("en"), "en");
+  assert.equal(localeFor("de-DE"), "en-GB");
+  assert.equal(localeFor("th-TH"), "en-GB");
+  assert.equal(localeFor(""), "en-GB");
+  assert.equal(localeFor(undefined), "en-GB");
+  assert.equal(localeFor("not a tag!"), "en-GB");
 });
 
-test("every language resolves to itself and has its own name and a dictionary file", () => {
-  const files = new Set(readdirSync(new URL(".", import.meta.url)));
-  for (const l of LANGUAGES) {
-    assert.equal(languageOf(l), l);
-    assert.ok(LANGUAGE_NAMES[l]);
-    // German is the ids themselves and needs a file only for corrections.
-    if (l !== "de") assert.ok(files.has(`${l}.json`), `${l}.json`);
-  }
+test("a German id becomes its English text, text written in English stays", () => {
+  const dict: Dict = { Heute: "Today", Morgen: "", "vor {n} Min.": "{n} min ago" };
+  assert.equal(translate("Heute", undefined, dict), "Today");
+  assert.equal(translate("Morgen", undefined, dict), "Morgen", "an empty entry counts as missing");
+  assert.equal(translate("vor {n} Min.", { n: 5 }, dict), "5 min ago");
+  assert.equal(translate("Agent hooks", undefined, dict), "Agent hooks");
+  assert.equal(translate("{a} {b}", { a: "{b}", b: "x" }, {}), "{b} x", "one pass, values are not replaced again");
+  assert.equal(translate("{a} {zz}", { a: 1 }, {}), "1 {zz}");
 });
 
-test("the locale keeps the system's region for the same language", () => {
-  assert.equal(localeFor("es", "es-MX"), "es-MX");
-  assert.equal(localeFor("es", "it-IT"), "es-ES");
-  assert.equal(localeFor("en", "en-US"), "en-US");
-  assert.equal(localeFor("en", "de-DE"), "en-GB");
-  assert.equal(localeFor("zh-CN", "zh-TW"), "zh-CN");
-  assert.equal(localeFor("zh-TW", "zh-TW"), "zh-TW");
-  assert.equal(localeFor("zh-TW", "zh-HK"), "zh-HK");
-  assert.equal(localeFor("zh-TW", "zh-MO"), "zh-MO");
-  assert.equal(localeFor("zh-TW", "zh-CN"), "zh-TW");
-  assert.equal(localeFor("ar", undefined), "ar-u-nu-latn");
-  assert.equal(new Intl.NumberFormat(localeFor("ar", "ar-EG")).format(1234.5), "1,234.5");
-  assert.equal(localeFor("ar", "ar-SA-u-nu-arab"), "ar-SA-u-nu-latn");
-  assert.equal(localeFor("uk", "uk-UA"), "uk-UA");
-  assert.equal(localeFor("uk", "en-US"), "uk-UA");
-  for (const l of LANGUAGES) assert.doesNotThrow(() => new Intl.NumberFormat(localeFor(l, "")));
-});
-
-test("lookup falls back to English, then to the German id", () => {
-  const en: Dict = { Heute: "Today", Morgen: "Tomorrow", "vor {n} Min.": "{n} min ago" };
-  const it: Dict = { Heute: "Oggi", Morgen: "" };
-  assert.equal(translate("Heute", undefined, it, en), "Oggi");
-  assert.equal(translate("Morgen", undefined, it, en), "Tomorrow", "an empty entry counts as missing");
-  assert.equal(translate("Gestern", undefined, it, en), "Gestern");
-  assert.equal(translate("vor {n} Min.", { n: 5 }, it, en), "5 min ago");
-  // German: its own corrections or the id, never English.
-  assert.equal(translate("Heute", undefined, {}, null), "Heute");
-  assert.equal(translate("{a} {b}", { a: "{b}", b: "x" }, {}, null), "{b} x", "one pass, values are not replaced again");
-  assert.equal(translate("{a} {zz}", { a: 1 }, {}, null), "1 {zz}");
+test("no entry of the dictionary is empty or a placeholder for later", () => {
+  assert.deepEqual(Object.entries(en).filter(([, v]) => !v || v === "TODO").map(([k]) => k), []);
 });
 
 test("Rust's German errors go through the dictionary, with their details", () => {
-  const en: Dict = {
-    "Kein Token": "No token received",
-    "Fehler {code}: {text}": "Error {code}: {text}",
-    "Schlüssel abgelehnt ({code}): {text}": "Key rejected ({code}): {text}",
-    "Keine Verbindung: {text}": "No connection: {text}",
-  };
-  const it: Dict = { "Fehler {code}: {text}": "Errore {code}: {text}" };
-  const tEn = (id: string, vars?: Record<string, string>) => translate(id, vars, en, null);
-  const tIt = (id: string, vars?: Record<string, string>) => translate(id, vars, it, en);
-  assert.equal(backendText("Kein Token", tEn), "No token received");
-  assert.equal(backendText("Fehler 500: down\nnow", tEn), "Error 500: down\nnow");
-  assert.equal(backendText("Fehler 500: down", tIt), "Errore 500: down");
-  assert.equal(backendText("Schlüssel abgelehnt (401): bad key", tIt), "Key rejected (401): bad key");
-  assert.equal(backendText("Keine Verbindung: dns {x}", tEn), "No connection: dns {x}");
-  assert.equal(backendText("Etwas Neues", tEn), "Etwas Neues", "unknown texts stay as they are");
-});
-
-test("en.json has every Rust error text the patterns know", () => {
-  const en = JSON.parse(readFileSync(new URL("./en.json", import.meta.url), "utf8")) as Dict;
-  const tEn = (id: string, vars?: Record<string, string>) => translate(id, vars, en, null);
   for (const [msg, want] of [
     ["Schlüssel abgelehnt (401): x", "Key rejected (401): x"],
-    ["Fehler 500: x", "Error 500: x"],
-    ["Keine Verbindung: x", "No connection: x"],
+    ["Fehler 500: down\nnow", "Error 500: down\nnow"],
+    ["Keine Verbindung: dns {x}", "No connection: dns {x}"],
+    ["Datei nicht lesbar", en["Datei nicht lesbar"]],
   ]) assert.equal(backendText(msg, tEn), want);
+  assert.equal(backendText("Something new", tEn), "Something new", "unknown texts stay as they are");
 });
 
-test("every dictionary has the keys and placeholders of en.json", () => {
-  const read = (l: string) => JSON.parse(readFileSync(new URL(`./${l}.json`, import.meta.url), "utf8")) as Dict;
-  const en = read("en");
-  const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
-  for (const l of LANGUAGES.filter((l) => l !== "de" && l !== "en")) {
-    const d = read(l);
-    assert.deepEqual(Object.keys(en).filter((k) => !d[k]), [], `${l} lacks keys`);
-    assert.deepEqual(Object.keys(d).filter((k) => en[k] === undefined), [], `${l} has keys en.json does not`);
-    assert.deepEqual(Object.keys(d).filter((k) => holes(d[k]) !== holes(en[k])), [], `${l} changes placeholders`);
+test("every German message the backend can return has its English", () => {
+  const root = new URL("../../src-tauri/src/", import.meta.url);
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".rs"));
+  const messages = new Set<string>();
+  for (const file of files) {
+    const code = readFileSync(new URL(file.replaceAll("\\", "/"), root), "utf8").split(/#\[cfg\(test\)\]\r?\nmod tests/)[0];
+    for (const line of code.split("\n")) {
+      if (line.trimStart().startsWith("//")) continue;
+      for (const m of line.matchAll(/"([^"\\{}]+)"/g)) if (m[1].includes(" ") && looksGerman(m[1])) messages.add(m[1]);
+    }
   }
+  assert.ok(messages.size >= 7, "the backend's messages were not read");
+  assert.deepEqual([...messages].filter((m) => !en[m]), []);
+});
+
+test("German text is told from English written in code", () => {
+  for (const s of ["Öffnen", "Größe", "Datei nicht lesbar", "Keine Verbindung: {text}", "Zur Leiste hinzufügen", "Nicht angemeldet"]) assert.ok(looksGerman(s), s);
+  for (const s of ["Agent hooks", "Turn off", "Allow", "Always allow", "Hand back to the agent", "9 am", "Warm", "{n} questions waiting", "Die roll"]) assert.ok(!looksGerman(s), s);
+});
+
+const germanIds = JSON.parse(readFileSync(new URL("../../scripts/german-ids.json", import.meta.url), "utf8")) as string[];
+
+test("a German id without its English fails the check, however plain it is", () => {
+  for (const id of ["Wetter", "Uhr", "Themen", "Helligkeit", "Kalender", "Abbrechen", "Glas", "Rosa", "Automatisch ausblenden"]) {
+    const { [id]: _deleted, ...rest } = en;
+    assert.ok(needsEnglish(germanIds, rest)(id), id);
+  }
+  // A new id made of words only German ids use.
+  assert.ok(needsEnglish(germanIds, en)("Helligkeit automatisch"));
+});
+
+test("interface text written in English needs no entry", () => {
+  const needs = needsEnglish(germanIds, en);
+  for (const s of ["Agent hooks", "Always allow", "Hand back to the agent", "Allow this command?", "{n} questions waiting"]) assert.ok(!needs(s), s);
 });
