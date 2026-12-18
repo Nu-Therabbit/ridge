@@ -109,13 +109,18 @@ pub fn read(name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn secret_set(name: String, value: String) -> Result<(), String> {
+pub fn secret_set(name: String, value: String, state: tauri::State<'_, crate::custom::CustomState>) -> Result<(), String> {
     let target = target_name(&name)?;
     let value = value.trim();
     if value.is_empty() {
-        return secret_delete(name);
+        secret_delete(name.clone())?;
+    } else {
+        write_target(&target, value)?;
     }
-    write_target(&target, value)
+    if let Some(id) = name.strip_prefix("usage.custom.") {
+        state.clear(id);
+    }
+    Ok(())
 }
 
 /// Not a command: the webview deletes by setting an empty value.

@@ -495,3 +495,19 @@ test("a backup carrying a Custom provider's script brings the script and nothing
   assert.deepEqual(provider, { id: "abc", name: "Mine", script: "function fetchUsage() {}", site: "https://api.example.com", hosts: [], allowLocal: false });
   assert.deepEqual(Object.keys(read.backup.data), ["notch:settings"]);
 });
+
+test("a backup carrying several Custom providers preserves their order and strips approval and memory from every one", () => {
+  const saved = {
+    customProviders: [
+      { id: "p1", name: "Alpha", script: "function fetchUsage() {}", site: "https://a.test", hosts: [], allowLocal: false, approved: true, confirmedHash: "h1", memory: { n: 1 } },
+      { id: "p2", name: "Beta", script: "function fetchUsage() {}", site: "https://b.test", hosts: ["cdn.b.test"], allowLocal: true, approved: true, confirmedHash: "h2", scriptMemory: { n: 2 } },
+    ],
+  };
+  const read = readBackup(JSON.stringify({ app: "Ridge", format: BACKUP_FORMAT, data: { "notch:settings": saved } }));
+  assert.ok("backup" in read);
+  const settings = read.backup.data["notch:settings"] as { customProviders: unknown };
+  assert.deepEqual(normalizeCustomProviders(settings.customProviders), [
+    { id: "p1", name: "Alpha", script: "function fetchUsage() {}", site: "https://a.test", hosts: [], allowLocal: false },
+    { id: "p2", name: "Beta", script: "function fetchUsage() {}", site: "https://b.test", hosts: ["cdn.b.test"], allowLocal: true },
+  ]);
+});

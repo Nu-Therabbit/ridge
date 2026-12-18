@@ -110,10 +110,25 @@ struct Slot {
 }
 
 #[derive(Default)]
+struct Store {
+    slots: HashMap<String, Slot>,
+    /// Bumped on confirm, revoke, remove, or key change so an in-flight `read` cannot write stale memory back.
+    epochs: HashMap<String, u64>,
+}
+
+#[derive(Default)]
 pub struct CustomState {
-    slots: Mutex<HashMap<String, Slot>>,
+    store: Mutex<Store>,
     /// One run at a time per provider.
     running: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+impl CustomState {
+    pub(crate) fn clear(&self, id: &str) {
+        let mut store = lock(&self.store);
+        store.slots.remove(id);
+        *store.epochs.entry(id.to_owned()).or_default() += 1;
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -139,23 +154,24 @@ fn read(state: &CustomState, vault: &impl Vault, config: &Config, now_ms: u64, r
     let _running = lock(&gate);
     let fingerprint = config.fingerprint();
     if vault.confirmed(&config.id).as_deref() != Some(fingerprint.as_str()) {
-        lock(&state.slots).remove(&config.id);
+        state.clear(&config.id);
         return unconfirmed();
     }
     let key = vault.key(&config.id).unwrap_or_default();
     let stamp = hex(&format!("{fingerprint}\0{key}"));
-    let (memory, last) = {
-        let mut slots = lock(&state.slots);
-        match slots.get(&config.id) {
+    let (epoch, memory, last) = {
+        let mut store = lock(&state.store);
+        let epoch = store.epochs.get(&config.id).copied().unwrap_or(0);
+        match store.slots.get(&config.id) {
             Some(slot) if slot.stamp == stamp => {
                 if now_ms < slot.next_at {
                     return slot.reading.clone();
                 }
-                (slot.memory.clone(), slot.reading.clone())
+                (epoch, slot.memory.clone(), slot.reading.clone())
             }
             _ => {
-                slots.remove(&config.id);
-                (None, Reading::default())
+                store.slots.remove(&config.id);
+                (epoch, None, Reading::default())
             }
         }
     };
@@ -163,11 +179,33 @@ fn read(state: &CustomState, vault: &impl Vault, config: &Config, now_ms: u64, r
         Ok(outcome) => (Reading { plan: outcome.plan, items: outcome.items, error: None, message: None, updated_at: now_ms }, outcome.memory),
         Err(message) => (Reading { error: Some("failed".into()), message: Some(message), ..last }, memory),
     };
-    // Removed or confirmed anew while the script ran: its answer and its memory belong to what was there before.
+    // Removed, revoked, or key-changed while the script ran: its answer and its memory belong to what was there before.
     if vault.confirmed(&config.id).as_deref() == Some(fingerprint.as_str()) {
-        lock(&state.slots).insert(config.id.clone(), Slot { stamp, memory, reading: reading.clone(), next_at: now_ms + FRESH_MS });
+        let mut store = lock(&state.store);
+        if store.epochs.get(&config.id).copied().unwrap_or(0) == epoch {
+            store.slots.insert(config.id.clone(), Slot { stamp, memory, reading: reading.clone(), next_at: now_ms + FRESH_MS });
+        }
     }
     reading
+}
+
+fn confirm(state: &CustomState, vault: &impl Vault, config: &Config) -> Result<(), String> {
+    vault.confirm(&config.id, &config.fingerprint())?;
+    state.clear(&config.id);
+    Ok(())
+}
+
+fn revoke(state: &CustomState, vault: &impl Vault, ids: &[String]) {
+    for id in ids {
+        vault.revoke(id);
+        state.clear(id);
+    }
+}
+
+fn remove(state: &CustomState, vault: &impl Vault, id: &str) {
+    vault.forget(id);
+    state.clear(id);
+    lock(&state.running).remove(id);
 }
 
 fn trial(vault: &impl Vault, config: &Config, now_ms: u64, run: impl FnOnce(engine::Input) -> engine::Run) -> Trial {
@@ -209,9 +247,7 @@ pub async fn custom_test(config: Config) -> Result<Trial, String> {
 /// The user's yes to this script, this site and these hosts, on this PC.
 #[tauri::command]
 pub fn custom_confirm(config: Config, state: tauri::State<'_, CustomState>) -> Result<(), String> {
-    Credentials.confirm(&config.id, &config.fingerprint())?;
-    lock(&state.slots).remove(&config.id);
-    Ok(())
+    confirm(&state, &Credentials, &config)
 }
 
 #[derive(Serialize)]
@@ -229,17 +265,13 @@ pub fn custom_confirmed(config: Config) -> Standing {
 /// A backup is about to bring these providers: whatever was confirmed under their ids before is asked again.
 #[tauri::command]
 pub fn custom_revoke(ids: Vec<String>, state: tauri::State<'_, CustomState>) {
-    for id in ids {
-        Credentials.revoke(&id);
-        lock(&state.slots).remove(&id);
-    }
+    revoke(&state, &Credentials, &ids);
 }
 
 /// The provider was removed: its key, its confirmation and what its script kept go with it.
 #[tauri::command]
 pub fn custom_remove(id: String, state: tauri::State<'_, CustomState>) {
-    Credentials.forget(&id);
-    lock(&state.slots).remove(&id);
+    remove(&state, &Credentials, &id);
 }
 
 #[cfg(test)]
@@ -253,13 +285,13 @@ mod tests {
     }
 
     impl Fake {
-        fn with_key(key: &str) -> Self {
+        fn with_key(id: &str, key: &str) -> Self {
             let fake = Fake::default();
-            fake.set_key(key);
+            fake.set_key(id, key);
             fake
         }
-        fn set_key(&self, key: &str) {
-            lock(&self.keys).insert("abc".into(), key.into());
+        fn set_key(&self, id: &str, key: &str) {
+            lock(&self.keys).insert(id.into(), key.into());
         }
     }
 
@@ -288,7 +320,7 @@ mod tests {
     }
 
     fn confirmed(key: &str) -> Fake {
-        let vault = Fake::with_key(key);
+        let vault = Fake::with_key("abc", key);
         vault.confirm("abc", &config().fingerprint()).unwrap();
         vault
     }
@@ -306,7 +338,7 @@ mod tests {
 
     #[test]
     fn nothing_runs_before_the_user_confirms() {
-        let (state, vault) = (CustomState::default(), Fake::with_key("sk"));
+        let (state, vault) = (CustomState::default(), Fake::with_key("abc", "sk"));
         let (reading, given) = step(&state, &vault, &config(), 0);
         assert_eq!(reading.error.as_deref(), Some("unconfirmed"));
         assert!(given.is_none());
@@ -349,7 +381,7 @@ mod tests {
     fn a_provider_from_a_backup_waits_whatever_the_file_says() {
         // Approval is not read from the config at all, so a file cannot bring one.
         let from_file: Config = serde_json::from_value(json!({ "id": "abc", "script": "function fetchUsage() {}", "site": "https://api.example.com", "approved": true, "confirmedHash": config().fingerprint(), "active": true })).unwrap();
-        let (state, vault) = (CustomState::default(), Fake::with_key("sk"));
+        let (state, vault) = (CustomState::default(), Fake::with_key("abc", "sk"));
         assert!(step(&state, &vault, &from_file, 0).1.is_none());
     }
 
@@ -361,7 +393,7 @@ mod tests {
         let (reading, given) = step(&state, &vault, &config(), 1);
         assert_eq!(reading.error.as_deref(), Some("unconfirmed"));
         assert!(given.is_none());
-        assert!(lock(&state.slots).is_empty());
+        assert!(lock(&state.store).slots.is_empty());
     }
 
     #[test]
@@ -385,7 +417,7 @@ mod tests {
     fn a_new_key_clears_the_memory_and_runs_at_once() {
         let (state, vault) = (CustomState::default(), confirmed("sk"));
         step(&state, &vault, &config(), 0);
-        vault.set_key("sk2");
+        vault.set_key("abc", "sk2");
         assert_eq!(step(&state, &vault, &config(), 1).1, Some(("sk2".into(), None)));
     }
 
@@ -418,7 +450,7 @@ mod tests {
             vault.forget("abc");
             engine::Run { result: Ok(engine::Outcome { memory: Some(json!({})), ..Default::default() }), log: vec![] }
         });
-        assert!(lock(&state.slots).is_empty());
+        assert!(lock(&state.store).slots.is_empty());
     }
 
     #[test]
@@ -431,6 +463,149 @@ mod tests {
             engine::Run { result: Ok(engine::Outcome { memory: Some(json!({ "n": 99 })), ..Default::default() }), log: vec![] }
         });
         assert_eq!(given, Some(None));
-        assert_eq!(lock(&state.slots)["abc"].memory, Some(json!({ "n": 1 })));
+        assert_eq!(lock(&state.store).slots["abc"].memory, Some(json!({ "n": 1 })));
+    }
+
+    fn provider_with(id: &str, script: &str) -> Config {
+        Config { id: id.into(), script: script.into(), site: "https://api.example.com".into(), hosts: vec![], allow_local: false }
+    }
+
+    #[test]
+    fn two_providers_with_the_same_script_keep_approval_apart() {
+        let script = "function fetchUsage() { return []; }";
+        let (p1, p2) = (provider_with("p1", script), provider_with("p2", script));
+        let (state, vault) = (CustomState::default(), Fake::default());
+        confirm(&state, &vault, &p1).unwrap();
+        assert!(step(&state, &vault, &p1, 0).1.is_some());
+        let (r2, given2) = step(&state, &vault, &p2, 0);
+        assert_eq!(r2.error.as_deref(), Some("unconfirmed"));
+        assert!(given2.is_none());
+
+        confirm(&state, &vault, &p2).unwrap();
+        revoke(&state, &vault, &["p1".into()]);
+        assert_eq!(step(&state, &vault, &p1, 1).0.error.as_deref(), Some("unconfirmed"));
+        assert!(step(&state, &vault, &p2, 1).1.is_some());
+    }
+
+    #[test]
+    fn two_providers_with_the_same_script_keep_keys_and_memory_apart() {
+        let script = r#"
+            function fetchUsage(ctx) {
+                var n = (ctx.memory && ctx.memory.n ? ctx.memory.n : 0) + 1;
+                var suffix = ctx.secrets.key ? ctx.secrets.key.slice(-2) : "none";
+                ctx.log("key=" + ctx.secrets.key + " n=" + n);
+                return {
+                    plan: suffix + ":" + n,
+                    items: [{ title: "Seen " + ctx.secrets.key, percent: n * 10 }],
+                    memory: { n: n }
+                };
+            }
+        "#;
+        let (p1, p2) = (provider_with("p1", script), provider_with("p2", script));
+        let (state, vault) = (CustomState::default(), Fake::default());
+        vault.set_key("p1", "alpha-secret-11");
+        vault.set_key("p2", "beta-secret-22");
+        confirm(&state, &vault, &p1).unwrap();
+        confirm(&state, &vault, &p2).unwrap();
+
+        let run_js = |input| engine::run(input, engine::Limits::default(), |_, _| "{}".into());
+        let r1 = read(&state, &vault, &p1, 1_000, run_js);
+        let r2 = read(&state, &vault, &p2, 1_000, run_js);
+        assert_eq!(r1.plan.as_deref(), Some("11:1"));
+        assert_eq!(r2.plan.as_deref(), Some("22:1"));
+        // Each provider redacts its own key in its result.
+        assert!(!r1.items[0].label.contains("alpha-secret-11"));
+        assert!(!r2.items[0].label.contains("beta-secret-22"));
+
+        // Second run advances each provider's own memory independently.
+        let r1b = read(&state, &vault, &p1, 1_000 + FRESH_MS, run_js);
+        let r2b = read(&state, &vault, &p2, 1_000 + FRESH_MS, run_js);
+        assert_eq!(r1b.plan.as_deref(), Some("11:2"));
+        assert_eq!(r2b.plan.as_deref(), Some("22:2"));
+
+        // Changing p1's key clears only p1's memory; p2 keeps its cached reading and memory.
+        vault.set_key("p1", "gamma-secret-33");
+        state.clear("p1");
+        let r1c = read(&state, &vault, &p1, 1_000 + FRESH_MS + 1, run_js);
+        let r2_cached = read(&state, &vault, &p2, 1_000 + FRESH_MS + 1, run_js);
+        assert_eq!(r1c.plan.as_deref(), Some("33:1"));
+        assert_eq!(r2_cached.plan.as_deref(), Some("22:2"));
+        assert_eq!(lock(&state.store).slots["p2"].memory, Some(json!({ "n": 2 })));
+    }
+
+    #[test]
+    fn two_providers_with_the_same_script_keep_host_and_local_rules_apart() {
+        use std::net::IpAddr;
+        use std::time::Duration;
+
+        #[derive(Clone)]
+        struct StubNet;
+        impl net::Net for StubNet {
+            fn resolve(&self, host: &str, _: u16, _: Duration) -> Result<Vec<IpAddr>, String> {
+                match host {
+                    "extra.example.com" => Ok(vec!["93.184.215.14".parse().unwrap()]),
+                    "local.example.com" => Ok(vec!["127.0.0.1".parse().unwrap()]),
+                    _ => Err(format!("unknown host: {host}")),
+                }
+            }
+            fn send(&self, _: &net::Outgoing, _: &[IpAddr], _: Duration) -> Result<net::Incoming, String> {
+                Ok(net::Incoming { status: 200, headers: vec![], body: br#"{"ok":true}"#.to_vec() })
+            }
+        }
+
+        let script = r#"
+            async function fetchUsage(ctx) {
+                var a = await ctx.http.get("https://extra.example.com/q");
+                var b = await ctx.http.get("https://local.example.com/q");
+                return { plan: String(a.status) + "/" + String(b.status), items: [{ title: "ok" }] };
+            }
+        "#;
+        let p1 = Config { id: "p1".into(), script: script.into(), site: "https://extra.example.com".into(), hosts: vec!["local.example.com".into()], allow_local: true };
+        let p2 = Config { id: "p2".into(), script: script.into(), site: "https://api.example.com".into(), hosts: vec![], allow_local: false };
+        let (state, vault) = (CustomState::default(), Fake::default());
+        confirm(&state, &vault, &p1).unwrap();
+        confirm(&state, &vault, &p2).unwrap();
+
+        let run_with_stub = |cfg: &Config| {
+            let gate = net::Gate::new(StubNet, &cfg.site, &cfg.hosts, cfg.allow_local);
+            read(&state, &vault, cfg, 0, move |input| engine::run(input, engine::Limits::default(), move |req, left| gate.answer(req, left)))
+        };
+        let r1 = run_with_stub(&p1);
+        let r2 = run_with_stub(&p2);
+        assert_eq!(r1.error, None);
+        assert_eq!(r1.plan.as_deref(), Some("200/200"));
+        assert_eq!(r2.error.as_deref(), Some("failed"));
+    }
+
+    #[test]
+    fn removing_one_provider_deletes_its_key_and_memory_without_touching_others() {
+        let script = "function fetchUsage() { return []; }";
+        let (p1, p2) = (provider_with("p1", script), provider_with("p2", script));
+        let (state, vault) = (CustomState::default(), Fake::default());
+        vault.set_key("p1", "k1");
+        vault.set_key("p2", "k2");
+        confirm(&state, &vault, &p1).unwrap();
+        confirm(&state, &vault, &p2).unwrap();
+        assert!(step(&state, &vault, &p1, 0).1.is_some());
+        assert!(step(&state, &vault, &p2, 0).1.is_some());
+
+        remove(&state, &vault, "p1");
+        assert!(vault.key("p1").is_none());
+        assert!(vault.confirmed("p1").is_none());
+        assert!(!lock(&state.store).slots.contains_key("p1"));
+        assert!(!lock(&state.running).contains_key("p1"));
+
+        assert_eq!(vault.key("p2").as_deref(), Some("k2"));
+        assert!(vault.confirmed("p2").is_some());
+        assert_eq!(lock(&state.store).slots["p2"].memory, Some(json!({ "n": 1 })));
+
+        // An in-flight read during which `remove` runs must not re-insert the removed provider's slot.
+        confirm(&state, &vault, &p1).unwrap();
+        vault.set_key("p1", "k1");
+        read(&state, &vault, &p1, 10, |_| {
+            remove(&state, &vault, "p1");
+            engine::Run { result: Ok(engine::Outcome { memory: Some(json!({ "n": 5 })), ..Default::default() }), log: vec![] }
+        });
+        assert!(!lock(&state.store).slots.contains_key("p1"));
     }
 }
