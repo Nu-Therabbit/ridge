@@ -155,17 +155,16 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Vec<DeviceRea
             } else {
                 vec!["Input.Mouse".into()]
             };
+            let recv = if !col.serial.is_empty() { col.serial.clone() } else { col.group_key() };
             out.push(DeviceReading {
-                key: hid_device_key(VENDOR_ID, col.product_id, &format!("slot:{slot}")),
+                key: hid_device_key(VENDOR_ID, col.product_id, &format!("{recv}:slot:{slot}")),
                 id: format!("{}#{slot}", col.path),
                 name,
                 categories,
-                address: String::new(),
-                macs: Vec::new(),
-                container: None,
                 connected: true,
                 battery: Some(level),
                 charging: Some(charging),
+                ..Default::default()
             });
         }
     }

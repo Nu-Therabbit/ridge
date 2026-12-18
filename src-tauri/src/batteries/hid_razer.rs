@@ -15,7 +15,6 @@ pub fn checksum(bytes: &[u8]) -> u8 {
     bytes.get(2..88).unwrap_or(&[]).iter().fold(0u8, |acc, &b| acc ^ b)
 }
 
-#[cfg(test)]
 pub fn build_request(transaction: u8, cmd: (u8, u8, u8)) -> [u8; REPORT_LEN] {
     let mut bytes = [0u8; REPORT_LEN];
     bytes[1] = transaction;
@@ -49,8 +48,20 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     if col.feature_len < REPORT_LEN {
         return None;
     }
-    let _txn = transaction_for(col.product_id).unwrap_or(0x1F);
-    let rep = io.read_feature(&col.path, 0, REPORT_LEN)?;
+    let txn = transaction_for(col.product_id)?;
+    let raw_req = build_request(txn, CMD_BATTERY);
+    let rep = if col.feature_len == REPORT_LEN + 1 {
+        let mut with_id = Vec::with_capacity(REPORT_LEN + 1);
+        with_id.push(0x00);
+        with_id.extend_from_slice(&raw_req);
+        let full = io.exchange_feature(&col.path, &with_id, REPORT_LEN + 1, 25)?;
+        if full.len() != REPORT_LEN + 1 {
+            return None;
+        }
+        full[1..].to_vec()
+    } else {
+        io.exchange_feature(&col.path, &raw_req, REPORT_LEN, 25)?
+    };
     let (status, raw_val) = parse_reply(&rep, CMD_BATTERY)?;
     if status != SUCCESS {
         return None;
@@ -61,17 +72,15 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     } else {
         col.product_name.clone()
     };
+    let slot = if col.serial.is_empty() { col.group_key() } else { col.serial.clone() };
     Some(DeviceReading {
-        key: hid_device_key(VENDOR_ID, col.product_id, &col.group_key()),
+        key: hid_device_key(VENDOR_ID, col.product_id, &slot),
         id: col.path.clone(),
         name,
         categories: vec!["Input.Mouse".into()],
-        address: String::new(),
-        macs: Vec::new(),
-        container: None,
         connected: true,
         battery: Some(percent),
-        charging: None,
+        ..Default::default()
     })
 }
 

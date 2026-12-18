@@ -38,7 +38,9 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
             BatteryReportType::Input => io.read_input(&col.path, col.input_len, 150),
         };
         let Some(bytes) = report else { continue };
-        let val = bytes.get(1).copied()? as i32;
+        let Some(val) = io.extract_usage_value(&col.path, field, &bytes) else {
+            continue;
+        };
         if field.is_charging_usage() {
             charging = Some(val != 0);
         } else if is_battery_usage(field.usage_page, field.usage) && level.is_none() {
@@ -58,18 +60,17 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
         id: col.path.clone(),
         name,
         categories: vec!["Input".into()],
-        address: String::new(),
-        macs: Vec::new(),
-        container: None,
         connected: true,
         battery: Some(battery),
         charging,
+        ..Default::default()
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::batteries::hid::HidBatteryField;
 
     #[test]
     fn battery_usages_and_scaling_match_brimdeck() {
@@ -81,5 +82,66 @@ mod tests {
         assert_eq!(scale_percent(75, 0, 100), Some(75));
         assert_eq!(scale_percent(128, 0, 255), Some(50));
         assert_eq!(scale_percent(101, 0, 100), None);
+    }
+
+    struct StandardFakeIo {
+        input: Vec<u8>,
+        feature: Vec<u8>,
+    }
+
+    impl HidIo for StandardFakeIo {
+        fn list_collections(&self) -> Vec<HidCollectionInfo> {
+            Vec::new()
+        }
+
+        fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
+            Some(self.feature.clone())
+        }
+
+        fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            Some(self.input.clone())
+        }
+
+        fn exchange_report(&self, _path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    #[test]
+    fn reads_input_and_feature_reports_at_field_byte_offset() {
+        let mut col = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_1234&pid_5678#7&1111&0&0000#{4d1e55b2}".into(),
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            input_len: 8,
+            feature_len: 8,
+            product_name: "Standard HID Mouse".into(),
+            ..Default::default()
+        };
+        col.battery_fields.push(HidBatteryField {
+            report_type: BatteryReportType::Input,
+            report_id: 0x05,
+            usage_page: 0x06,
+            usage: 0x20,
+            logical_min: 0,
+            logical_max: 100,
+            byte_offset: 4,
+        });
+        col.battery_fields.push(HidBatteryField {
+            report_type: BatteryReportType::Feature,
+            report_id: 0x06,
+            usage_page: 0x85,
+            usage: 0x44,
+            logical_min: 0,
+            logical_max: 1,
+            byte_offset: 2,
+        });
+        let io = StandardFakeIo {
+            input: vec![0x05, 0, 0, 0, 83, 0, 0, 0],
+            feature: vec![0x06, 0, 1, 0, 0, 0, 0, 0],
+        };
+        let reading = read_collection(&col, &io).unwrap();
+        assert_eq!(reading.battery, Some(83));
+        assert_eq!(reading.charging, Some(true));
     }
 }

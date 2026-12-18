@@ -31,7 +31,7 @@ pub struct PairedNode {
 }
 
 /// Merged device reading (classic + LE nodes combined by container or MAC).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceReading {
     pub key: String,
     pub id: String,

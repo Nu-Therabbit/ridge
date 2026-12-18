@@ -46,6 +46,9 @@ pub fn parse_battery_reply(bytes: &[u8]) -> Option<u8> {
 }
 
 pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<DeviceReading> {
+    if col.usage_page < 0xFF00 || col.output_len == 0 || col.input_len == 0 {
+        return None;
+    }
     let (default_name, cat) = model_name(col.product_id)?;
     let req = build_get_property_request(0x09, 0x000F);
     let rep = io.exchange_report(&col.path, &req, REPORT_LEN, 600)?;
@@ -55,17 +58,15 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     } else {
         col.product_name.clone()
     };
+    let slot = if col.serial.is_empty() { col.group_key() } else { col.serial.clone() };
     Some(DeviceReading {
-        key: hid_device_key(VENDOR_ID, col.product_id, &col.group_key()),
+        key: hid_device_key(VENDOR_ID, col.product_id, &slot),
         id: col.path.clone(),
         name,
         categories: vec![cat.into()],
-        address: String::new(),
-        macs: Vec::new(),
-        container: None,
         connected: true,
         battery: Some(battery),
-        charging: None,
+        ..Default::default()
     })
 }
 

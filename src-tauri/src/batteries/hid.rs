@@ -27,6 +27,7 @@ pub struct HidBatteryField {
     pub usage: u16,
     pub logical_min: i32,
     pub logical_max: i32,
+    pub byte_offset: usize,
 }
 
 impl HidBatteryField {
@@ -70,17 +71,34 @@ pub fn is_bluetooth_path(path: &str) -> bool {
 
 pub fn group_key_from_path(path: &str) -> String {
     let lower = path.to_ascii_lowercase();
-    let mut base = lower.as_str();
-    if let Some(idx) = base.find("#{") {
-        base = &base[..idx];
+    let mut parts = lower.split('#');
+    let prefix = parts.next().unwrap_or("");
+    let hw = parts.next().unwrap_or("");
+    let inst = parts.next().unwrap_or("");
+
+    // Strip &colXX / &mi_XX only from the hardware ID segment so distinct USB ports/instances stay distinct.
+    let mut hw_base = hw;
+    if let Some(idx) = hw_base.find("&col") {
+        hw_base = &hw_base[..idx];
     }
-    if let Some(idx) = base.find("&col") {
-        base = &base[..idx];
+    if let Some(idx) = hw_base.find("&mi_") {
+        hw_base = &hw_base[..idx];
     }
-    if let Some(idx) = base.find("&mi_") {
-        base = &base[..idx];
+    let inst_base = if hw.contains("&col") {
+        let segs: Vec<&str> = inst.split('&').collect();
+        if segs.len() >= 4 {
+            segs[..3].join("&")
+        } else {
+            inst.to_owned()
+        }
+    } else {
+        inst.to_owned()
+    };
+    if hw_base.is_empty() && inst_base.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}#{hw_base}#{inst_base}")
     }
-    base.to_owned()
 }
 
 pub fn hid_device_key(vendor_id: u16, product_id: u16, slot_or_serial: &str) -> String {
@@ -93,6 +111,14 @@ pub trait HidIo {
     fn read_feature(&self, path: &str, report_id: u8, len: usize) -> Option<Vec<u8>>;
     fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
         None
+    }
+    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, _delay_ms: u32) -> Option<Vec<u8>> {
+        let report_id = *request.first().unwrap_or(&0);
+        self.read_feature(path, report_id, reply_len)
+    }
+    fn extract_usage_value(&self, _path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
+        let off = field.byte_offset.max(1);
+        report.get(off).map(|&b| i32::from(b))
     }
     fn exchange_report(&self, path: &str, request: &[u8], expected_len: usize, timeout_ms: u32) -> Option<Vec<u8>>;
 }
@@ -150,8 +176,9 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
         }
         if !col.battery_fields.is_empty() && col.usage_page != 0x84 && col.usage_page != 0x85 {
             if let Some(r) = hid_standard::read_collection(col, io) {
-                let prefix = format!("hid:{:04x}:{:04x}:", col.vendor_id, col.product_id);
-                if !by_key.values().any(|e| e.key.starts_with(&prefix)) {
+                let already_same_instance = by_key.contains_key(&r.key)
+                    || by_key.values().any(|e| group_key_from_path(&e.id) == col.group_key());
+                if !already_same_instance {
                     insert_reading(&mut by_key, r);
                 }
             }
@@ -169,9 +196,17 @@ pub struct WinHidIo;
 #[cfg(windows)]
 impl WinHidIo {
     fn open_handle(path: &str, access: u32) -> Option<windows::Win32::Foundation::HANDLE> {
+        Self::open_handle_flags(path, access, windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0))
+    }
+
+    fn open_handle_flags(
+        path: &str,
+        access: u32,
+        flags: windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
+    ) -> Option<windows::Win32::Foundation::HANDLE> {
         use std::os::windows::ffi::OsStrExt;
         use windows::core::PCWSTR;
-        use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+        use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
 
         let wide: Vec<u16> = std::ffi::OsStr::new(path).encode_wide().chain(Some(0)).collect();
         let h = unsafe {
@@ -181,12 +216,74 @@ impl WinHidIo {
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAGS_AND_ATTRIBUTES(0),
+                flags,
                 None,
             )
         }
         .ok()?;
         (!h.is_invalid()).then_some(h)
+    }
+
+    fn read_overlapped(handle: windows::Win32::Foundation::HANDLE, buf: &mut [u8], timeout_ms: u32) -> Option<usize> {
+        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
+        use windows::Win32::Storage::FileSystem::ReadFile;
+        use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+        let event = unsafe { CreateEventW(None, true, false, None) }.ok()?;
+        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
+        let mut transferred = 0u32;
+        let res = unsafe { ReadFile(handle, Some(buf), Some(&mut transferred), Some(&mut ov)) };
+        let ok = if res.is_ok() {
+            true
+        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
+            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
+            if wait == WAIT_OBJECT_0 {
+                unsafe { GetOverlappedResult(handle, &ov, &mut transferred, false) }.is_ok()
+            } else {
+                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
+                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut transferred, true) };
+                false
+            }
+        } else {
+            false
+        };
+        unsafe {
+            let _ = CloseHandle(event);
+        }
+        (ok && transferred > 0).then_some(transferred as usize)
+    }
+
+    fn write_overlapped(handle: windows::Win32::Foundation::HANDLE, data: &[u8], timeout_ms: u32) -> bool {
+        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
+        use windows::Win32::Storage::FileSystem::WriteFile;
+        use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+        let Ok(event) = (unsafe { CreateEventW(None, true, false, None) }) else {
+            return false;
+        };
+        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
+        let mut transferred = 0u32;
+        let res = unsafe { WriteFile(handle, Some(data), Some(&mut transferred), Some(&mut ov)) };
+        let ok = if res.is_ok() {
+            true
+        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
+            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
+            if wait == WAIT_OBJECT_0 {
+                unsafe { GetOverlappedResult(handle, &ov, &mut transferred, false) }.is_ok()
+            } else {
+                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
+                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut transferred, true) };
+                false
+            }
+        } else {
+            false
+        };
+        unsafe {
+            let _ = CloseHandle(event);
+        }
+        ok
     }
 
     fn utf16_string(buf: &[u16]) -> String {
@@ -307,6 +404,7 @@ impl HidIo for WinHidIo {
                                                     usage: u,
                                                     logical_min: vc.LogicalMin,
                                                     logical_max: vc.LogicalMax,
+                                                    byte_offset: 1,
                                                 });
                                             }
                                         }
@@ -350,33 +448,99 @@ impl HidIo for WinHidIo {
         ok.then_some(buf)
     }
 
-    fn exchange_report(&self, path: &str, request: &[u8], expected_len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
-        use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+    fn read_input(&self, path: &str, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
+        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
 
-        let access = GENERIC_READ.0 | GENERIC_WRITE.0;
-        let handle = Self::open_handle(path, access)?;
-        let mut written = 0u32;
-        let wrote = unsafe { WriteFile(handle, Some(request), Some(&mut written), None) }.is_ok();
-        if !wrote {
+        if len == 0 {
+            return None;
+        }
+        let handle = Self::open_handle_flags(path, GENERIC_READ.0, FILE_FLAG_OVERLAPPED)?;
+        let mut buf = vec![0u8; len.max(64)];
+        let read = Self::read_overlapped(handle, &mut buf, timeout_ms);
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        read.map(|n| {
+            buf.truncate(n);
+            buf
+        })
+    }
+
+    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, delay_ms: u32) -> Option<Vec<u8>> {
+        use windows::Win32::Devices::HumanInterfaceDevice::{HidD_GetFeature, HidD_SetFeature};
+        use windows::Win32::Foundation::CloseHandle;
+
+        if request.is_empty() || reply_len == 0 {
+            return None;
+        }
+        let handle = Self::open_handle(path, 0)?;
+        let set_ok = unsafe { HidD_SetFeature(handle, request.as_ptr() as *const _, request.len() as u32) };
+        if !set_ok {
             unsafe {
                 let _ = CloseHandle(handle);
             }
             return None;
         }
-        let _ = timeout_ms;
-        let mut buf = vec![0u8; expected_len.max(64)];
-        let mut read = 0u32;
-        let ok = unsafe { ReadFile(handle, Some(&mut buf), Some(&mut read), None) }.is_ok();
+        if delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
+        }
+        let mut buf = vec![0u8; reply_len];
+        buf[0] = request[0];
+        let get_ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, reply_len as u32) };
         unsafe {
             let _ = CloseHandle(handle);
         }
-        if ok && read > 0 {
-            buf.truncate(read as usize);
-            Some(buf)
-        } else {
-            None
+        get_ok.then_some(buf)
+    }
+
+    fn extract_usage_value(&self, path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
+        use windows::Win32::Devices::HumanInterfaceDevice::{
+            HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_Feature, HidP_GetUsageValue, HidP_Input,
+        };
+        use windows::Win32::Foundation::CloseHandle;
+
+        let handle = Self::open_handle(path, 0)?;
+        let mut preparsed = Default::default();
+        let mut out = None;
+        if unsafe { HidD_GetPreparsedData(handle, &mut preparsed) } {
+            let rtype = match field.report_type {
+                BatteryReportType::Feature => HidP_Feature,
+                BatteryReportType::Input => HidP_Input,
+            };
+            let mut val = 0u32;
+            if unsafe { HidP_GetUsageValue(rtype, field.usage_page, None, field.usage, &mut val, preparsed, report) }.is_ok() {
+                out = Some(val as i32);
+            }
+            let _ = unsafe { HidD_FreePreparsedData(preparsed) };
         }
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        out
+    }
+
+    fn exchange_report(&self, path: &str, request: &[u8], expected_len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
+        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+
+        let access = GENERIC_READ.0 | GENERIC_WRITE.0;
+        let handle = Self::open_handle_flags(path, access, FILE_FLAG_OVERLAPPED)?;
+        if !Self::write_overlapped(handle, request, timeout_ms.max(50)) {
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return None;
+        }
+        let mut buf = vec![0u8; expected_len.max(64)];
+        let read = Self::read_overlapped(handle, &mut buf, timeout_ms.max(50));
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        read.map(|n| {
+            buf.truncate(n);
+            buf
+        })
     }
 }
 
@@ -388,6 +552,7 @@ mod tests {
         cols: Vec<HidCollectionInfo>,
         features: HashMap<(String, u8), Vec<u8>>,
         replies: HashMap<String, Vec<u8>>,
+        sent_features: std::cell::RefCell<Vec<(String, Vec<u8>)>>,
     }
 
     impl HidIo for FakeHidIo {
@@ -399,6 +564,11 @@ mod tests {
             self.features.get(&(path.to_owned(), report_id)).cloned()
         }
 
+        fn exchange_feature(&self, path: &str, request: &[u8], _reply_len: usize, _delay_ms: u32) -> Option<Vec<u8>> {
+            self.sent_features.borrow_mut().push((path.to_owned(), request.to_vec()));
+            self.features.get(&(path.to_owned(), *request.first().unwrap_or(&0))).cloned()
+        }
+
         fn exchange_report(&self, path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
             self.replies.get(path).cloned()
         }
@@ -407,7 +577,7 @@ mod tests {
     #[test]
     fn read_all_hid_dispatches_across_brands_and_skips_bluetooth_paths() {
         let mut razer_col = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&1234#{4d1e55b2}".into(),
+            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&1234&0&0000#{4d1e55b2}".into(),
             vendor_id: 0x1532,
             product_id: 0x00B9,
             feature_len: 90,
@@ -435,9 +605,10 @@ mod tests {
         features.insert((razer_col.path.clone(), 0), feature);
 
         let io = FakeHidIo {
-            cols: vec![razer_col, bt_col],
+            cols: vec![razer_col.clone(), bt_col],
             features,
             replies: HashMap::new(),
+            sent_features: std::cell::RefCell::new(Vec::new()),
         };
 
         let list = read_all_hid(&io);
@@ -445,5 +616,56 @@ mod tests {
         assert_eq!(list[0].name, "Razer Viper V3 Pro");
         assert_eq!(list[0].battery, Some(50));
         assert!(list[0].connected);
+        assert_eq!(io.sent_features.borrow().len(), 1);
+        assert_eq!(io.sent_features.borrow()[0].1[1], 0x1F);
+        assert_eq!(io.sent_features.borrow()[0].1[6], 0x07);
+    }
+
+    #[test]
+    fn two_physical_devices_with_same_vid_pid_stay_distinct() {
+        let mut dev1 = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&1111&0&0000#{4d1e55b2}".into(),
+            vendor_id: 0x1532,
+            product_id: 0x00B9,
+            feature_len: 90,
+            product_name: "Razer 1".into(),
+            ..Default::default()
+        };
+        dev1.feature_ids.insert(0);
+
+        let mut dev2 = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&2222&0&0000#{4d1e55b2}".into(),
+            vendor_id: 0x1532,
+            product_id: 0x00B9,
+            feature_len: 90,
+            product_name: "Razer 2".into(),
+            ..Default::default()
+        };
+        dev2.feature_ids.insert(0);
+
+        let make_feature = |raw: u8| {
+            let mut f = vec![0u8; 90];
+            f[0] = hid_razer::SUCCESS;
+            f[6] = 0x07;
+            f[7] = 0x80;
+            f[9] = raw;
+            f[88] = hid_razer::checksum(&f);
+            f
+        };
+
+        let mut features = HashMap::new();
+        features.insert((dev1.path.clone(), 0), make_feature(255));
+        features.insert((dev2.path.clone(), 0), make_feature(102));
+
+        let io = FakeHidIo {
+            cols: vec![dev1, dev2],
+            features,
+            replies: HashMap::new(),
+            sent_features: std::cell::RefCell::new(Vec::new()),
+        };
+
+        let list = read_all_hid(&io);
+        assert_eq!(list.len(), 2);
+        assert_ne!(list[0].key, list[1].key);
     }
 }
