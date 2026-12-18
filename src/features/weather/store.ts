@@ -13,7 +13,7 @@ import {
   type Icon,
 } from "../../ui/iconset";
 import { settings, updateSettings } from "../../settings/store";
-import { weatherFreshMs, weatherRetryMs } from "../../settings/resources";
+import { weatherCooldownRemainingMs, weatherFreshMs, weatherRetryMs } from "../../settings/resources";
 import { lang, t } from "../../i18n";
 import type { Hue } from "../themes/hues";
 import { createStore } from "../../lib/store";
@@ -67,7 +67,34 @@ function today(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export async function loadForecast(lat: number, lon: number): Promise<Forecast> {
+const RETRY_MS = 30_000;
+const failedAt = new Map<string, number>();
+
+function scheduleWeatherRetry(key: string, isActive: () => boolean, run: () => void): () => void {
+  let timer = 0;
+  let active = true;
+  const started = failedAt.get(key) ?? Date.now();
+  const schedule = (delay: number) => {
+    timer = window.setTimeout(() => {
+      timer = 0;
+      if (!active || !isActive()) return;
+      const left = weatherCooldownRemainingMs(failedAt.get(key) ?? started, Date.now(), RETRY_MS, settings.get().resourceMode);
+      if (left > 0) {
+        schedule(left);
+        return;
+      }
+      run();
+    }, delay);
+  };
+  const initial = weatherCooldownRemainingMs(started, Date.now(), RETRY_MS, settings.get().resourceMode);
+  schedule(initial > 0 ? initial : weatherRetryMs(RETRY_MS, settings.get().resourceMode));
+  return () => {
+    active = false;
+    window.clearTimeout(timer);
+  };
+}
+
+export async function loadForecast(lat: number, lon: number, opts?: { bypassCooldown?: boolean }): Promise<Forecast> {
   const key = `${lat},${lon}`;
   const hit = cache.get(key);
   const freshMs = weatherFreshMs(FRESH_MS, settings.get().resourceMode);
@@ -76,12 +103,19 @@ export async function loadForecast(lat: number, lon: number): Promise<Forecast> 
     if (lastGood.get()?.key !== key) lastGood.set({ key, at: hit.at, data: hit.data });
     return hit.data;
   }
+  if (!opts?.bypassCooldown && weatherCooldownRemainingMs(failedAt.get(key), Date.now(), RETRY_MS, settings.get().resourceMode) > 0) {
+    const saved = savedForecast(lastGood.get(), key, Date.now(), today());
+    if (saved) return saved;
+    throw new Error("weather-cooldown");
+  }
   try {
     const data = await fetchForecast(lat, lon);
+    failedAt.delete(key);
     cache.set(key, { at: Date.now(), data });
     lastGood.set({ key, at: Date.now(), data });
     return data;
   } catch (e) {
+    failedAt.set(key, Date.now());
     const saved = savedForecast(lastGood.get(), key, Date.now(), today());
     if (saved) return saved;
     throw e;
@@ -278,46 +312,33 @@ function useLoadedForecast(everyMs = 0, on = true): Forecast | null | "error" {
   useEffect(() => {
     if (!place || !on) return;
     let alive = true;
-    let retry = 0;
-    const scheduleRetry = () => {
-      const wait = weatherRetryMs(30_000, settings.get().resourceMode);
-      const started = Date.now();
-      const attempt = () => {
-        if (!alive) return;
-        const needed = weatherRetryMs(30_000, settings.get().resourceMode);
-        const left = needed - (Date.now() - started);
-        if (left > 0) {
-          retry = window.setTimeout(attempt, left);
-          return;
-        }
-        void load();
-      };
-      retry = window.setTimeout(attempt, wait);
-    };
-    const load = () => {
-      window.clearTimeout(retry);
-      return loadForecast(place.lat, place.lon)
+    let cancelRetry = () => {};
+    const load = (bypassCooldown = false) => {
+      cancelRetry();
+      cancelRetry = () => {};
+      return loadForecast(place.lat, place.lon, { bypassCooldown })
         .then((v) => {
           if (!alive) return;
           setGot({ key, v });
           // The saved forecast stands in for a failed read: try again later, respecting Saver's 30m minimum.
-          if (v.savedAt) scheduleRetry();
+          if (v.savedAt) cancelRetry = scheduleWeatherRetry(key, () => alive, () => void load());
         })
         .catch(() => {
           if (!alive) return;
           // A later failure keeps the reading there is for this place; try again later, respecting Saver's 30m minimum.
           setGot((cur) => (cur && cur.key === key && cur.v !== "error" ? cur : { key, v: "error" }));
-          scheduleRetry();
+          cancelRetry = scheduleWeatherRetry(key, () => alive, () => void load());
         });
     };
+    const onOnline = () => void load(true);
     void load();
-    const id = everyMs ? window.setInterval(load, everyMs) : 0;
-    window.addEventListener("online", load);
+    const id = everyMs ? window.setInterval(() => void load(), everyMs) : 0;
+    window.addEventListener("online", onOnline);
     return () => {
       alive = false;
       window.clearInterval(id);
-      window.clearTimeout(retry);
-      window.removeEventListener("online", load);
+      cancelRetry();
+      window.removeEventListener("online", onOnline);
     };
   }, [place?.lat, place?.lon, everyMs, on]);
   return got && got.key === key ? got.v : null;
@@ -355,20 +376,23 @@ if (shown && isNotchWindow) void detectPlace();
 let barKey = "";
 /** Counts the attempts, so only the latest one schedules the next. */
 let barTry = 0;
-let barRetry = 0;
+let cancelBarRetry = () => {};
 
-function loadForBars() {
+function loadForBars(bypassCooldown = false) {
   const at = ++barTry;
-  window.clearTimeout(barRetry);
+  cancelBarRetry();
+  cancelBarRetry = () => {};
   if (!barKey) return;
   const p = settings.get().weather;
   // Without a place the lookup is tried again only once the network is back (below), as the tool's is: not every 30 s for as long
   // as the PC stays offline.
   if (!p) return void detectPlace();
-  // The saved forecast stands in for a failed read, as in the tool: try again soon too.
-  const done = loadForecast(p.lat, p.lon).then((f) => !f.savedAt, () => false);
+  // The saved forecast stands in for a failed read, as in the tool: try again later, respecting Saver's 30m minimum.
+  const done = loadForecast(p.lat, p.lon, { bypassCooldown }).then((f) => !f.savedAt, () => false);
   void done.then((ok) => {
-    if (!ok && at === barTry) barRetry = window.setTimeout(loadForBars, 30_000);
+    if (!ok && at === barTry) {
+      cancelBarRetry = scheduleWeatherRetry(barKey, () => at === barTry, () => loadForBars());
+    }
   });
 }
 
@@ -387,5 +411,5 @@ if (isNotchWindow) {
   onBarShows("overview", followBars);
   settings.subscribe(followBars);
   // Back online, the tool looks the place up or reads the forecast again (useLoadedForecast): so does the load for the bars.
-  window.addEventListener("online", loadForBars);
+  window.addEventListener("online", () => loadForBars(true));
 }

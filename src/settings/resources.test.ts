@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_RESOURCE_MODE,
   advanceFrame,
@@ -11,6 +12,7 @@ import {
   resourcePolicy,
   restWaitMs,
   spinTransition,
+  weatherCooldownRemainingMs,
   weatherFreshMs,
   weatherIntervalMs,
   weatherRetryMs,
@@ -108,6 +110,17 @@ test("weatherRetryMs enforces at least 30 min in Saver", () => {
   assert.equal(weatherRetryMs(30_000, "saver"), 30 * 60_000);
   assert.equal(weatherRetryMs(30_000, "balanced"), 30_000);
   assert.equal(weatherRetryMs(30_000, "smooth"), 30_000);
+
+  assert.equal(weatherCooldownRemainingMs(undefined, 1000, 30_000, "saver"), 0);
+  assert.equal(weatherCooldownRemainingMs(1000, 11_000, 30_000, "balanced"), 20_000);
+  assert.equal(weatherCooldownRemainingMs(1000, 31_000, 30_000, "balanced"), 0);
+  assert.equal(weatherCooldownRemainingMs(1000, 31_000, 30_000, "saver"), 30 * 60_000 - 30_000);
+  assert.equal(weatherCooldownRemainingMs(1000, 1000 + 30 * 60_000, 30_000, "saver"), 0);
+
+  const weatherStoreSrc = readFileSync(new URL("../features/weather/store.ts", import.meta.url), "utf8");
+  assert.ok(!weatherStoreSrc.includes("window.setTimeout(loadForBars, 30_000)"));
+  assert.ok(!weatherStoreSrc.includes("window.setTimeout(load, 30_000)"));
+  assert.ok(weatherStoreSrc.includes("scheduleWeatherRetry("));
 });
 
 test("advanceFrame caps frame rate across high-refresh displays", () => {

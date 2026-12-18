@@ -88,6 +88,17 @@ export function weatherRetryMs(baseRetryMs: number, mode: ResourceMode): number 
   return mode === "saver" ? Math.max(baseRetryMs, RESOURCE_POLICY.saver.weatherMinMs) : baseRetryMs;
 }
 
+export function weatherCooldownRemainingMs(
+  failedAt: number | undefined,
+  now: number,
+  baseRetryMs: number,
+  mode: ResourceMode,
+): number {
+  if (failedAt === undefined) return 0;
+  const needed = weatherRetryMs(baseRetryMs, mode);
+  return Math.max(0, needed - (now - failedAt));
+}
+
 /** Continuous spin transition capped to the active resource mode's animation frame rate (even on > 60 Hz displays). */
 export function spinTransition(mode: ResourceMode) {
   const steps = Math.max(1, Math.round(0.9 * RESOURCE_POLICY[mode].animationFps));
