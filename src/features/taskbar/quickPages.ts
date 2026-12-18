@@ -73,6 +73,7 @@ export interface BtDevice {
   categories: string[];
   connected: boolean;
   battery: number | null;
+  charging?: boolean | null;
 }
 
 /** What the Bluetooth page shows in place of its rows, or "list" when it lists them. */

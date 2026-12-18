@@ -1,0 +1,354 @@
+//! Device battery readers and notice tracking for Bluetooth and BLE peripherals.
+//!
+//! Uses only Windows' paired device store (`DeviceInformationKind::Device`) and already-connected
+//! device nodes / cached GATT handles — never association-endpoint watchers or active radio scans
+//! (issue #48).
+
+pub mod ble;
+pub mod bluetooth;
+pub mod notices;
+
+use ble::{parse_gatt_report, BleBatteryReport};
+use bluetooth::{normalize_mac, DevNodeBattery};
+
+/// A paired Bluetooth/BLE node as reported by Windows' device store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairedNode {
+    pub id: String,
+    pub name: String,
+    pub categories: Vec<String>,
+    pub address: String,
+    pub container: Option<[u8; 16]>,
+    pub connected: bool,
+    pub is_le: bool,
+}
+
+/// Merged device reading (classic + LE nodes combined by container or MAC).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceReading {
+    pub key: String,
+    pub id: String,
+    pub name: String,
+    pub categories: Vec<String>,
+    pub address: String,
+    pub container: Option<[u8; 16]>,
+    pub connected: bool,
+    pub battery: Option<u8>,
+    pub charging: Option<bool>,
+}
+
+/// Edge seam for device I/O so tests can supply fake paired nodes, DevNode readings, and BLE GATT reports.
+pub trait DeviceSeam {
+    fn list_paired(&self) -> Vec<PairedNode>;
+    fn read_devnode_battery(&self, address: &str, container: Option<[u8; 16]>) -> Option<DevNodeBattery>;
+    fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport>;
+}
+
+fn stable_key(node: &PairedNode) -> String {
+    if let Some(c) = node.container {
+        let hex: String = c.iter().map(|b| format!("{b:02x}")).collect();
+        return format!("container:{hex}");
+    }
+    if let Some(mac) = normalize_mac(&node.address) {
+        return format!("mac:{mac}");
+    }
+    format!("id:{}", node.id)
+}
+
+fn same_device(a: &DeviceReading, b: &PairedNode) -> bool {
+    if a.container.is_some() && a.container == b.container {
+        return true;
+    }
+    match (normalize_mac(&a.address), normalize_mac(&b.address)) {
+        (Some(ma), Some(mb)) => ma == mb,
+        _ => false,
+    }
+}
+
+/// Reads battery/charging for connected nodes via `seam`, merges dual classic+LE nodes, and sorts connected first then by name.
+pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
+    let nodes = seam.list_paired();
+    let mut merged: Vec<DeviceReading> = Vec::new();
+
+    for node in nodes {
+        let (battery, charging) = if node.connected {
+            let devnode = seam.read_devnode_battery(&node.address, node.container);
+            let mut level = devnode.map(|d| d.level);
+            let mut charging = devnode.and_then(|d| d.charging);
+
+            if level.is_none() || (node.is_le && charging.is_none()) {
+                if let Some(report) = seam.read_ble_gatt(&node.id, &node.address) {
+                    if let Some((gatt_level, gatt_charging)) = parse_gatt_report(&report) {
+                        level = level.or(Some(gatt_level));
+                        charging = charging.or(gatt_charging);
+                    }
+                }
+            }
+            (level, charging)
+        } else {
+            (None, None)
+        };
+
+        let reading = DeviceReading {
+            key: stable_key(&node),
+            id: node.id.clone(),
+            name: node.name.clone(),
+            categories: node.categories.clone(),
+            address: node.address.clone(),
+            container: node.container,
+            connected: node.connected,
+            battery,
+            charging,
+        };
+
+        if let Some(existing) = merged.iter_mut().find(|r| same_device(r, &node)) {
+            let any_connected = existing.connected || reading.connected;
+            let best_battery = existing.battery.or(reading.battery);
+            let best_charging = existing.charging.or(reading.charging);
+            let best_container = existing.container.or(reading.container);
+            if reading.connected && !existing.connected {
+                *existing = reading;
+            }
+            existing.connected = any_connected;
+            existing.battery = best_battery;
+            existing.charging = best_charging;
+            existing.container = best_container;
+        } else {
+            merged.push(reading);
+        }
+    }
+
+    merged.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
+    merged
+}
+
+#[cfg(windows)]
+pub struct WinDeviceSeam {
+    paired: Vec<PairedNode>,
+}
+
+#[cfg(windows)]
+impl WinDeviceSeam {
+    pub fn from_paired(paired: Vec<PairedNode>) -> Self {
+        Self { paired }
+    }
+
+    pub fn from_device_store() -> Result<Self, String> {
+        use windows::core::HSTRING;
+        use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+        let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+            &HSTRING::from(crate::sysevents::BT_PAIRED),
+            &crate::sysevents::bt_props(),
+            DeviceInformationKind::Device,
+        )
+        .and_then(|op| op.join())
+        .map_err(|_| "failed".to_string())?;
+
+        let paired = all.into_iter().filter_map(|d| paired_node_from_info(&d)).collect();
+        Ok(Self { paired })
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn paired_node_from_info(d: &windows::Devices::Enumeration::DeviceInformation) -> Option<PairedNode> {
+    let id = d.Id().ok()?.to_string();
+    let (connected, dev) = crate::sysevents::read_device(d)?;
+    let is_le = id.to_ascii_uppercase().contains("BTHLE") || dev.container.is_none();
+    Some(PairedNode {
+        id,
+        name: dev.name,
+        categories: dev.categories,
+        address: dev.address,
+        container: dev.container.map(bluetooth::guid_to_bytes),
+        connected,
+        is_le,
+    })
+}
+
+#[cfg(windows)]
+impl DeviceSeam for WinDeviceSeam {
+    fn list_paired(&self) -> Vec<PairedNode> {
+        self.paired.clone()
+    }
+
+    fn read_devnode_battery(&self, address: &str, container: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+        bluetooth::read_devnode_battery(address, container)
+    }
+
+    fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport> {
+        ble::read_ble_gatt_cached(id, address)
+    }
+}
+
+#[cfg(windows)]
+pub fn read_all_paired() -> Result<Vec<DeviceReading>, String> {
+    let seam = WinDeviceSeam::from_device_store()?;
+    Ok(merge_and_read(&seam))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::notices::{BtNotice, DeviceNoticeTracker, NoticeReason};
+    use super::*;
+
+    struct FakeDeviceSeam {
+        nodes: Vec<PairedNode>,
+        devnode: HashMap<String, DevNodeBattery>,
+        gatt: HashMap<String, BleBatteryReport>,
+    }
+
+    impl FakeDeviceSeam {
+        fn new(nodes: Vec<PairedNode>) -> Self {
+            Self { nodes, devnode: HashMap::new(), gatt: HashMap::new() }
+        }
+    }
+
+    impl DeviceSeam for FakeDeviceSeam {
+        fn list_paired(&self) -> Vec<PairedNode> {
+            self.nodes.clone()
+        }
+
+        fn read_devnode_battery(&self, address: &str, _container: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+            normalize_mac(address).and_then(|m| self.devnode.get(&m).copied())
+        }
+
+        fn read_ble_gatt(&self, id: &str, _address: &str) -> Option<BleBatteryReport> {
+            self.gatt.get(id).cloned()
+        }
+    }
+
+    fn node(id: &str, name: &str, mac: &str, container: Option<u128>, connected: bool, is_le: bool) -> PairedNode {
+        PairedNode {
+            id: id.into(),
+            name: name.into(),
+            categories: vec!["Audio.Headphone".into()],
+            address: mac.into(),
+            container: container.map(u128::to_be_bytes),
+            connected,
+            is_le,
+        }
+    }
+
+    #[test]
+    fn merges_classic_and_le_nodes_and_reads_ble_gatt_fallback() {
+        let mut seam = FakeDeviceSeam::new(vec![
+            node("classic-1", "Buds", "aa:bb:cc:dd:ee:ff", Some(1), false, false),
+            node("le-1", "Buds", "aa:bb:cc:dd:ee:ff", Some(1), true, true),
+        ]);
+        seam.gatt.insert(
+            "le-1".into(),
+            BleBatteryReport {
+                level_bytes: vec![65],
+                power_state_bytes: Some(vec![0b0010_0000]),
+                level_status_bytes: None,
+            },
+        );
+
+        let list = merge_and_read(&seam);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Buds");
+        assert!(list[0].connected);
+        assert_eq!(list[0].battery, Some(65));
+        assert_eq!(list[0].charging, Some(false));
+    }
+
+    #[test]
+    fn devnode_battery_is_enriched_with_ble_charging_state() {
+        let mut seam = FakeDeviceSeam::new(vec![node("le-mouse", "MX Mouse", "11:22:33:44:55:66", None, true, true)]);
+        seam.devnode.insert("112233445566".into(), DevNodeBattery { level: 80, charging: None });
+        seam.gatt.insert(
+            "le-mouse".into(),
+            BleBatteryReport {
+                level_bytes: vec![80],
+                power_state_bytes: Some(vec![0b0011_0000]),
+                level_status_bytes: None,
+            },
+        );
+
+        let list = merge_and_read(&seam);
+        assert_eq!(list[0].battery, Some(80));
+        assert_eq!(list[0].charging, Some(true));
+    }
+
+    #[test]
+    fn threshold_notices_fire_once_per_crossing_and_handle_connect_disconnect() {
+        let mut tracker = DeviceNoticeTracker::default();
+        let make = |connected: bool, battery: Option<u8>, charging: Option<bool>| {
+            vec![DeviceReading {
+                key: "mac:AABBCCDDEEFF".into(),
+                id: "le-1".into(),
+                name: "WH-1000XM5".into(),
+                categories: vec!["Audio.Headphone".into()],
+                address: "aa:bb:cc:dd:ee:ff".into(),
+                container: None,
+                connected,
+                battery,
+                charging,
+            }]
+        };
+
+        // Initial seed is silent even if already low.
+        assert!(tracker.update(&make(true, Some(15), Some(false))).is_empty());
+
+        // Disconnect emits disconnect notice.
+        let off = tracker.update(&make(false, None, None));
+        assert_eq!(off.len(), 1);
+        assert_eq!(off[0].reason, NoticeReason::Disconnect);
+        assert!(!off[0].connected);
+        assert_eq!(off[0].battery, None);
+
+        // Reconnect at 50% emits connect notice.
+        let conn = tracker.update(&make(true, Some(50), Some(false)));
+        assert_eq!(
+            conn,
+            vec![BtNotice {
+                name: "WH-1000XM5".into(),
+                connected: true,
+                battery: Some(50),
+                charging: Some(false),
+                categories: vec!["Audio.Headphone".into()],
+                reason: NoticeReason::Connect,
+            }]
+        );
+
+        // Drop to 20% -> Warning once; 19% -> silent.
+        let w1 = tracker.update(&make(true, Some(20), Some(false)));
+        assert_eq!(w1.len(), 1);
+        assert_eq!(w1[0].reason, NoticeReason::Warning);
+        assert!(tracker.update(&make(true, Some(19), Some(false))).is_empty());
+
+        // Drop to 10% -> Critical once; 8% -> silent.
+        let c1 = tracker.update(&make(true, Some(10), Some(false)));
+        assert_eq!(c1.len(), 1);
+        assert_eq!(c1[0].reason, NoticeReason::Critical);
+        assert!(tracker.update(&make(true, Some(8), Some(false))).is_empty());
+
+        // Charge to 80% -> Charged once; 85% -> silent.
+        assert!(tracker.update(&make(true, Some(50), Some(true))).is_empty());
+        let ch1 = tracker.update(&make(true, Some(80), Some(true)));
+        assert_eq!(ch1.len(), 1);
+        assert_eq!(ch1[0].reason, NoticeReason::Charged);
+        assert!(tracker.update(&make(true, Some(85), Some(true))).is_empty());
+
+        // Unplug and drop back to 20% -> Warning fires again.
+        assert!(tracker.update(&make(true, Some(75), Some(false))).is_empty());
+        let w2 = tracker.update(&make(true, Some(20), Some(false)));
+        assert_eq!(w2.len(), 1);
+        assert_eq!(w2[0].reason, NoticeReason::Warning);
+    }
+
+    #[test]
+    fn never_uses_radio_scanning_enumeration() {
+        let bt = include_str!("bluetooth.rs");
+        let ble = include_str!("ble.rs");
+        let mod_rs = include_str!("mod.rs");
+        let forbidden_aep = concat!("DeviceInformationKind::", "AssociationEndpoint");
+        let forbidden_adv = concat!("BluetoothLEAdvertisement", "Watcher");
+        for src in [bt, ble, mod_rs] {
+            assert!(!src.contains(forbidden_aep), "must not watch AssociationEndpoint (issue #48)");
+            assert!(!src.contains(forbidden_adv), "must not start active BLE advertisement scan");
+        }
+    }
+}

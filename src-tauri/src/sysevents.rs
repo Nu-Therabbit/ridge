@@ -33,11 +33,6 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use windows::core::{implement, s, w, BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW, CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR,
-    CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
-};
-use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID};
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, EDataFlow, ERole, IMMDeviceEnumerator, AUDIO_VOLUME_NOTIFICATION_DATA, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, DEVICE_STATE,
@@ -53,7 +48,7 @@ use windows::Win32::NetworkManagement::WiFi::{
     wlan_notification_msm_signal_quality_change, L2_NOTIFICATION_DATA, WLAN_API_VERSION_2_0, WLAN_NOTIFICATION_CALLBACK, WLAN_NOTIFICATION_SOURCES,
     WLAN_NOTIFICATION_SOURCE_MSM,
 };
-use windows::Win32::Foundation::{DEVPROPKEY, HANDLE, HWND, LPARAM, LRESULT, PROPERTYKEY, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, PROPERTYKEY, WPARAM};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantToStringAlloc, PropVariantToUInt32};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
 use windows::Win32::System::Registry::{
@@ -85,8 +80,6 @@ const GUID_BATTERY_PERCENTAGE_REMAINING: GUID = GUID::from_u128(0xa7ad8041_b45a_
 const GUID_CONSOLE_DISPLAY_STATE: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 /// Battery saver or Energy saver switched on or off.
 const GUID_POWER_SAVING_STATUS: GUID = GUID::from_u128(0xe00958c0_c213_4ace_ac77_fecced2eeea5);
-/// Battery level Windows takes from the hands-free indicators or the LE battery service; not in the crate.
-const DEVPKEY_BLUETOOTH_BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
 /// Paired Bluetooth and Bluetooth LE devices, as Settings lists them: the device nodes Windows keeps for them (class Bluetooth,
 /// with an address), read from its device store without the radio. Audio endpoints cannot tell them apart: with an offload
 /// driver (AMD's) their enumerator is the driver's GUID, not BTHENUM, and mice or controllers have none. A watcher on the
@@ -110,6 +103,9 @@ const WM_BT: u32 = WM_APP + 3;
 /// A connection comes as a burst of updates, and the battery level lands a moment after it; one scan after the last.
 const BT_TIMER: usize = 2;
 const BT_SETTLE_MS: u32 = 1000;
+/// Periodic Bluetooth/BLE battery poll while alerts are on (does not scan the radio).
+const BT_POLL_TIMER: usize = 5;
+const BT_POLL_MS: u32 = 120_000;
 /// Posted from the audio service thread on a volume or mute change: wParam the level in percent, lParam bit 0 muted, bit 1 Ridge's own.
 const WM_VOL: u32 = WM_APP + 4;
 /// The default output device changed: the volume callback moves to the new one.
@@ -352,9 +348,38 @@ fn run(app: AppHandle) {
             .ok();
         let paired = Paired::default();
         let mut watcher = (sources & SRC_BT != 0).then(|| bt_watch(h, paired.clone())).flatten();
-        // `None` until the watcher has listed every paired device and that has settled: that reading is the baseline, not a change.
-        let mut connected: Option<HashMap<String, BtDevice>> = None;
+        if watcher.is_some() {
+            SetTimer(Some(hwnd), BT_POLL_TIMER, BT_POLL_MS, None);
+        }
+        // `false` until the watcher has listed every paired device and that has settled: that reading is the baseline, not a change.
         let mut enumerated = false;
+        enum BtWork {
+            Scan { paired: Vec<crate::batteries::PairedNode>, seed_only: bool },
+            Reset,
+        }
+        let (to_bt, bt_jobs) = std::sync::mpsc::channel::<BtWork>();
+        let bt_app = app.clone();
+        thread::spawn(move || {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let mut tracker = crate::batteries::notices::DeviceNoticeTracker::default();
+            for job in bt_jobs {
+                match job {
+                    BtWork::Reset => tracker.reset(),
+                    BtWork::Scan { paired: nodes, seed_only } => {
+                        let seam = crate::batteries::WinDeviceSeam::from_paired(nodes);
+                        let readings = crate::batteries::merge_and_read(&seam);
+                        seed().devices = readings.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
+                        if seed_only {
+                            tracker.seed(&readings);
+                        } else {
+                            for notice in tracker.update(&readings) {
+                                let _ = bt_app.emit("status://bt", notice);
+                            }
+                        }
+                    }
+                }
+            }
+        });
 
         let volume_client: IAudioEndpointVolumeCallback = LevelWatch(h, WM_VOL).into();
         // The callback runs for the HUD's alert, for the bar's Stato or for its Microphone widget's speaker; `bar_on` and `bar_mic`
@@ -454,23 +479,13 @@ fn run(app: AppHandle) {
                 }
                 WM_TIMER if msg.wParam.0 == BT_TIMER => {
                     let _ = KillTimer(Some(hwnd), BT_TIMER);
-                    let now = bluetooth(&paired);
-                    if let Some(before) = &connected {
-                        for (id, d) in &now {
-                            if !before.contains_key(id) {
-                                let battery = battery(&d.address, d.container);
-                                let _ = app.emit("status://bt", serde_json::json!({ "name": d.name, "connected": true, "battery": battery, "categories": d.categories }));
-                            }
-                        }
-                        for (id, d) in before {
-                            if !now.contains_key(id) {
-                                let _ = app.emit("status://bt", serde_json::json!({ "name": d.name, "connected": false, "battery": null, "categories": d.categories }));
-                            }
-                        }
-                    }
-                    seed().devices = now.values().map(|d| d.name.clone()).collect();
-                    if enumerated {
-                        connected = Some(now);
+                    let nodes: Vec<_> = lock(&paired).values().filter_map(crate::batteries::paired_node_from_info).collect();
+                    let _ = to_bt.send(BtWork::Scan { paired: nodes, seed_only: !enumerated });
+                }
+                WM_TIMER if msg.wParam.0 == BT_POLL_TIMER && watcher.is_some() => {
+                    if enumerated && !crate::standby::asleep() {
+                        let nodes: Vec<_> = lock(&paired).values().filter_map(crate::batteries::paired_node_from_info).collect();
+                        let _ = to_bt.send(BtWork::Scan { paired: nodes, seed_only: false });
                     }
                 }
                 WM_VOL if volume_on => {
@@ -546,16 +561,20 @@ fn run(app: AppHandle) {
                     if (sources & SRC_BT != 0) != watcher.is_some() {
                         if sources & SRC_BT != 0 {
                             watcher = bt_watch(h, paired.clone());
+                            if watcher.is_some() {
+                                SetTimer(Some(hwnd), BT_POLL_TIMER, BT_POLL_MS, None);
+                            }
                         } else {
                             if let Some(w) = watcher.take() {
                                 let _ = w.Stop();
                             }
                             let _ = KillTimer(Some(hwnd), BT_TIMER);
+                            let _ = KillTimer(Some(hwnd), BT_POLL_TIMER);
+                            let _ = to_bt.send(BtWork::Reset);
                             lock(&paired).clear();
                             seed().devices.clear();
                         }
                         // The next full scan is a new baseline, not a change.
-                        connected = None;
                         enumerated = false;
                     }
                     volume_alert = sources & SRC_VOLUME != 0;
@@ -983,54 +1002,6 @@ pub(crate) fn read_device(d: &DeviceInformation) -> Option<(bool, BtDevice)> {
     let address = value(BT_ADDRESS).and_then(|v| v.GetString().ok()).map(|a| a.to_string()).unwrap_or_default();
     let container = value(BT_CONTAINER).and_then(|v| v.GetGuid().ok());
     Some((connected, BtDevice { name, categories, address, container }))
-}
-
-/// The paired devices connected now, by device instance id.
-fn bluetooth(paired: &Paired) -> HashMap<String, BtDevice> {
-    lock(paired).iter().filter_map(|(id, d)| read_device(d).filter(|(c, _)| *c).map(|(_, dev)| (id.clone(), dev))).collect()
-}
-
-/// Battery from the device's Bluetooth nodes, found by its address in the instance id or by its container; read once at
-/// connection, `None` when the device does not report it.
-pub(crate) fn battery(address: &str, container: Option<GUID>) -> Option<u8> {
-    let address = address.replace(':', "").to_ascii_uppercase();
-    let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
-    for enumerator in [w!("BTHENUM"), w!("BTHHFENUM"), w!("BTHLE")] {
-        unsafe {
-            let mut len = 0;
-            if CM_Get_Device_ID_List_SizeW(&mut len, enumerator, flags) != CR_SUCCESS {
-                continue;
-            }
-            let mut ids = vec![0u16; len as usize];
-            if CM_Get_Device_ID_ListW(enumerator, &mut ids, flags) != CR_SUCCESS {
-                continue;
-            }
-            for id in ids.split(|&c| c == 0).filter(|id| !id.is_empty()) {
-                let by_address = address.len() == 12 && String::from_utf16_lossy(id).to_ascii_uppercase().contains(&address);
-                let id: Vec<u16> = id.iter().copied().chain([0]).collect();
-                let mut node = 0;
-                if CM_Locate_DevNodeW(&mut node, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS {
-                    continue;
-                }
-                if !by_address && (container.is_none() || node_prop::<GUID>(node, &DEVPKEY_Device_ContainerId, DEVPROP_TYPE_GUID) != container) {
-                    continue;
-                }
-                if let Some(level) = node_prop::<u8>(node, &DEVPKEY_BLUETOOTH_BATTERY, DEVPROP_TYPE_BYTE) {
-                    return Some(level.min(100));
-                }
-            }
-        }
-    }
-    None
-}
-
-/// A fixed-size device node property of the expected type.
-unsafe fn node_prop<T: Default>(node: u32, key: &DEVPROPKEY, kind: DEVPROPTYPE) -> Option<T> {
-    let mut value = T::default();
-    let mut found = DEVPROPTYPE(0);
-    let mut size = size_of::<T>() as u32;
-    let ok = unsafe { CM_Get_DevNode_PropertyW(node, key, &mut found, Some(&mut value as *mut T as *mut u8), &mut size, 0) } == CR_SUCCESS;
-    (ok && found == kind && size as usize == size_of::<T>()).then_some(value)
 }
 
 /// Volume and mute in percent, as the taskbar shows them.

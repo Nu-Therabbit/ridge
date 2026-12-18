@@ -5,11 +5,10 @@
 
 use serde::Serialize;
 use tauri::WebviewWindow;
-use windows::core::{GUID, HSTRING};
-use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+#[cfg(test)]
+use windows::core::GUID;
 
 use super::bar;
-use crate::sysevents;
 
 /// One row of the page.
 #[derive(Serialize, Debug, PartialEq)]
@@ -20,10 +19,13 @@ pub struct BtRow {
     categories: Vec<String>,
     connected: bool,
     battery: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    charging: Option<bool>,
 }
 
 /// One row per device, connected first, then by name. Windows may keep a device as two nodes (classic and LE) in one container:
 /// they make one row, the connected node's (else the first), connected if either is, with the battery the first one has.
+#[cfg(test)]
 fn rows(list: Vec<(BtRow, Option<GUID>)>) -> Vec<BtRow> {
     let mut merged: Vec<(BtRow, Option<GUID>)> = Vec::new();
     for (row, container) in list {
@@ -52,20 +54,18 @@ pub async fn taskbar_bt_devices(window: WebviewWindow) -> Result<Vec<BtRow>, Str
         bar::from_bar(&window)?;
     }
     crate::quick::blocking(|| {
-        let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(&HSTRING::from(sysevents::BT_PAIRED), &sysevents::bt_props(), DeviceInformationKind::Device)
-            .and_then(|op| op.join())
-            .map_err(|_| "failed".to_string())?;
-        // A device whose read fails is left out.
-        let list = all
+        let list = crate::batteries::read_all_paired()?;
+        Ok(list
             .into_iter()
-            .filter_map(|d| {
-                let id = d.Id().ok()?.to_string();
-                let (connected, dev) = sysevents::read_device(&d)?;
-                let battery = if connected { sysevents::battery(&dev.address, dev.container) } else { None };
-                Some((BtRow { id, name: dev.name, categories: dev.categories, connected, battery }, dev.container))
+            .map(|d| BtRow {
+                id: d.id,
+                name: d.name,
+                categories: d.categories,
+                connected: d.connected,
+                battery: d.battery,
+                charging: d.charging,
             })
-            .collect();
-        Ok(rows(list))
+            .collect())
     })
     .await
     .map_err(|_| "failed".to_string())?
@@ -76,7 +76,7 @@ mod tests {
     use super::*;
 
     fn row(id: &str, name: &str, connected: bool, battery: Option<u8>) -> BtRow {
-        BtRow { id: id.into(), name: name.into(), categories: vec![], connected, battery }
+        BtRow { id: id.into(), name: name.into(), categories: vec![], connected, battery, charging: None }
     }
 
     #[test]
@@ -98,6 +98,6 @@ mod tests {
     fn a_merged_device_keeps_the_battery_either_node_has() {
         let g = GUID::from_u128(2);
         let list = rows(vec![(row("x", "Pods", true, None), Some(g)), (row("y", "Pods", false, Some(40)), Some(g))]);
-        assert_eq!(list, [BtRow { id: "x".into(), name: "Pods".into(), categories: vec![], connected: true, battery: Some(40) }]);
+        assert_eq!(list, [BtRow { id: "x".into(), name: "Pods".into(), categories: vec![], connected: true, battery: Some(40), charging: None }]);
     }
 }

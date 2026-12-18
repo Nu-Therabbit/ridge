@@ -72,6 +72,13 @@ test("bt", () => {
   assert.equal(bt("Buds", true, null)?.off, undefined);
   assert.equal(bt("  ", true, 50), null);
   assert.equal(bt("", false, null), null);
+  assert.deepEqual(btAlert({ name: "Buds", connected: true, battery: 80, categories: ["Audio.Headphone"], charging: true, reason: "charged" }, tr), {
+    kind: "bt", icon: "headphones", text: "Buds · 80 %", tone: "normal", accent: "green",
+  });
+  assert.equal(btAlert({ name: "Buds", connected: true, battery: 20, categories: ["Audio.Headphone"], reason: "warning" }, tr)?.tone, "warning");
+  assert.equal(btAlert({ name: "Buds", connected: true, battery: 10, categories: ["Audio.Headphone"], reason: "critical" }, tr)?.tone, "critical");
+  assert.equal(btAlert({ name: "Buds", connected: true, battery: 15, categories: ["Audio.Headphone"], charging: false }, tr)?.tone, "warning");
+  assert.equal(btAlert({ name: "Buds", connected: true, battery: 15, categories: ["Audio.Headphone"], charging: true }, tr)?.tone, "normal");
   // The icon follows the device, also when it leaves.
   assert.equal(bt("Mouse", false, null, ["Input.Mouse"])?.icon, "mouse");
 });

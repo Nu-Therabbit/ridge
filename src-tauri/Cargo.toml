@@ -110,6 +110,8 @@ windows = { version = "0.62", features = [
   # Overview quick controls (quick.rs).
   "Win32_System_Shutdown",
   "Devices_Radios",
+  "Devices_Bluetooth",
+  "Devices_Bluetooth_GenericAttributeProfile",
   # The quick panel's Wi-Fi page (taskbar/wifi.rs).
   "Devices_WiFi",
   # Stato follows the Wi-Fi signal (sysevents.rs watch_signal): types only, wlanapi.dll's calls are looked up at run time.

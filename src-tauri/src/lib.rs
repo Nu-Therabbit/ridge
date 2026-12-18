@@ -3,6 +3,7 @@ mod agents;
 #[cfg(windows)]
 mod audio;
 mod backup;
+mod batteries;
 #[cfg(windows)]
 mod banners;
 #[cfg(windows)]

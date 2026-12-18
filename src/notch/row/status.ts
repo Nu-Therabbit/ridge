@@ -94,8 +94,15 @@ export function netAlert(prev: boolean | null, next: boolean, tr: Tr): StatusAle
   return { kind: "net", icon: next ? "wifi" : "wifi-off", text: tr(next ? "Online" : "Offline"), tone: "normal" };
 }
 
-/** A Bluetooth device connecting or leaving (sysevents.rs); `categories` are Windows' device categories, such as "Audio.Headphone" or "Input.Mouse". */
-export interface BluetoothEvent { name: string; connected: boolean; battery: number | null; categories: string[] }
+/** A Bluetooth device connecting, leaving, or crossing a battery threshold (sysevents.rs / batteries). */
+export interface BluetoothEvent {
+  name: string;
+  connected: boolean;
+  battery: number | null;
+  categories: string[];
+  charging?: boolean | null;
+  reason?: "connect" | "disconnect" | "charged" | "warning" | "critical";
+}
 
 /** First match wins, so headphones and headsets are not taken for a phone. */
 const BT_ICONS: [RegExp, StatusAlert["icon"]][] = [
@@ -113,8 +120,17 @@ export function btIcon(categories: readonly string[]): StatusAlert["icon"] {
 export function btAlert(event: BluetoothEvent, tr: Tr): StatusAlert | null {
   const name = event.name.trim();
   if (!name) return null;
-  const text = !event.connected ? tr("{n} · Getrennt", { n: name }) : event.battery === null ? name : tr("{n} · {p} %", { n: name, p: event.battery });
-  return { kind: "bt", icon: btIcon(event.categories), text, tone: "normal", ...(event.connected ? {} : { off: true }) };
+  if (!event.connected || event.reason === "disconnect") {
+    return { kind: "bt", icon: btIcon(event.categories), text: tr("{n} · Getrennt", { n: name }), tone: "normal", off: true };
+  }
+  const text = event.battery === null ? name : tr("{n} · {p} %", { n: name, p: event.battery });
+  if (event.reason === "critical") return { kind: "bt", icon: btIcon(event.categories), text, tone: "critical" };
+  if (event.reason === "warning") return { kind: "bt", icon: btIcon(event.categories), text, tone: "warning" };
+  if (event.reason === "charged") return { kind: "bt", icon: btIcon(event.categories), text, tone: "normal", accent: "green" };
+  const tone = event.battery !== null && !event.charging
+    ? (event.battery <= STATUS.critical ? "critical" : event.battery <= STATUS.low ? "warning" : "normal")
+    : "normal";
+  return { kind: "bt", icon: btIcon(event.categories), text, tone };
 }
 
 /** A volume or brightness reading from sysevents.rs and brightness.rs, which already drop repeats, Ridge's own changes and the start. */
