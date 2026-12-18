@@ -354,7 +354,7 @@ fn run(app: AppHandle) {
         // `false` until the watcher has listed every paired device and that has settled: that reading is the baseline, not a change.
         let mut enumerated = false;
         let mut seeded = false;
-        let bt_gen = Arc::new(AtomicU64::new(0));
+        let bt_gen = Arc::new(Mutex::new(0u64));
         enum BtWork {
             Scan { gen: u64, paired: Vec<crate::batteries::PairedNode>, seed_only: bool },
             Reset { gen: u64 },
@@ -368,27 +368,24 @@ fn run(app: AppHandle) {
             for job in bt_jobs {
                 match job {
                     BtWork::Reset { gen } => {
-                        if bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
-                            tracker.reset();
-                        }
+                        publish_bt_if_current(&worker_gen, gen, || tracker.reset());
                     }
                     BtWork::Scan { gen, paired: nodes, seed_only } => {
-                        if !bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
+                        if !bt_generation_current(gen, *worker_gen.lock().unwrap()) {
                             continue;
                         }
                         let seam = crate::batteries::WinDeviceSeam::from_paired(nodes);
                         let readings = crate::batteries::merge_and_read(&seam);
-                        if !bt_generation_current(gen, worker_gen.load(Ordering::SeqCst)) {
-                            continue;
-                        }
-                        seed().devices = readings.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
-                        if seed_only {
-                            tracker.seed(&readings);
-                        } else {
-                            for notice in tracker.update(&readings) {
-                                let _ = bt_app.emit("status://bt", notice);
+                        publish_bt_if_current(&worker_gen, gen, || {
+                            seed().devices = readings.iter().filter(|d| d.connected).map(|d| d.name.clone()).collect();
+                            if seed_only {
+                                tracker.seed(&readings);
+                            } else {
+                                for notice in tracker.update(&readings) {
+                                    let _ = bt_app.emit("status://bt", notice);
+                                }
                             }
-                        }
+                        });
                     }
                 }
             }
@@ -497,12 +494,12 @@ fn run(app: AppHandle) {
                     if enumerated {
                         seeded = true;
                     }
-                    let _ = to_bt.send(BtWork::Scan { gen: bt_gen.load(Ordering::SeqCst), paired: nodes, seed_only });
+                    let _ = to_bt.send(BtWork::Scan { gen: *bt_gen.lock().unwrap(), paired: nodes, seed_only });
                 }
                 WM_TIMER if msg.wParam.0 == BT_POLL_TIMER && watcher.is_some() => {
                     if enumerated && seeded && !crate::standby::asleep() {
                         let nodes: Vec<_> = lock(&paired).values().filter_map(crate::batteries::paired_node_from_info).collect();
-                        let _ = to_bt.send(BtWork::Scan { gen: bt_gen.load(Ordering::SeqCst), paired: nodes, seed_only: false });
+                        let _ = to_bt.send(BtWork::Scan { gen: *bt_gen.lock().unwrap(), paired: nodes, seed_only: false });
                     }
                 }
                 WM_VOL if volume_on => {
@@ -576,7 +573,14 @@ fn run(app: AppHandle) {
                 WM_SOURCES => {
                     let sources = SOURCES.load(Ordering::SeqCst);
                     if (sources & SRC_BT != 0) != watcher.is_some() {
-                        let gen = bt_gen.fetch_add(1, Ordering::SeqCst) + 1;
+                        let gen = {
+                            let mut g = bt_gen.lock().unwrap();
+                            *g += 1;
+                            if sources & SRC_BT == 0 {
+                                seed().devices.clear();
+                            }
+                            *g
+                        };
                         if sources & SRC_BT != 0 {
                             watcher = bt_watch(h, paired.clone());
                             if watcher.is_some() {
@@ -590,7 +594,6 @@ fn run(app: AppHandle) {
                             let _ = KillTimer(Some(hwnd), BT_POLL_TIMER);
                             let _ = to_bt.send(BtWork::Reset { gen });
                             lock(&paired).clear();
-                            seed().devices.clear();
                         }
                         // The next full scan is a new baseline, not a change.
                         enumerated = false;
@@ -965,6 +968,15 @@ pub(crate) fn bt_props() -> IIterable<HSTRING> {
 
 fn bt_generation_current(job_gen: u64, current_gen: u64) -> bool {
     job_gen == current_gen
+}
+
+fn publish_bt_if_current(gen_lock: &Mutex<u64>, job_gen: u64, publish: impl FnOnce()) -> bool {
+    let g = gen_lock.lock().unwrap();
+    if !bt_generation_current(job_gen, *g) {
+        return false;
+    }
+    publish();
+    true
 }
 
 /// The paired devices as the watcher reported them, by device instance id. Kept from its events, which come at each change.
@@ -1525,5 +1537,12 @@ mod tests {
     fn bt_generation_guard_drops_stale_jobs() {
         assert!(bt_generation_current(3, 3));
         assert!(!bt_generation_current(2, 3));
+
+        let lock_gen = Mutex::new(3u64);
+        let mut published = false;
+        assert!(!publish_bt_if_current(&lock_gen, 2, || published = true));
+        assert!(!published);
+        assert!(publish_bt_if_current(&lock_gen, 3, || published = true));
+        assert!(published);
     }
 }

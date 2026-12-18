@@ -1,10 +1,11 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
 //! src/BrimDeck/Services/DeviceNotices.cs. Copyright the BrimDeck authors; modified for Ridge.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use serde::Serialize;
 
+use super::bluetooth::normalize_mac;
 use super::DeviceReading;
 
 pub const WARNING_LEVEL: u8 = 20;
@@ -34,6 +35,9 @@ pub struct BtNotice {
 
 #[derive(Clone, Debug)]
 struct TrackedDevice {
+    key: String,
+    container: Option<[u8; 16]>,
+    macs: HashSet<String>,
     name: String,
     categories: Vec<String>,
     warned_low: bool,
@@ -42,15 +46,49 @@ struct TrackedDevice {
 }
 
 impl TrackedDevice {
+    fn collect_macs(d: &DeviceReading) -> HashSet<String> {
+        let mut macs: HashSet<String> = d.macs.iter().cloned().collect();
+        if let Some(m) = normalize_mac(&d.address) {
+            macs.insert(m);
+        }
+        macs
+    }
+
+    fn matches(&self, d: &DeviceReading) -> bool {
+        if self.container.is_some() && self.container == d.container {
+            return true;
+        }
+        if d.macs.iter().any(|m| self.macs.contains(m)) {
+            return true;
+        }
+        if let Some(m) = normalize_mac(&d.address) {
+            if self.macs.contains(&m) {
+                return true;
+            }
+        }
+        self.key == d.key
+    }
+
+    fn absorb_identity(&mut self, d: &DeviceReading) {
+        self.key = d.key.clone();
+        if self.container.is_none() {
+            self.container = d.container;
+        }
+        self.macs.extend(Self::collect_macs(d));
+    }
+
     fn from_reading(d: &DeviceReading) -> Self {
         let charging = d.charging.unwrap_or(false);
         let p = d.battery;
         Self {
+            key: d.key.clone(),
+            container: d.container,
+            macs: Self::collect_macs(d),
             name: d.name.clone(),
             categories: d.categories.clone(),
             warned_low: !charging && p.is_some_and(|v| v <= WARNING_LEVEL),
             warned_critical: !charging && p.is_some_and(|v| v <= CRITICAL_LEVEL),
-            notified_charged: charging && p.is_some_and(|v| v >= CHARGED_LEVEL),
+            notified_charged: p.is_some_and(|v| v >= CHARGED_LEVEL),
         }
     }
 }
@@ -60,7 +98,7 @@ impl TrackedDevice {
 #[derive(Default)]
 pub struct DeviceNoticeTracker {
     initialized: bool,
-    devices: HashMap<String, TrackedDevice>,
+    devices: Vec<TrackedDevice>,
 }
 
 impl DeviceNoticeTracker {
@@ -101,7 +139,11 @@ impl DeviceNoticeTracker {
     pub fn seed(&mut self, readings: &[DeviceReading]) {
         self.devices.clear();
         for d in readings.iter().filter(|d| d.connected) {
-            self.devices.insert(d.key.clone(), TrackedDevice::from_reading(d));
+            if let Some(existing) = self.devices.iter_mut().find(|t| t.matches(d)) {
+                existing.absorb_identity(d);
+            } else {
+                self.devices.push(TrackedDevice::from_reading(d));
+            }
         }
         self.initialized = true;
     }
@@ -120,15 +162,21 @@ impl DeviceNoticeTracker {
         }
 
         let mut notices = Vec::new();
-        let mut connected_now: HashMap<String, &DeviceReading> = HashMap::new();
-        for d in readings.iter().filter(|d| d.connected) {
-            connected_now.insert(d.key.clone(), d);
-        }
+        let connected: Vec<&DeviceReading> = readings.iter().filter(|d| d.connected).collect();
+        let mut matched = vec![false; self.devices.len()];
 
-        for (key, d) in &connected_now {
-            match self.devices.get_mut(key) {
+        for d in connected {
+            let found = self
+                .devices
+                .iter()
+                .enumerate()
+                .find(|(idx, t)| !matched[*idx] && t.matches(d))
+                .map(|(idx, _)| idx);
+
+            match found {
                 None => {
-                    self.devices.insert(key.clone(), TrackedDevice::from_reading(d));
+                    self.devices.push(TrackedDevice::from_reading(d));
+                    matched.push(true);
                     notices.push(BtNotice {
                         name: d.name.clone(),
                         connected: true,
@@ -138,7 +186,10 @@ impl DeviceNoticeTracker {
                         reason: NoticeReason::Connect,
                     });
                 }
-                Some(tracked) => {
+                Some(idx) => {
+                    matched[idx] = true;
+                    let tracked = &mut self.devices[idx];
+                    tracked.absorb_identity(d);
                     tracked.name = d.name.clone();
                     tracked.categories = d.categories.clone();
                     if let Some(p) = d.battery {
@@ -163,7 +214,9 @@ impl DeviceNoticeTracker {
                                 }
                             }
                             Some(false) => {
-                                tracked.notified_charged = false;
+                                if p < CHARGED_LEVEL {
+                                    tracked.notified_charged = false;
+                                }
                                 Self::check_low(d, p, tracked, &mut notices);
                             }
                             None => {
@@ -180,9 +233,11 @@ impl DeviceNoticeTracker {
             }
         }
 
-        let gone: Vec<String> = self.devices.keys().filter(|k| !connected_now.contains_key(*k)).cloned().collect();
-        for key in gone {
-            if let Some(prev) = self.devices.remove(&key) {
+        let mut remaining = Vec::with_capacity(self.devices.len());
+        for (idx, prev) in self.devices.drain(..).enumerate() {
+            if matched[idx] {
+                remaining.push(prev);
+            } else {
                 notices.push(BtNotice {
                     name: prev.name,
                     connected: false,
@@ -193,6 +248,7 @@ impl DeviceNoticeTracker {
                 });
             }
         }
+        self.devices = remaining;
 
         notices
     }

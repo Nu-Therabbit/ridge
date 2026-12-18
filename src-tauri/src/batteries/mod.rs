@@ -31,6 +31,7 @@ pub struct DeviceReading {
     pub name: String,
     pub categories: Vec<String>,
     pub address: String,
+    pub macs: Vec<String>,
     pub container: Option<[u8; 16]>,
     pub connected: bool,
     pub battery: Option<u8>,
@@ -45,12 +46,12 @@ pub trait DeviceSeam {
 }
 
 fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
-    if let Some(mac) = normalize_mac(address) {
-        return format!("mac:{mac}");
-    }
     if let Some(c) = container {
         let hex: String = c.iter().map(|b| format!("{b:02x}")).collect();
         return format!("container:{hex}");
+    }
+    if let Some(mac) = normalize_mac(address) {
+        return format!("mac:{mac}");
     }
     format!("id:{id}")
 }
@@ -59,9 +60,9 @@ fn same_device(a: &DeviceReading, b: &PairedNode) -> bool {
     if a.container.is_some() && a.container == b.container {
         return true;
     }
-    match (normalize_mac(&a.address), normalize_mac(&b.address)) {
-        (Some(ma), Some(mb)) => ma == mb,
-        _ => false,
+    match normalize_mac(&b.address) {
+        Some(mb) => a.macs.iter().any(|ma| ma == &mb) || normalize_mac(&a.address).as_deref() == Some(mb.as_str()),
+        None => false,
     }
 }
 
@@ -89,12 +90,14 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             (None, None)
         };
 
+        let macs: Vec<String> = normalize_mac(&node.address).into_iter().collect();
         let reading = DeviceReading {
             key: stable_key(node.container, &node.address, &node.id),
             id: node.id.clone(),
             name: node.name.clone(),
             categories: node.categories.clone(),
             address: node.address.clone(),
+            macs,
             container: node.container,
             connected: node.connected,
             battery,
@@ -106,10 +109,21 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             let best_battery = existing.battery.or(reading.battery);
             let best_charging = existing.charging.or(reading.charging);
             let best_container = existing.container.or(reading.container);
-            let best_address = if normalize_mac(&existing.address).is_some() {
-                existing.address.clone()
-            } else {
-                reading.address.clone()
+            let mut combined_macs = existing.macs.clone();
+            combined_macs.extend(reading.macs.iter().cloned());
+            combined_macs.sort();
+            combined_macs.dedup();
+            let best_address = match (normalize_mac(&existing.address), normalize_mac(&reading.address)) {
+                (Some(ea), Some(ra)) => {
+                    if ea <= ra {
+                        existing.address.clone()
+                    } else {
+                        reading.address.clone()
+                    }
+                }
+                (Some(_), None) => existing.address.clone(),
+                (None, Some(_)) => reading.address.clone(),
+                (None, None) => existing.address.clone(),
             };
             let stable_id = existing.id.clone();
             if reading.connected && !existing.connected {
@@ -120,6 +134,7 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             existing.charging = best_charging;
             existing.container = best_container;
             existing.address = best_address;
+            existing.macs = combined_macs;
             existing.key = stable_key(existing.container, &existing.address, &stable_id);
         } else {
             merged.push(reading);
@@ -290,6 +305,7 @@ mod tests {
                 name: "WH-1000XM5".into(),
                 categories: vec!["Audio.Headphone".into()],
                 address: "aa:bb:cc:dd:ee:ff".into(),
+                macs: vec!["AABBCCDDEEFF".into()],
                 container: None,
                 connected,
                 battery,
@@ -380,16 +396,56 @@ mod tests {
         assert_eq!(r2[0].key, key1);
         assert!(tracker.update(&r2).is_empty());
 
-        // 3. Only BLE connected (Classic disconnected or removed).
+        // 3. Only BLE connected (Classic disconnected or removed, container absent).
         let seam3 = FakeDeviceSeam::new(vec![node("le-1", "Buds", "aa:bb:cc:dd:ee:ff", None, true, true)]);
         let r3 = merge_and_read(&seam3);
-        assert_eq!(r3[0].key, key1);
         assert!(tracker.update(&r3).is_empty(), "switching to BLE must not emit disconnect/connect");
 
         // 4. Back to Classic only.
         let r4 = merge_and_read(&seam1);
         assert_eq!(r4[0].key, key1);
         assert!(tracker.update(&r4).is_empty(), "switching back to Classic must not emit disconnect/connect");
+    }
+
+    #[test]
+    fn dual_mode_same_container_different_macs_keeps_stable_identity_without_false_notices() {
+        let mut tracker = DeviceNoticeTracker::default();
+
+        // 1. Classic + BLE in same container with different MACs (Classic first).
+        let seam_cb = FakeDeviceSeam::new(vec![
+            node("classic-1", "Mouse", "aa:bb:cc:dd:ee:ff", Some(42), true, false),
+            node("le-1", "Mouse", "11:22:33:44:55:66", Some(42), true, true),
+        ]);
+        let r_cb = merge_and_read(&seam_cb);
+        assert_eq!(r_cb.len(), 1);
+        assert!(r_cb[0].key.starts_with("container:"));
+        assert!(tracker.update(&r_cb).is_empty(), "initial seed is silent");
+
+        // 2. Reversed order (BLE first, Classic second) produces the exact same key.
+        let seam_bc = FakeDeviceSeam::new(vec![
+            node("le-1", "Mouse", "11:22:33:44:55:66", Some(42), true, true),
+            node("classic-1", "Mouse", "aa:bb:cc:dd:ee:ff", Some(42), true, false),
+        ]);
+        let r_bc = merge_and_read(&seam_bc);
+        assert_eq!(r_bc[0].key, r_cb[0].key);
+        assert!(tracker.update(&r_bc).is_empty());
+
+        // 3. Only Classic connected (same container, MAC A).
+        let seam_c = FakeDeviceSeam::new(vec![node("classic-1", "Mouse", "aa:bb:cc:dd:ee:ff", Some(42), true, false)]);
+        let r_c = merge_and_read(&seam_c);
+        assert_eq!(r_c[0].key, r_cb[0].key);
+        assert!(tracker.update(&r_c).is_empty(), "switching to Classic-only must not emit disconnect/connect");
+
+        // 4. Only BLE connected (same container, MAC B).
+        let seam_b = FakeDeviceSeam::new(vec![node("le-1", "Mouse", "11:22:33:44:55:66", Some(42), true, true)]);
+        let r_b = merge_and_read(&seam_b);
+        assert_eq!(r_b[0].key, r_cb[0].key);
+        assert!(tracker.update(&r_b).is_empty(), "switching to BLE-only with same container must not emit disconnect/connect");
+
+        // 5. Only BLE connected without container (matched by remembered MAC B).
+        let seam_b_nocontainer = FakeDeviceSeam::new(vec![node("le-1", "Mouse", "11:22:33:44:55:66", None, true, true)]);
+        let r_bn = merge_and_read(&seam_b_nocontainer);
+        assert!(tracker.update(&r_bn).is_empty(), "switching to BLE-only without container must match remembered MAC");
     }
 
     #[test]
@@ -402,6 +458,7 @@ mod tests {
                 name: "Mouse".into(),
                 categories: vec!["Input.Mouse".into()],
                 address: "11:22:33:44:55:66".into(),
+                macs: vec!["112233445566".into()],
                 container: None,
                 connected: true,
                 battery: Some(battery),
@@ -420,6 +477,40 @@ mod tests {
 
         // Dropping below 80% resets, so charging to 80% again fires once more.
         assert!(tracker.update(&reading(75, None)).is_empty());
+        let n2 = tracker.update(&reading(80, Some(true)));
+        assert_eq!(n2.len(), 1);
+        assert_eq!(n2[0].reason, NoticeReason::Charged);
+    }
+
+    #[test]
+    fn charged_80_notice_does_not_repeat_when_unplugged_at_85_and_replugged() {
+        let mut tracker = DeviceNoticeTracker::default();
+        let reading = |battery: u8, charging: Option<bool>| {
+            vec![DeviceReading {
+                key: "mac:112233445566".into(),
+                id: "le-1".into(),
+                name: "Mouse".into(),
+                categories: vec!["Input.Mouse".into()],
+                address: "11:22:33:44:55:66".into(),
+                macs: vec!["112233445566".into()],
+                container: None,
+                connected: true,
+                battery: Some(battery),
+                charging,
+            }]
+        };
+
+        assert!(tracker.update(&reading(60, Some(true))).is_empty());
+        let n1 = tracker.update(&reading(80, Some(true)));
+        assert_eq!(n1.len(), 1);
+        assert_eq!(n1[0].reason, NoticeReason::Charged);
+
+        // Unplugging at 85% and replugging at 85% must NOT re-emit 80% charged notice.
+        assert!(tracker.update(&reading(85, Some(false))).is_empty());
+        assert!(tracker.update(&reading(85, Some(true))).is_empty());
+
+        // Dropping below 80% while discharging resets so charging to 80% later emits once.
+        assert!(tracker.update(&reading(79, Some(false))).is_empty());
         let n2 = tracker.update(&reading(80, Some(true)));
         assert_eq!(n2.len(), 1);
         assert_eq!(n2[0].reason, NoticeReason::Charged);
