@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchRates } from "../../platform/rates";
 import { settings } from "../../settings/store";
+import { pollIntervalMs } from "../../settings/resources";
 import { lastPair } from "../convert/currency";
 import { convertMoney, pairOf } from "../convert/fx";
 import { effectiveBase } from "../convert/rates";
@@ -21,8 +22,10 @@ const RETRY_MS = 60_000;
  * pair's last rate is not sent under this pair's name.
  */
 export function CurrencySource(): null {
-  const base = effectiveBase(settings.use().currency.base);
+  const s = settings.use();
+  const base = effectiveBase(s.currency.base);
   const [from, to] = pairOf(lastPair.use(), base);
+  const everyMs = pollIntervalMs(CURRENCY_EVERY, s.resourceMode);
   const [rate, setRate] = useState(() => barFeed.get().currency);
   useEffect(() => {
     let on = true, retry = 0;
@@ -44,13 +47,13 @@ export function CurrencySource(): null {
         },
       );
     read();
-    const id = window.setInterval(read, CURRENCY_EVERY);
+    const id = window.setInterval(read, everyMs);
     return () => {
       on = false;
       window.clearInterval(id);
       window.clearTimeout(retry);
     };
-  }, [base, from, to]);
+  }, [base, from, to, everyMs]);
   useSlice("currency", rate && rate.from === from && rate.to === to ? rate : null);
   return null;
 }

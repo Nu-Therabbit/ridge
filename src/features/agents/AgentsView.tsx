@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ArrowClockwise, Check, Copy, Robot, WarningCircle } from "../../ui/iconset";
-import { content, spin } from "../../design/motion";
+import { content } from "../../design/motion";
+import { spinTransition } from "../../settings/resources";
+import { settings } from "../../settings/store";
 import { formatAgo } from "../../lib/format";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { Button, Empty, Skeleton } from "../../ui/controls";
@@ -79,6 +81,7 @@ function span(ms: number): string {
  */
 export function AgentsView() {
   useAgentsViewer();
+  const resourceMode = settings.use().resourceMode;
   const { sessions, skipped, waits, error, loading, updatedAt } = agents.use();
   const [copied, setCopied] = useState<{ key: string; ok: boolean } | null>(null);
 
@@ -96,7 +99,7 @@ export function AgentsView() {
   const actions = (
     <HeaderActions>
       <HeaderButton label={t("Aktualisieren")} onClick={refreshAgentsNow}>
-        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spin : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spinTransition(resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>

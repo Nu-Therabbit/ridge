@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { ArrowClockwise, LockSimple } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { taskbar } from "../../../platform/services";
+import { spinTransition } from "../../../settings/resources";
+import { settings } from "../../../settings/store";
 import { NetGlyph } from "../../../ui/glyphs";
 import { RadioSwitch, type SwitchJob } from "../../overview/QuickControls";
 import { panel, panelHeld } from "../panel";
@@ -30,6 +33,7 @@ type Busy = { ssid: string; disconnect: boolean };
 
 /** The quick panel's Wi-Fi page: the networks nearby once Windows' location consent is given, joined with a click or a password. */
 export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
+  const resourceMode = settings.use().resourceMode;
   const [list, setList] = useState<WifiList | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -121,7 +125,9 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
             onClick={() => read(true)}
             className="pressable flex size-8 shrink-0 items-center justify-center rounded-full text-label-2 hover:bg-fill-2 hover:text-label disabled:opacity-40"
           >
-            <ArrowClockwise size={15} weight="regular" className={scanning ? "animate-spin" : undefined} />
+            <motion.span className="flex" animate={{ rotate: scanning ? 360 : 0 }} transition={scanning ? spinTransition(resourceMode) : { duration: 0 }}>
+              <ArrowClockwise size={15} weight="regular" />
+            </motion.span>
           </button>
           <RadioSwitch kind="wifi" on={on} job={job} />
         </>

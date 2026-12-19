@@ -3,6 +3,7 @@ import { createStore } from "../../lib/store";
 import { barParts, rowVisible } from "../../notch/row/visibility";
 import { fetchSystem, type GpuReading, type ProcReading, type SystemStats, type SystemWant } from "../../platform/services";
 import { settings } from "../../settings/store";
+import { pollIntervalMs, resourcePolicy } from "../../settings/resources";
 import { onBarShows } from "../taskbar/barPanels";
 import { variantOf } from "../taskbar/model";
 import { systemWant } from "../taskbar/systemWidgets";
@@ -216,16 +217,18 @@ const wanted = () => wantedBesidesTemps() || barParts.get().includes("temps");
  */
 function rhythm(): [ms: number, full: boolean, gpu: boolean] {
   const s = settings.get();
+  const mode = s.resourceMode;
+  const policy = resourcePolicy(mode);
   if (shown.get() > 0) return [s.system.interval * SECOND, true, true];
   // Temperatures alone: one read per point of its line, a fifth of the background's reads.
-  if (!wantedBesidesTemps()) return [TEMP_STEP_MS, false, false];
+  if (!wantedBesidesTemps()) return [pollIntervalMs(TEMP_STEP_MS, mode), false, false];
   const gaming = gamingLive(s.gaming.mode, fullscreen.get());
   const inRow = rowVisible.get() && (s.closed.parts.readings || gaming), onBar = barParts.get().includes("readings");
   // Gaming puts the GPU in the row even with the readings part off.
-  const gpu = (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
+  const wantGpu = (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
   const row = s.system.rowInterval;
-  if (row !== "auto" && (inRow || onBar)) return [row * SECOND, false, gpu];
-  return [gpu ? GPU_MS : BACKGROUND_MS, false, gpu];
+  const baseMs = row !== "auto" && (inRow || onBar) ? row * SECOND : wantGpu ? GPU_MS : BACKGROUND_MS;
+  return [pollIntervalMs(baseMs, mode), policy.keepReadingsWarm, wantGpu || policy.keepReadingsWarm];
 }
 
 /** Rhythm and the closed row's extras: a change of either restarts polling at once. */

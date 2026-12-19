@@ -5,6 +5,7 @@ import { createStore } from "../../lib/store";
 import { barParts } from "../../notch/row/visibility";
 import { fetchCalendar, openMeetingLink, type CalendarData, type CalendarEvent } from "../../platform/services";
 import { settings } from "../../settings/store";
+import { pollIntervalMs } from "../../settings/resources";
 import { dueEvent, nextChange, nextEvent } from "./model";
 
 /** Rust caches for ten minutes; the poll asks a little more often so a change shows within a quarter hour. */
@@ -88,11 +89,13 @@ function schedule() {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let timerEvery = 0;
 let lastSources = "";
 function apply() {
   const s = settings.get();
   const key = JSON.stringify(s.calendar.sources);
   const wanted = (toolOn() || barParts.get().includes("calendar")) && s.calendar.sources.length > 0;
+  const everyMs = pollIntervalMs(POLL_MS, s.resourceMode);
   if (key !== lastSources) {
     // Added, edited or removed: fetch at once (an empty list also clears Rust's cache file).
     lastSources = key;
@@ -101,10 +104,13 @@ function apply() {
   if (!wanted) {
     if (timer) clearInterval(timer);
     timer = null;
-  } else if (!timer) {
+    timerEvery = 0;
+  } else if (!timer || timerEvery !== everyMs) {
+    if (timer) clearInterval(timer);
     const { data, loading } = calendar.get();
-    if (!loading && (!data || Date.now() - data.fetchedAt >= POLL_MS)) void refreshCalendar();
-    timer = setInterval(() => void refreshCalendar(), POLL_MS);
+    if (!loading && (!data || Date.now() - data.fetchedAt >= everyMs)) void refreshCalendar();
+    timer = setInterval(() => void refreshCalendar(), everyMs);
+    timerEvery = everyMs;
   }
   schedule();
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useStill } from "../../design/still";
 import { audioLevelsAvailable, subscribeLevels, subscribeSpectrum } from "../../platform/audio";
+import { settings } from "../../settings/store";
+import { cappedFrameMs } from "../../settings/resources";
 import { FRAME_MS, due, moved, napMs, rests } from "./pacing";
 import { wavePath } from "./shapes";
 
@@ -101,6 +103,9 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
     [],
   );
 
+  const resourceMode = settings.use().resourceMode;
+  const every = cappedFrameMs(resourceMode, FRAME_MS[look]);
+
   // Animation loop: draws while something moves, sleeps once every bar stands where it is heading and nothing moves it on its own
   // (paused and settled, reduced motion, steady real levels). New levels and a change of `playing` wake it.
   useEffect(() => {
@@ -108,7 +113,6 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
     const target = value.slice();
     // What each bar shows; -1 before the first frame, which writes every bar.
     const drawn = Array<number>(count).fill(-1);
-    const every = FRAME_MS[look];
     const nap = napMs(every);
     let frame = 0;
     let napping = 0;
@@ -187,7 +191,7 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
       window.clearTimeout(stale);
       wake.current = () => {};
     };
-  }, [count, height, still, look]);
+  }, [count, height, still, look, every]);
 
   if (look === "wave")
     return (
