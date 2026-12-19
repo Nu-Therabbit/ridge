@@ -574,22 +574,31 @@ pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approv
             }
         }
         AgentId::Antigravity => {
-            let mut ridge = Map::new();
+            if let Some(existing) = root_obj.get("ridge") {
+                if !existing.is_object() {
+                    return Err("Existing 'ridge' hook group is not a JSON object".into());
+                }
+            } else {
+                root_obj.insert("ridge".into(), Value::Object(Map::new()));
+            }
+            let ridge = root_obj.get_mut("ridge").and_then(Value::as_object_mut).unwrap();
+            strip_nested_ridge(ridge, AgentId::Antigravity);
             for spec in &specs {
                 let entry = json!({
                     "type": "command",
                     "command": command_for(exe, AgentId::Antigravity, spec.event),
                     "timeout": spec.timeout,
-                    "enabled": true,
                 });
                 let mut group = Map::new();
                 if let Some(m) = spec.matcher {
                     group.insert("matcher".into(), Value::String(m.into()));
                 }
                 group.insert("hooks".into(), Value::Array(vec![entry]));
-                ridge.insert(spec.event.into(), Value::Array(vec![Value::Object(group)]));
+                let arr = ridge.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(list) = arr.as_array_mut() {
+                    list.push(Value::Object(group));
+                }
             }
-            root_obj.insert("ridge".into(), Value::Object(ridge));
         }
         AgentId::Cursor => {
             root_obj.entry("version").or_insert_with(|| json!(1));
@@ -807,7 +816,9 @@ mod tests {
         assert_eq!(ag_val["customTool"]["enabled"], true);
         assert_eq!(ag_val["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
         assert_eq!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["type"], "command");
-        assert_eq!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["enabled"], true);
+        assert_eq!(ag_val["ridge"]["SessionStart"][0]["hooks"][0]["type"], "command");
+        assert!(ag_val["ridge"]["SessionStart"][0].get("matcher").is_none());
+        assert!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0].get("enabled").is_none());
 
         // Cursor preserved user stop hook and uses PowerShell call operator `& '...'`.
         let cursor_val: Value = serde_json::from_str(&fs.read_to_string(&cursor_path).unwrap()).unwrap();
@@ -895,5 +906,30 @@ mod tests {
 
         // Chained command is rejected by strict ownership parser.
         assert!(!is_ridge_command("my-script.cmd && \"C:\\Tools\\ridge-notify.exe\" hook claude-code -e Stop", AgentId::Claude));
+
+        // User-created entries inside Antigravity's "ridge" group are preserved on install and uninstall.
+        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
+        let orig_ag = r#"{
+  "ridge": {
+    "description": "my custom ridge hooks",
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "echo user-ridge-stop" }
+        ]
+      }
+    ]
+  }
+}
+"#;
+        fs.write_string(&ag_path, orig_ag).unwrap();
+        install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
+        let ag_installed: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(ag_installed["ridge"]["description"], "my custom ridge hooks");
+        assert_eq!(ag_installed["ridge"]["Stop"].as_array().unwrap().len(), 2);
+        uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
+        let ag_removed: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(ag_removed["ridge"]["description"], "my custom ridge hooks");
+        assert_eq!(ag_removed["ridge"]["Stop"].as_array().unwrap().len(), 1);
     }
 }
