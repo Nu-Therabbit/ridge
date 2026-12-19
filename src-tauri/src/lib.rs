@@ -301,6 +301,12 @@ pub fn restore_banners() {
     banners::restore()
 }
 
+/// For main.rs: the uninstaller removes Ridge's agent hooks and records them for restore on cancel/reinstall.
+#[cfg(windows)]
+pub fn uninstall_hooks() {
+    hook_installer::uninstall_for_installer_now();
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         // A second launch doesn't open a second notch; it opens the settings of this one.
@@ -495,6 +501,8 @@ pub fn run() {
             hook_installer::hooks_install,
             hook_installer::hooks_uninstall,
             hook_installer::hooks_sync_paths,
+            hook_installer::hooks_restore_prompt,
+            hook_installer::hooks_restore_answer,
             #[cfg(windows)]
             shelf::shelf_drag_out,
             #[cfg(windows)]
@@ -1246,7 +1254,13 @@ mod tests {
         assert!(ok("notch", "notices_hook_answer") && !ok("settings", "notices_hook_answer") && !ok("taskbar", "notices_hook_answer"));
         assert!(ok("notch", "notices_hook_ack") && !ok("settings", "notices_hook_ack") && !ok("taskbar", "notices_hook_ack"));
         // Settings installs and removes agent hooks; keeping them on this copy's path at start-up is the notch's.
-        for command in ["hooks_installer_status", "hooks_install", "hooks_uninstall"] {
+        for command in [
+            "hooks_installer_status",
+            "hooks_install",
+            "hooks_uninstall",
+            "hooks_restore_prompt",
+            "hooks_restore_answer",
+        ] {
             assert!(ok("notch", command) && ok("settings", command) && !ok("taskbar", command), "{command}");
         }
         assert!(ok("notch", "hooks_sync_paths") && !ok("settings", "hooks_sync_paths") && !ok("taskbar", "hooks_sync_paths"));

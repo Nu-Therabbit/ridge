@@ -1861,6 +1861,23 @@ const demoHooks: AgentHookStatus[] = [
   { agent: "cursor", name: "Cursor", configPath: "C:\\Users\\Demo\\.cursor\\hooks.json", state: "not_installed", error: null },
 ];
 
+export interface HookRestorePrompt {
+  agents: string[];
+  codexApprovals: boolean;
+}
+
+export interface HookStartupResult {
+  statuses: AgentHookStatus[];
+  restored: string[];
+  codexApprovals: boolean;
+  prompt: HookRestorePrompt | null;
+}
+
+export interface HookRestoreAnswerResult {
+  statuses: AgentHookStatus[];
+  codexApprovals: boolean;
+}
+
 export const hooksInstaller = {
   status: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
     isNative ? invoke<AgentHookStatus[]>("hooks_installer_status", { codexApprovals }) : Promise.resolve(demoHooks),
@@ -1872,8 +1889,21 @@ export const hooksInstaller = {
     isNative
       ? invoke<AgentHookStatus>("hooks_uninstall", { agent })
       : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "not_installed", error: null }),
-  syncPaths: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
-    isNative ? invoke<AgentHookStatus[]>("hooks_sync_paths", { codexApprovals }) : Promise.resolve(demoHooks),
+  syncPaths: (codexApprovals: boolean): Promise<HookStartupResult> =>
+    isNative
+      ? invoke<HookStartupResult>("hooks_sync_paths", { codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, restored: [], codexApprovals, prompt: null }),
+  restorePrompt: (): Promise<HookRestorePrompt | null> =>
+    isNative ? invoke<HookRestorePrompt | null>("hooks_restore_prompt") : Promise.resolve(null),
+  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<HookRestoreAnswerResult> =>
+    isNative
+      ? invoke<HookRestoreAnswerResult>("hooks_restore_answer", { restore, codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, codexApprovals }),
+  onRestorePrompt: (handler: (prompt: HookRestorePrompt | null) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookRestorePrompt | null>("hooks://restore-prompt", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();
