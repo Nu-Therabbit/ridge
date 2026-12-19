@@ -161,6 +161,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Vec<DeviceRea
                 id: format!("{}#{slot}", col.path),
                 name,
                 categories,
+                container: col.container,
                 connected: true,
                 battery: Some(level),
                 charging: Some(charging),

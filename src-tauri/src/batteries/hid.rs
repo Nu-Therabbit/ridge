@@ -48,6 +48,7 @@ pub struct HidCollectionInfo {
     pub feature_len: usize,
     pub product_name: String,
     pub serial: String,
+    pub container: Option<[u8; 16]>,
     pub input_ids: HashSet<u8>,
     pub output_ids: HashSet<u8>,
     pub feature_ids: HashSet<u8>,
@@ -151,8 +152,18 @@ fn insert_reading(by_key: &mut HashMap<String, DeviceReading>, reading: DeviceRe
             if existing.charging.is_none() {
                 existing.charging = reading.charging;
             }
+            if existing.container.is_none() {
+                existing.container = reading.container;
+            }
         })
         .or_insert(reading);
+}
+
+fn with_container(mut reading: DeviceReading, col: &HidCollectionInfo) -> DeviceReading {
+    if reading.container.is_none() {
+        reading.container = col.container;
+    }
+    reading
 }
 
 /// Reads battery status across all supported HID / 2.4 GHz collections via `io`.
@@ -167,27 +178,27 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
         match col.vendor_id {
             hid_logitech::VENDOR_ID => {
                 for r in hid_logitech::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
             hid_razer::VENDOR_ID => {
                 if let Some(r) = hid_razer::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
             hid_corsair::VENDOR_ID => {
                 if let Some(r) = hid_corsair::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
             hid_steelseries::VENDOR_ID => {
                 if let Some(r) = hid_steelseries::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
             hid_hyperx::VENDOR_ID_KINGSTON | hid_hyperx::VENDOR_ID_HP => {
                 if let Some(r) = hid_hyperx::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
             _ => {}
@@ -197,7 +208,7 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
                 let already_same_instance = by_key.contains_key(&r.key)
                     || by_key.values().any(|e| group_key_from_path(&e.id) == col.group_key());
                 if !already_same_instance {
-                    insert_reading(&mut by_key, r);
+                    insert_reading(&mut by_key, with_container(r, col));
                 }
             }
         }
@@ -370,15 +381,18 @@ impl WinHidIo {
 #[cfg(windows)]
 impl HidIo for WinHidIo {
     fn list_collections(&self) -> Vec<HidCollectionInfo> {
+        use windows::core::GUID;
         use windows::Win32::Devices::DeviceAndDriverInstallation::{
-            SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
-            DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
+            CM_Get_DevNode_PropertyW, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
+            SetupDiGetDeviceInterfaceDetailW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
+            SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
         };
         use windows::Win32::Devices::HumanInterfaceDevice::{
             HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData, HidD_GetProductString,
             HidD_GetSerialNumberString, HidP_GetCaps, HidP_GetValueCaps, HidP_Feature, HidP_Input, HidP_Output, HIDD_ATTRIBUTES,
             HIDP_CAPS, HIDP_VALUE_CAPS,
         };
+        use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_GUID};
         use windows::Win32::Foundation::CloseHandle;
 
         let mut out = Vec::new();
@@ -413,7 +427,11 @@ impl HidIo for WinHidIo {
                 {
                     (*detail).cbSize = 6;
                 }
-                if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, None).is_err() {
+                let mut dev_info = SP_DEVINFO_DATA {
+                    cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
+                    ..Default::default()
+                };
+                if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, Some(&mut dev_info)).is_err() {
                     continue;
                 }
                 let path_ptr = (*detail).DevicePath.as_ptr();
@@ -443,6 +461,23 @@ impl HidIo for WinHidIo {
                     product_id: attrs.ProductID,
                     ..Default::default()
                 };
+                let mut container_guid = GUID::zeroed();
+                let mut prop_type = DEVPROPTYPE(0);
+                let mut prop_size = std::mem::size_of::<GUID>() as u32;
+                if CM_Get_DevNode_PropertyW(
+                    dev_info.DevInst,
+                    &DEVPKEY_Device_ContainerId,
+                    &mut prop_type,
+                    Some(&mut container_guid as *mut GUID as *mut u8),
+                    &mut prop_size,
+                    0,
+                ) == CR_SUCCESS
+                    && prop_type == DEVPROP_TYPE_GUID
+                    && prop_size as usize == std::mem::size_of::<GUID>()
+                    && container_guid != GUID::zeroed()
+                {
+                    info.container = Some(super::bluetooth::guid_to_bytes(container_guid));
+                }
                 let mut preparsed = Default::default();
                 if HidD_GetPreparsedData(handle, &mut preparsed) {
                     let mut caps = HIDP_CAPS::default();
@@ -674,6 +709,7 @@ mod tests {
             product_id: 0x00B9,
             feature_len: 90,
             product_name: "Razer Viper V3 Pro".into(),
+            container: Some(77u128.to_be_bytes()),
             ..Default::default()
         };
         razer_col.feature_ids.insert(0);
@@ -707,6 +743,7 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "Razer Viper V3 Pro");
         assert_eq!(list[0].battery, Some(50));
+        assert_eq!(list[0].container, Some(77u128.to_be_bytes()));
         assert!(list[0].connected);
         assert_eq!(io.sent_features.borrow().len(), 2);
         assert_eq!(io.sent_features.borrow()[0].1[1], 0x1F);

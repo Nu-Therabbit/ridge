@@ -170,8 +170,11 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         }
     }
 
+    let bt_count = merged.len();
     for hid_dev in seam.read_hid_devices() {
-        if merged.iter().any(|r| same_hid_device(r, &hid_dev)) {
+        let dup_bt = merged[..bt_count].iter().any(|r| same_hid_device(r, &hid_dev));
+        let dup_hid = merged[bt_count..].iter().any(|r| r.key == hid_dev.key);
+        if dup_bt || dup_hid {
             continue;
         }
         merged.push(hid_dev);
@@ -638,6 +641,7 @@ mod tests {
             connected: true,
             battery: Some(battery),
             charging,
+            ..Default::default()
         };
 
         let mut tracker = DeviceNoticeTracker::default();
@@ -683,9 +687,21 @@ mod tests {
             id: "\\\\?\\hid#vid_046d&pid_c547#1".into(),
             name: "G Pro X Superlight".into(),
             categories: vec!["Input.Mouse".into()],
+            container: Some(20u128.to_be_bytes()),
             connected: true,
             battery: Some(90),
             charging: Some(true),
+            ..Default::default()
+        };
+        let second_hid_same_receiver = DeviceReading {
+            key: "hid:046d:c547:serial1:slot:2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#2".into(),
+            name: "MX Keys".into(),
+            categories: vec!["Input.Keyboard".into()],
+            container: Some(20u128.to_be_bytes()),
+            connected: true,
+            battery: Some(75),
+            charging: Some(false),
             ..Default::default()
         };
         let same_container_hid = DeviceReading {
@@ -702,10 +718,11 @@ mod tests {
 
         let list = merge_and_read(&MixedSeam {
             nodes: vec![bt_node],
-            hid: vec![distinct_hid, same_container_hid],
+            hid: vec![distinct_hid, second_hid_same_receiver, same_container_hid],
         });
-        assert_eq!(list.len(), 2, "distinct HID unit with same name as BT device must not be dropped");
+        assert_eq!(list.len(), 3, "distinct HID units (even sharing a receiver container) stay; BT-matching container is deduped");
         assert!(list.iter().any(|d| d.battery == Some(55)));
+        assert!(list.iter().any(|d| d.battery == Some(75)));
         assert!(list.iter().any(|d| d.battery == Some(90)));
     }
 }

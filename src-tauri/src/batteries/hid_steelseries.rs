@@ -127,6 +127,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
         id: col.path.clone(),
         name,
         categories: vec![default_cat.into()],
+        container: col.container,
         connected: true,
         battery: Some(battery),
         charging: Some(charging),
