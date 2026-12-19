@@ -765,6 +765,8 @@
  "Download von 40 bis 70 MB": "下载 40 到 70 MB",
  "Übersetzung in der geschlossenen Notch": "收起的刘海中显示译文",
  "Songs mit Übersetzung zeigen dort die übersetzte Zeile statt des Originals": "有译文的歌曲在那里显示译文而不是原文",
+ "Original unter der Übersetzung": "在翻译下方显示原文",
+ "Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch": "在收起的刘海中以正常字号显示翻译行，并在其正下方以较小字号显示原文",
  "Lautschrift in der geschlossenen Notch": "收起的刘海中显示罗马字",
  "Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile": "日文、中文和韩文以拉丁字母替代原句显示",
  "Über Claude Code oder den Sitzungsschlüssel von claude.ai": "通过 Claude Code 或 claude.ai 的会话密钥",

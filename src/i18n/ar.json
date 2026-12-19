@@ -765,6 +765,8 @@
  "Download von 40 bis 70 MB": "تنزيل من 40 إلى 70 ميغابايت",
  "Übersetzung in der geschlossenen Notch": "الترجمة في الشق المغلق",
  "Songs mit Übersetzung zeigen dort die übersetzte Zeile statt des Originals": "تعرض الأغاني المترجمة هناك السطر المترجم بدل الأصلي",
+ "Original unter der Übersetzung": "النص الأصلي أسفل الترجمة",
+ "Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch": "يعرض السطر المترجم بالحجم العادي مع السطر الأصلي بخط أصغر تحته مباشرة في النوتش المغلق",
  "Lautschrift in der geschlossenen Notch": "الكتابة بالحروف اللاتينية في الشق المغلق",
  "Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile": "اليابانية والصينية والكورية بحروف لاتينية بدل السطر",
  "Über Claude Code oder den Sitzungsschlüssel von claude.ai": "عبر Claude Code أو مفتاح جلسة claude.ai",

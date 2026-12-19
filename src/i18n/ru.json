@@ -765,6 +765,8 @@
  "Download von 40 bis 70 MB": "Загрузка от 40 до 70 МБ",
  "Übersetzung in der geschlossenen Notch": "Перевод в закрытом вырезе",
  "Songs mit Übersetzung zeigen dort die übersetzte Zeile statt des Originals": "Песни с переводом показывают там переведённую строку вместо оригинала",
+ "Original unter der Übersetzung": "Оригинал под переводом",
+ "Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch": "Показывает переведённую строку обычным размером, а оригинал меньшим шрифтом прямо под ней в закрытом вырезе",
  "Lautschrift in der geschlossenen Notch": "Латиница в закрытом вырезе",
  "Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile": "Японский, китайский и корейский латиницей вместо строки",
  "Über Claude Code oder den Sitzungsschlüssel von claude.ai": "Через Claude Code или ключ сеанса claude.ai",

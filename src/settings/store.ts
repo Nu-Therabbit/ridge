@@ -154,6 +154,8 @@ export interface Settings {
     coverBackground: boolean;
     /** The closed notch's lyric line translated instead of as sung, where the song has a translation. */
     closedTranslation: boolean;
+    /** Show the original line smaller directly under the translated line in the closed notch (#211). */
+    closedTranslationOriginal: boolean;
     /** Lyrics translated on this computer into Crest's language, with downloaded models (offline.ts). */
     offlineTranslation: boolean;
     /** The time right of the Music tool's progress bar: the song's whole length instead of what is left, switched by a click on it (#192). */
@@ -273,6 +275,7 @@ const defaults: Settings = {
     closedRoman: false,
     coverBackground: false,
     closedTranslation: false,
+    closedTranslationOriginal: false,
     offlineTranslation: false,
     timeTotal: false,
     offlineTarget: "",
