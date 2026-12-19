@@ -7,6 +7,7 @@ import { STATUS_ICON } from "./statusIcons";
 import { pauseRecording, recording, saved, stopRecording, type Saved } from "../../features/capture/store";
 import { elapsedAt, formatElapsed } from "../../features/capture/clock";
 import { openFile } from "../../platform/services";
+import { focusMode } from "../focus";
 import { openOn } from "../nav";
 import { card as cardIn, content, fade, pulse, springs } from "../../design/motion";
 import { hueVar } from "../../features/themes/hues";
@@ -35,7 +36,9 @@ import { Marquee } from "./Marquee";
 import { NOTICE_BUTTON as REC_BUTTON, NoticeButton, useNoticeHover } from "./NoticeButton";
 import { Ring } from "./parts/Rings";
 import { asks, popping } from "../../features/notices/store";
+import { hookPop, hookRequests, hookRestorePrompt } from "../../features/notices/hooksStore";
 import { askNotice } from "../../features/notices/AskNotice";
+import { hookNotice, hookPopNotice, hookRestoreNotice } from "../../features/notices/HookNotice";
 import { noticePop } from "../../features/notices/NoticePop";
 import { presentingNow, usePresenting } from "../../features/privacy/store";
 import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/usage/reset";
@@ -137,6 +140,10 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const status = statusAlert.use();
   const pop = popping.use();
   const ask = asks.use()[0];
+  const hook = hookRequests.use()[0];
+  const hookNoticePop = hookPop.use();
+  const restorePrompt = hookRestorePrompt.use();
+  const focused = focusMode.use();
   const due = dueTasks.use();
   const brk = breakShown.use();
   const meeting = calendarDue.use();
@@ -151,10 +158,13 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const kind = topNotice({
     recording: rec.phase !== "idle",
     timer: finished,
+    hook: !!hook,
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
     saved: !urgentOnly && !!shot && !presenting,
     status: !!status,
+    hookPop: !!hookNoticePop,
+    hookRestore: !focused && !!restorePrompt,
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
     track: !urgentOnly && !!track,
@@ -284,8 +294,14 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <span dir="auto" className={`truncate text-footnote font-medium ${bar ? "tabular" : ""}`} style={{ width: textW }}>{status.text}</span>
       </span>
     );
+  } else if (kind === "hook" && hook) {
+    ({ width, height, key, body } = hookNotice(hook, max));
   } else if (kind === "ask" && ask) {
     ({ width, height, key, body } = askNotice(ask, max));
+  } else if (kind === "hookPop" && hookNoticePop) {
+    ({ width, height, key, body } = hookPopNotice(hookNoticePop, max));
+  } else if (kind === "hookRestore" && restorePrompt) {
+    ({ width, height, key, body } = hookRestoreNotice(restorePrompt, max));
   } else if (kind === "notice" && pop) {
     ({ width, height, key, body } = noticePop(pop, max));
   } else if (kind === "quota" && rise) {

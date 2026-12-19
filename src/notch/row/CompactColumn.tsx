@@ -16,10 +16,13 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
+import { hookColumn, hookPopColumn, hookRestoreColumn } from "../../features/notices/HookNotice";
+import { hookPop, hookRequests, hookRestorePrompt } from "../../features/notices/hooksStore";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
 import { colorVar } from "../../features/todos/colors";
 import { openOn } from "../nav";
+import { focusMode } from "../focus";
 import type { StatusAlert } from "./status";
 import { useNowPlaying } from "../../platform/media";
 import { settings } from "../../settings/store";
@@ -63,11 +66,15 @@ function useNoticeLine(): Line | null {
   const status = statusAlert.use();
   const pop = popping.use();
   const ask = asks.use()[0];
+  const hook = hookRequests.use()[0];
+  const hookNoticePop = hookPop.use();
+  const restorePrompt = hookRestorePrompt.use();
+  const focused = focusMode.use();
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
-  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, ask: !!ask, saved: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, whatsnew: false });
+  const kind = topNotice({ recording: rec.phase !== "idle", timer: finished, hook: !!hook, ask: !!ask, saved: false, status: !!status, hookPop: !!hookNoticePop, hookRestore: !focused && !!restorePrompt, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, whatsnew: false });
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
@@ -91,6 +98,7 @@ function useNoticeLine(): Line | null {
       ),
     };
   }
+  if (kind === "hook" && hook) return { id: `notice-hook-${hook.id}`, ...hookColumn(hook) };
   if (kind === "ask" && ask) return { id: `notice-ask-${ask.id}`, ...askColumn(ask) };
   if (kind === "timer")
     return line("notice-timer", () => (
@@ -147,6 +155,8 @@ function useNoticeLine(): Line | null {
       </span>
     ));
   }
+  if (kind === "hookPop" && hookNoticePop) return { id: `notice-hook-pop-${hookNoticePop.id}`, ...hookPopColumn(hookNoticePop) };
+  if (kind === "hookRestore" && restorePrompt) return { id: "notice-hook-restore", ...hookRestoreColumn(restorePrompt) };
   if (kind === "notice" && pop) return line(`notice-pop-${pop.id}`, () => <AppIcon n={pop} size={NOTICE_ICON} />);
   if (kind === "reminder") {
     const task = due[0];

@@ -6,10 +6,12 @@ import { spinTransition } from "../../settings/resources";
 import { settings } from "../../settings/store";
 import { formatAgo } from "../../lib/format";
 import { HeaderActions, HeaderButton } from "../../notch/header";
+import { navigate } from "../../notch/nav";
 import { Button, Empty, Skeleton } from "../../ui/controls";
 import { t } from "../../i18n";
+import { hookRequests, hookSessions } from "../notices/hooksStore";
 import { agents, refreshAgentsNow, useAgentsViewer, type AgentsError } from "./store";
-import { resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
+import { isSessionUuid, resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
 
 /** Rows drawn; the order puts the sessions that need the user first, so what is cut is the least urgent. */
 const SHOWN = 200;
@@ -83,6 +85,8 @@ export function AgentsView() {
   useAgentsViewer();
   const resourceMode = settings.use().resourceMode;
   const { sessions, skipped, waits, error, loading, updatedAt } = agents.use();
+  const pendingHooks = hookRequests.use();
+  const liveHookSessions = hookSessions.use();
   const [copied, setCopied] = useState<{ key: string; ok: boolean } | null>(null);
 
   const copy = async (s: AgentSession) => {
@@ -107,7 +111,7 @@ export function AgentsView() {
   );
 
   // Nothing to show yet, or the CLI is missing or too old.
-  if (!sessions.length && error) {
+  if (!sessions.length && !liveHookSessions.length && error) {
     const e = agentsError[error];
     return (
       <>
@@ -116,7 +120,7 @@ export function AgentsView() {
       </>
     );
   }
-  if (updatedAt === null) {
+  if (updatedAt === null && !liveHookSessions.length && !pendingHooks.length) {
     return (
       <>
         {actions}
@@ -128,7 +132,7 @@ export function AgentsView() {
       </>
     );
   }
-  if (!sessions.length) {
+  if (!sessions.length && !liveHookSessions.length && !pendingHooks.length) {
     return (
       <>
         {actions}
@@ -137,14 +141,38 @@ export function AgentsView() {
     );
   }
 
-  const waiting = sessions.filter((s) => s.phase === "waiting").length;
-  const shown = sessions.slice(0, SHOWN);
-  const more = sessions.length - shown.length + skipped;
+  const extraHooks: AgentSession[] = liveHookSessions
+    .filter((h) => !sessions.some((s) => s.sessionId === h.sessionId))
+    .map((h) => ({
+      key: `hook:${h.sessionId}`,
+      sessionId: isSessionUuid(h.sessionId) ? h.sessionId : null,
+      kind: "interactive",
+      title: h.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? h.agent,
+      cwd: h.cwd ?? "",
+      state: h.phase,
+      status: h.phase,
+      phase: h.phase,
+      waitingFor: h.phase === "waiting" ? "permission prompt" : null,
+      startedAt: h.startedAt,
+      pid: null,
+    }));
+  const merged = [...extraHooks, ...sessions];
+  const waiting = merged.filter((s) => s.phase === "waiting").length;
+  const shown = merged.slice(0, SHOWN);
+  const more = merged.length - shown.length + skipped;
   return (
     <motion.div className="flex h-full flex-col gap-2 px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
       {actions}
+      {pendingHooks.length > 0 && (
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-[10px] bg-orange/15 px-3 py-1.5 text-caption text-orange">
+          <span className="truncate font-medium">
+            {t(pendingHooks.length === 1 ? "1 pending Claude Code request" : "{n} pending Claude Code requests", { n: pendingHooks.length })}
+          </span>
+          <Button onClick={() => navigate("hook")}>{t("Review")}</Button>
+        </div>
+      )}
       <div className="flex shrink-0 items-baseline gap-1.5 text-caption text-label-3" aria-live="polite">
-        <span>{t(sessions.length === 1 ? "{n} Sitzung" : "{n} Sitzungen", { n: sessions.length })}</span>
+        <span>{t(merged.length === 1 ? "{n} Sitzung" : "{n} Sitzungen", { n: merged.length })}</span>
         {waiting > 0 && <span className="font-medium text-orange">· {t(waiting === 1 ? "{n} braucht dich" : "{n} brauchen dich", { n: waiting })}</span>}
       </div>
       {error && (
@@ -157,9 +185,10 @@ export function AgentsView() {
         </div>
       )}
       <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1 [scrollbar-width:none]" aria-label={t("Agents")}>
-        {shown.map((s) => (
-          <Row key={s.key} s={s} now={updatedAt} wait={waitedMs(waits, s.key, updatedAt)} copied={copied?.key === s.key ? copied.ok : null} onCopy={() => void copy(s)} />
-        ))}
+        {shown.map((s) => {
+          const refNow = updatedAt ?? Date.now();
+          return <Row key={s.key} s={s} now={refNow} wait={waitedMs(waits, s.key, refNow)} copied={copied?.key === s.key ? copied.ok : null} onCopy={() => void copy(s)} />;
+        })}
         {more > 0 && <li className="px-2 py-1 text-caption text-label-3">{t("+{n} weitere", { n: more })}</li>}
       </ul>
     </motion.div>

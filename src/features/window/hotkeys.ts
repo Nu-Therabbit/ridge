@@ -3,8 +3,8 @@
 // ("KeyK", "Digit1", "F9", "Space"), joined by "+". The resize shortcut is its modifiers and "Arrows": the four arrow keys.
 // Pure (no DOM): parsing, recording from a key event, labels and conflicts. src-tauri/src/shell.rs registers them.
 
-export type HotkeyKind = "open" | "hide" | "resize" | "find" | "mic" | "search" | "todoDone";
-export const HOTKEY_KINDS: HotkeyKind[] = ["open", "hide", "resize", "find", "mic", "search", "todoDone"];
+export type HotkeyKind = "open" | "hide" | "resize" | "find" | "mic" | "search" | "todoDone" | "passthrough";
+export const HOTKEY_KINDS: HotkeyKind[] = ["open", "hide", "resize", "find", "mic", "search", "todoDone", "passthrough"];
 
 const MODS = ["Ctrl", "Alt", "Shift", "Win"] as const;
 export type Mod = (typeof MODS)[number];
