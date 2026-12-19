@@ -198,7 +198,7 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   const fixed: Line[] = [];
   const readingLines: Line[] = [];
   let ringsAt = -1;
-  if (np) fixed.push({ id: "cover", w: 20, h: 20, draw: () => <LiveArtwork artwork={np.artwork} /> });
+  if (np && (playing || !s.music.hideWhenPaused.cover)) fixed.push({ id: "cover", w: 20, h: 20, draw: () => <LiveArtwork artwork={np.artwork} /> });
   for (const id of closed.order) {
     if (!closed.parts[id] && id !== "readings") continue;
     if (id === "timer" && running) fixed.push({ id, w: timerWidth(timer.get().duration), h: 20, draw: () => <TimerPart paused={false} /> });

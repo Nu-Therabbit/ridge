@@ -94,6 +94,21 @@ export const closedLyricsPatch = (on: boolean): { titleLyrics: boolean; notchLyr
 /** With its switch on (Settings > Display > Music), the closed notch shows lyrics only while the lyrics button in Music is on (#209). */
 export const lyricsButtonAllows = (music: { lyricsOpen: boolean; closedFollowsButton: boolean }) => !music.closedFollowsButton || music.lyricsOpen;
 
+/** Which music details stay hidden in the closed notch while playback is paused (#210). */
+export interface HideWhenPaused { cover: boolean; title: boolean; lyrics: boolean }
+export const HIDE_WHEN_PAUSED_DEFAULTS: HideWhenPaused = { cover: false, title: false, lyrics: true };
+
+export function normalizeHideWhenPaused(saved: unknown): HideWhenPaused {
+  const h = isObj(saved) ? saved : {}, d = HIDE_WHEN_PAUSED_DEFAULTS;
+  return { cover: bool(h.cover, d.cover), title: bool(h.title, d.title), lyrics: bool(h.lyrics, d.lyrics) };
+}
+
+/** Visibility of cover, title and lyrics in the closed notch for the current playback state (#210). */
+export function pausedMusicVisibility(isPlaying: boolean, hide: HideWhenPaused): { cover: boolean; title: boolean; lyrics: boolean } {
+  if (isPlaying) return { cover: true, title: true, lyrics: true };
+  return { cover: !hide.cover, title: !hide.title, lyrics: !hide.lyrics };
+}
+
 /**
  * The tool a part of the closed row opens, with a click or with the hover that opens the notch over it: the cover, the title,
  * a lyric line and the equalizer open the music, the timer and the clock the timer, and so on. null: the notch opens as usual.

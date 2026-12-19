@@ -13,7 +13,7 @@ import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
-import { besideLyric, lyricsButtonAllows, partTool, shownWhileMusicOnly, trackCaption } from "./parts";
+import { besideLyric, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
 import { useRowVisible } from "./visibility";
 import { fontEpoch, measureText } from "./measure";
 import { Carousel } from "./Carousel";
@@ -99,30 +99,31 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const day = useDayPart(closed.parts.timeline);
   const bt = useBtPart(closed.parts.bluetooth && !isMac);
   const [hovered, setHovered] = useState(false);
-  // The title stays while paused, like the cover; it only scrolls while playing.
+  // The title stays while paused, like the cover, unless hidden under Settings > Display > Music (#210); it only scrolls while playing.
   const music = s.music;
+  const shown = pausedMusicVisibility(playing, music.hideWhenPaused);
   // With its switch on, the lyrics button in Music shows and hides them here too (#209).
   const lyricsOn = lyricsButtonAllows(music);
   const lyricsEnabled = lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics);
   const lyric = useRememberedLyric(np, useLyricLine(np, lyricsEnabled, { roman: music.closedRoman === true, translation: music.closedTranslation === true }));
-  // Lyric mode of the title part: the current line while the song plays; the title before the first line, in long pauses,
-  // while paused and without lyrics.
-  const titleLyric = lyricsOn && music.titleLyrics && np?.isPlaying && lyric;
-  const caption = titleLyric ? lyric : np ? trackCaption(np.title ?? "", np.artist ?? "") : "";
-  // Lyrics in the closed notch: while a line is sung, cover and line (with a running timer, a Discord call or gaming mode's readings) replace the row,
+  // Lyric mode of the title part: the current line while shown; the title before the first line, in long pauses,
+  // while paused (when lyrics are hidden on pause) and without lyrics.
+  const titleLyric = lyricsOn && music.titleLyrics && shown.lyrics && lyric;
+  const caption = titleLyric ? lyric : (np && shown.title) ? trackCaption(np.title ?? "", np.artist ?? "") : "";
+  // Lyrics in the closed notch: while a line is sung (or kept visible on pause), cover and line (with a running timer, a Discord call or gaming mode's readings) replace the row,
   // which grows and shrinks with each line.
-  const lyricOnly = lyricsOn && music.notchLyrics && lyric && np?.isPlaying ? lyric : null;
+  const lyricOnly = lyricsOn && music.notchLyrics && lyric && shown.lyrics ? lyric : null;
   // Only cover and lyrics while playing: keeps the rest of the row hidden before the first line, in long pauses and in songs without lyrics (#208).
   const musicOnly = lyricsEnabled && !!np && playing && music.closedMusicOnly === true;
 
   const parts: { item: RowItem; draw: (p: PlacedPart) => ReactNode }[] = [];
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
-  if (np) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
+  if (np && shown.cover) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
   // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line or music-only mode takes the row alone.
   if (closed.eyes && !lyricOnly && !musicOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
   if (lyricOnly) {
     const text = measureText(lyricOnly);
-    fixed("lyric", Math.min(text, LIVE_LYRIC_MAX), () => <LiveLyric text={lyricOnly} textWidth={text} width={Math.min(text, LIVE_LYRIC_MAX)} paused={hovered || covered} />);
+    fixed("lyric", Math.min(text, LIVE_LYRIC_MAX), () => <LiveLyric text={lyricOnly} textWidth={text} width={Math.min(text, LIVE_LYRIC_MAX)} paused={hovered || covered || !np?.isPlaying} />);
   }
   for (const id of closed.order) {
     if (!closed.parts[id] && id !== "readings") continue;
@@ -148,7 +149,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "title" && caption) {
       const text = measureText(caption);
       parts.push({ item: { id, kind: "title", text }, draw: (p) => titleLyric
-        ? <LiveLyric text={caption} textWidth={text} width={p.width} paused={hovered || covered} />
+        ? <LiveLyric text={caption} textWidth={text} width={p.width} paused={hovered || covered || !np?.isPlaying} />
         : <Marquee key={caption} text={caption} textWidth={text} width={p.width} paused={hovered || covered || !np?.isPlaying} endless={music.titleLoop} /> });
     } else if (id === "rings" && rings.length) {
       parts.push({
