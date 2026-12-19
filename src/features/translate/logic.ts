@@ -38,6 +38,8 @@ export type Plan =
   | { kind: "local"; pairs: [string, string][] }
   /** `from` null: the provider recognises the language itself. */
   | { kind: "provider"; from: string | null }
+  /** DeepL API translation when enabled with a saved key (#207). */
+  | { kind: "deepl"; from: string | null }
   /** A model is missing: `missing` pairs to download, and the engine with them when it is not there yet. */
   | { kind: "download"; pairs: [string, string][]; missing: number };
 
@@ -45,10 +47,11 @@ export type Plan =
  * What translates the text. The models on this PC first; the provider set in Ask only when the user turned it on here and it
  * can answer, since the text then leaves the PC. Otherwise a missing model is offered for download, never fetched by itself.
  */
-export function plan(text: string, from: string | null, to: string, status: Status, provider: boolean): Plan {
+export function plan(text: string, from: string | null, to: string, status: Status, provider: boolean, deepl = false): Plan {
   if (!text.trim()) return { kind: "empty" };
   if (text.length > MAX_CHARS) return { kind: "too-long" };
   if (from === to) return { kind: "same" };
+  if (deepl) return { kind: "deepl", from };
   if (from === null) return provider ? { kind: "provider", from: null } : { kind: "pick" };
   const pairs = pairsFor(from, to);
   const missing = pairs.filter(([f, t]) => !status.pairs.some(([p]) => p === `${f}-${t}`)).length;

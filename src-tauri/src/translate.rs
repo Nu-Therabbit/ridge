@@ -204,6 +204,71 @@ pub async fn translate_file(pair: Option<String>, kind: String, app: AppHandle) 
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// DeepL API endpoint: Free keys end with ":fx", Pro keys use api.deepl.com (#207).
+fn deepl_url(key: &str) -> &'static str {
+    if key.trim().ends_with(":fx") {
+        "https://api-free.deepl.com/v2/translate"
+    } else {
+        "https://api.deepl.com/v2/translate"
+    }
+}
+
+/// Maps Crest language codes to DeepL source/target codes (#207).
+fn deepl_lang(code: &str, target: bool) -> String {
+    match (code.trim().to_ascii_lowercase().as_str(), target) {
+        ("zh" | "zh-cn" | "zh-hans", true) => "ZH-HANS".into(),
+        ("zh-tw" | "zh-hant" | "zh_hant", true) => "ZH-HANT".into(),
+        ("zh" | "zh-cn" | "zh-tw" | "zh-hans" | "zh-hant" | "zh_hant", false) => "ZH".into(),
+        ("en", true) => "EN-US".into(),
+        ("en", false) => "EN".into(),
+        ("pt", true) => "PT-BR".into(),
+        ("pt", false) => "PT".into(),
+        (other, _) => other.to_ascii_uppercase(),
+    }
+}
+
+#[derive(Deserialize)]
+struct DeepLResponse {
+    translations: Vec<DeepLItem>,
+}
+
+#[derive(Deserialize)]
+struct DeepLItem {
+    text: String,
+}
+
+/// Translates `text` using the user's DeepL API key stored in the OS secret store (#207).
+#[tauri::command]
+pub async fn translate_deepl(text: String, from: Option<String>, to: String) -> Result<String, String> {
+    let key = crate::secrets::read("translate.deepl").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).ok_or("no-key")?;
+    let mut body = serde_json::Map::new();
+    body.insert("text".into(), serde_json::json!([text]));
+    body.insert("target_lang".into(), serde_json::json!(deepl_lang(&to, true)));
+    if let Some(src) = from.filter(|s| !s.trim().is_empty()) {
+        body.insert("source_lang".into(), serde_json::json!(deepl_lang(&src, false)));
+    }
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent("Crest").build().map_err(|e| format!("Keine Verbindung: {e}"))?;
+    let res = client
+        .post(deepl_url(&key))
+        .header("Authorization", format!("DeepL-Auth-Key {key}"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Keine Verbindung: {e}"))?;
+    let status = res.status().as_u16();
+    if status == 403 {
+        return Err("Schlüssel abgelehnt (403): DeepL".into());
+    }
+    if status == 456 || status == 429 {
+        return Err("Limit erreicht (429): DeepL".into());
+    }
+    if !res.status().is_success() {
+        return Err(format!("Fehler {status}: DeepL"));
+    }
+    let parsed: DeepLResponse = res.json().await.map_err(|e| format!("Keine Verbindung: {e}"))?;
+    parsed.translations.into_iter().next().map(|t| t.text).ok_or_else(|| "Übersetzung fehlgeschlagen".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +317,20 @@ mod tests {
         assert!(version_key("2.1") > version_key("2.0") && version_key("2.0") > version_key("2.0a1") && version_key("2.0a1") > version_key("1.0"));
         assert!(code_ok("ja") && code_ok("zh_hant"));
         assert!(!code_ok("..") && !code_ok("j/a") && !code_ok("J") && !code_ok(""));
+    }
+
+    #[test]
+    fn deepl_picks_free_or_pro_endpoint_and_maps_languages() {
+        assert_eq!(deepl_url("abc-123:fx"), "https://api-free.deepl.com/v2/translate");
+        assert_eq!(deepl_url("  abc-123:fx  "), "https://api-free.deepl.com/v2/translate");
+        assert_eq!(deepl_url("abc-123"), "https://api.deepl.com/v2/translate");
+        assert_eq!(deepl_lang("en", true), "EN-US");
+        assert_eq!(deepl_lang("en", false), "EN");
+        assert_eq!(deepl_lang("pt", true), "PT-BR");
+        assert_eq!(deepl_lang("pt", false), "PT");
+        assert_eq!(deepl_lang("zh", true), "ZH-HANS");
+        assert_eq!(deepl_lang("zh_hant", true), "ZH-HANT");
+        assert_eq!(deepl_lang("zh", false), "ZH");
+        assert_eq!(deepl_lang("ja", true), "JA");
     }
 }

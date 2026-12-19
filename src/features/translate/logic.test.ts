@@ -46,6 +46,14 @@ test("an unclear language goes to the provider when it is on, otherwise the user
   assert.deepEqual(plan("Ciao", null, "en", have("it-en"), false), { kind: "pick" });
 });
 
+test("DeepL takes precedence when enabled, even without local models or detected source", () => {
+  assert.deepEqual(plan("Hallo Welt", "de", "en", have("de-en"), true, true), { kind: "deepl", from: "de" });
+  assert.deepEqual(plan("Ciao", null, "en", none, false, true), { kind: "deepl", from: null });
+  assert.equal(plan("  ", "de", "en", none, false, true).kind, "empty");
+  assert.equal(plan("Hello", "en", "en", none, false, true).kind, "same");
+  assert.equal(plan("a".repeat(MAX_CHARS + 1), "de", "en", none, false, true).kind, "too-long");
+});
+
 test("nothing to do for an empty text, the same language, or a text over the limit", () => {
   assert.equal(plan("  \n ", "de", "en", have("de-en"), true).kind, "empty");
   assert.equal(plan("Hello", "en", "en", have(), true).kind, "same");

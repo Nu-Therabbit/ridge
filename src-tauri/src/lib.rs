@@ -702,6 +702,7 @@ pub fn run() {
             translate::translate_status,
             translate::translate_download,
             translate::translate_remove,
+            translate::translate_deepl,
             translate::translate_file,
             #[cfg(windows)]
             pomelo_engine::files_engine_status,
@@ -1574,6 +1575,7 @@ mod tests {
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));
         assert!(!ok("taskbar", "taskbar_apply") && !ok("taskbar", "vault_reveal") && !ok("taskbar", "launcher_shortcuts") && !ok("taskbar", "set_hit_rect"));
+        assert!(!ok("taskbar", "translate_deepl"));
         assert!(!ok("settings", "taskbar_apply") && !ok("settings", "taskbar_hit_rects") && ok("notch", "taskbar_apply"));
         // Only the notch follows Windows' pins and remembers them.
         assert!(!ok("settings", "taskbar_windows_pins") && ok("notch", "taskbar_windows_pins"));

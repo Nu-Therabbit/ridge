@@ -1,10 +1,11 @@
 import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Select, Switch } from "../../ui/controls";
+import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { LANGS } from "./logic";
 
-/** Settings > Tools: the Translate tool's target language and the provider set in Ask. Shown once the tool is on. */
+/** Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask. Shown once the tool is on. */
 export function TranslateSettings() {
   const s = settings.use();
   if (!s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
@@ -27,6 +28,17 @@ export function TranslateSettings() {
           onChange={(target) => set({ target })}
         />
       </Row>
+      <Row icon="translate" label={t("DeepL nutzen")} hint={t("Übersetzt mit deinem eigenen DeepL-API-Schlüssel (Free oder Pro). Der Text geht dann an DeepL.")}>
+        <Switch label={t("DeepL nutzen")} checked={s.translate.deepl} onChange={(deepl) => set({ deepl })} />
+      </Row>
+      {s.translate.deepl && (
+        <SecretRow
+          icon="key"
+          name="translate.deepl"
+          label={t("DeepL-API-Schlüssel")}
+          hint={t("Free-Schlüssel enden auf :fx, Pro-Schlüssel werden automatisch erkannt")}
+        />
+      )}
       <Row icon="cloud" label={t("Anbieter von Ask nutzen")} hint={t("Fehlt das Modell für zwei Sprachen, übersetzt der in Ask eingestellte Anbieter. Der Text geht dann an ihn.")}>
         <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
       </Row>
