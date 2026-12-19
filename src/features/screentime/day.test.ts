@@ -61,3 +61,14 @@ test("the ticks: 6, 12 and 18 on the whole day, every whole hour inside the next
   const [a, b] = stripWindow("ahead", new Date(2026, 10, 23, 9, 30).getTime());
   assert.deepEqual(ticks("ahead", a, b).map((t) => new Date(t).getHours()), [8, 9, 10, 11, 12, 13, 14, 15]);
 });
+
+test("the next hours keep a tick for each real hour on the days the clocks change", () => {
+  // 25 October: 03:00 goes back to 02:00, so the wall clock reads 02:00 twice; the window still holds a tick for every one of its hours.
+  const [a, b] = stripWindow("ahead", new Date(2026, 9, 25, 1, 30).getTime());
+  const back = ticks("ahead", a, b);
+  assert.deepEqual(back.map((t) => new Date(t).getHours()), [0, 1, 2, 2, 3, 4, 5, 6]);
+  assert.ok(back.slice(1).every((t, i) => t - back[i] === H));
+  // 29 March: 02:00 does not exist; the hours on either side are one real hour apart.
+  const [c, d] = stripWindow("ahead", new Date(2026, 2, 29, 1, 30).getTime());
+  assert.deepEqual(ticks("ahead", c, d).map((t) => new Date(t).getHours()), [0, 1, 3, 4, 5, 6, 7, 8]);
+});

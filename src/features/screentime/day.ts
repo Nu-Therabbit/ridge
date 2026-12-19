@@ -63,10 +63,19 @@ export function dayEvents(
   return eventSpans(data?.events ?? [], from, to).map((e) => ({ start: e.start, end: e.end, color: data?.calendars.find((c) => c.id === e.calendar)?.color || "var(--color-link)" }));
 }
 
+/**
+ * The whole local hour after `t`, which is a whole hour: an hour later, also in the hour the clocks go back, when the
+ * wall clock reads 02:00 twice (setMinutes(60) on the first 02:00 would jump to 03:00 and drop the second one).
+ */
+function nextHour(t: number): number {
+  const n = t + H;
+  return new Date(n).getMinutes() === 0 ? n : new Date(t).setMinutes(60, 0, 0);
+}
+
 /** The strip's ticks: 6, 12 and 18 o'clock on the whole day, every whole hour inside the next hours. */
 export function ticks(v: StripVersion, from: number, to: number): number[] {
   if (v === "fullday") return [6, 12, 18].map((h) => new Date(from).setHours(h, 0, 0, 0));
   const out: number[] = [];
-  for (let t = new Date(from).setMinutes(60, 0, 0); t < to; t = new Date(t).setMinutes(60, 0, 0)) out.push(t);
+  for (let t = new Date(from).setMinutes(60, 0, 0); t < to; t = nextHour(t)) out.push(t);
   return out;
 }
