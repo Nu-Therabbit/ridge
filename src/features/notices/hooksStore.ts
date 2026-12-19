@@ -2,15 +2,16 @@ import { createStore } from "../../lib/store";
 import { focusMode } from "../../notch/focus";
 import { passthroughActive } from "../../notch/passthroughStore";
 import { onSessionState } from "../../platform/native";
-import { noticeSource, windowShell, type HookAnswer, type HookIn } from "../../platform/services";
-import { settings } from "../../settings/store";
+import { t } from "../../i18n";
+import { noticeSource, windowShell, hooksInstaller, type HookAnswer, type HookIn, type HookRestorePrompt } from "../../platform/services";
+import { settings, updateSettings } from "../../settings/store";
 import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
 import {
   addHookRequest,
   applyHookSession,
-  canShowHookRequest,
+  canShowHookRequestFor,
   clearSessionWaiting,
   collectHandBackIds,
   parseHookEvent,
@@ -32,6 +33,8 @@ export const hookRequests = createStore<HookRequest[]>([]);
 export const hookPop = createStore<HookNoticeItem | null>(null);
 /** Live session states reported by agent hooks. */
 export const hookSessions = createStore<HookSession[]>([]);
+/** One-time prompt to restore agent hooks after a previous uninstall that kept app data. */
+export const hookRestorePrompt = createStore<HookRestorePrompt | null>(null);
 
 let windowHidden = false;
 let locked = false;
@@ -42,6 +45,7 @@ function visibility(): HookVisibility {
   const s = settings.get();
   return {
     hooksOn: s.notices.hooks,
+    codexApprovals: s.notices.codexApprovals,
     windowHidden,
     screenHide: screen.get() === "hide",
     focusLine: focusMode.get() && s.display.focusStyle === "line",
@@ -102,7 +106,7 @@ function receiveHook(raw: HookIn) {
   const ctx = visibility();
 
   if (parsed.kind === "request") {
-    if (!canShowHookRequest(ctx)) {
+    if (!canShowHookRequestFor(ctx, parsed.request)) {
       void noticeSource.answerHook(parsed.request.id, null);
       return;
     }
@@ -133,7 +137,8 @@ function receiveHook(raw: HookIn) {
   }
 
   if (parsed.kind === "notice") {
-    if (parsed.notice.sessionId && (parsed.notice.eventName === "Stop" || parsed.notice.eventName === "SubagentStop")) {
+    // A turn that failed is over too.
+    if (parsed.notice.sessionId && ["Stop", "SubagentStop", "StopFailure"].includes(parsed.notice.eventName)) {
       hookSessions.set((list) =>
         applyHookSession(
           list,
@@ -183,9 +188,50 @@ function enforceHandBack() {
   }
 }
 
+/** The name an agent is shown by. */
+export function agentLabel(agent: string): string {
+  switch (agent) {
+    case "claude-code":
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex";
+    case "antigravity":
+      return "Antigravity";
+    case "cursor":
+      return "Cursor";
+    default:
+      return agent || t("Agent");
+  }
+}
+
+export async function answerHookRestore(restore: boolean): Promise<void> {
+  hookRestorePrompt.set(null);
+  try {
+    const res = await hooksInstaller.answerRestore(restore, settings.get().notices.codexApprovals);
+    if (restore && res.codexApprovals && !settings.get().notices.codexApprovals) {
+      updateSettings((cur) => ({ notices: { ...cur.notices, codexApprovals: true } }));
+    }
+  } catch {
+    // Best-effort; lifecycle record is cleared on answer.
+  }
+}
+
 export function startHookWatch() {
   if (started) return;
   started = true;
+  hooksInstaller.onRestorePrompt((prompt) => {
+    hookRestorePrompt.set(prompt ?? null);
+  });
+  void hooksInstaller
+    .syncPaths(settings.get().notices.codexApprovals)
+    .then((res) => {
+      hookRestorePrompt.set(res.prompt ?? null);
+      if (res.codexApprovals && !settings.get().notices.codexApprovals) {
+        updateSettings((cur) => ({ notices: { ...cur.notices, codexApprovals: true } }));
+      }
+    })
+    .catch(() => {});
   noticeSource.onHook(receiveHook);
   noticeSource.onHookClosed(dropHookRequest);
   window.setInterval(() => {

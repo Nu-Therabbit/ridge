@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { resources, type ResourcesNow } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
-import { Group, Row, Switch } from "../../ui/controls";
+import type { ResourceMode } from "../../settings/resources";
+import { Group, Row, Segmented, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { setTaskbar } from "../taskbar/store";
 import { useTaskbarShown } from "../taskbar/TaskbarSettings";
@@ -23,9 +24,38 @@ const ICONS: Record<ResourceId, RowSymbol> = {
 export function ResourcesSettings() {
   return (
     <>
+      <Mode />
       <Now />
       <Options />
     </>
+  );
+}
+
+const MODE_HINT: Record<ResourceMode, string> = {
+  saver: "Rests quickly, caps animations at 20 fps, polls half as often, and pauses idle bar Glass",
+  balanced: "Default intervals, 30 fps animation cap, and standard rest timing",
+  smooth: "60 fps animations, warm background readings, and no memory trim while screen is on",
+};
+
+function Mode() {
+  const mode = settings.use().resourceMode;
+  return (
+    <Group title={t("Resource mode")}>
+      <Row icon="tune" label={t("Mode")} hint={t(MODE_HINT[mode])}>
+        <Segmented
+          label={t("Resource mode")}
+          id="resource-mode"
+          size="sm"
+          value={mode}
+          onChange={(resourceMode) => updateSettings(() => ({ resourceMode }))}
+          options={[
+            { value: "saver", label: t("Saver") },
+            { value: "balanced", label: t("Balanced") },
+            { value: "smooth", label: t("Smooth") },
+          ]}
+        />
+      </Row>
+    </Group>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { crossfade } from "../../design/motion";
+import { settings } from "../../settings/store";
 import { activeTheme, forcedColors } from "../themes/store";
 import { startContours, tintsOf, type ContourHandle, type Rgb } from "./contours";
 
@@ -22,7 +23,7 @@ export function Contours({ page, onFail }: { page: string; onFail: (failed: bool
 
   // The page of this render starts the field there; later pages drift through page() on the same context.
   useLayoutEffect(() => {
-    const h = startContours(canvas.current!, { page, tints: tintsOf(activeTheme.get()) ?? GREY, reduced, forced: forcedColors.get(), onFail });
+    const h = startContours(canvas.current!, { page, tints: tintsOf(activeTheme.get()) ?? GREY, reduced, forced: forcedColors.get(), getMode: () => settings.get().resourceMode, onFail });
     handle.current = h;
     const offTheme = activeTheme.subscribe(() => {
       const next = tintsOf(activeTheme.get());

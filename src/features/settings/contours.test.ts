@@ -76,6 +76,28 @@ test("the field draws 30 times a second at rest at any refresh rate, and every f
   assert.equal(FRAME, 1000 / 30);
 });
 
+test("contours caps FPS during transitions (busy) on high-refresh displays", () => {
+  for (const hz of [144, 240]) {
+    for (const [fps, maxDraws] of [
+      [20, 201],
+      [30, 301],
+      [60, 601],
+    ] as const) {
+      let last = -Infinity;
+      let count = 0;
+      const capMs = 1000 / fps;
+      for (let i = 0; ; i++) {
+        const now = (i * 1000) / hz;
+        if (now >= 10_000) break;
+        const r = nextDraw(now, last, true, FRAME, capMs);
+        last = r.last;
+        if (r.draw) count++;
+      }
+      assert.ok(count <= maxDraws, `${hz} Hz busy at ${fps} fps: ${count} > ${maxDraws}`);
+    }
+  }
+});
+
 test("the canvas keeps Stellaria's 1.5 cap and at most 1.2 million pixels", () => {
   assert.equal(densityOf(2, 820, 600), 1.5);
   assert.equal(densityOf(1, 820, 600), 1);

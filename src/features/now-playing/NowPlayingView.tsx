@@ -20,6 +20,8 @@ import { offersSources } from "./sources";
 import { setMusic } from "./music";
 import { sinePath } from "./shapes";
 import { settings, updateSettings } from "../../settings/store";
+import { cappedFrameMs } from "../../settings/resources";
+import { due, napMs } from "./pacing";
 import { playbackTime } from "./playback";
 import { design } from "../../design/design";
 import { filledPress } from "../../ui/press";
@@ -245,24 +247,45 @@ function Progress({ np, wavy }: { np: NowPlaying; wavy: boolean }) {
   const wake = useRef(() => {});
   // Runs again on every new state (a seek, a pause, a drag) and stops itself when settled.
   const dragging = scrub !== null;
+  const resourceMode = settings.use().resourceMode;
+  const every = cappedFrameMs(resourceMode, 16);
   useEffect(() => {
     let id = 0;
+    let napTimer = 0;
     let last = performance.now();
+    const nap = napMs(every);
+    const schedule = () => {
+      if (!dragging && nap > 0) {
+        napTimer = window.setTimeout(() => {
+          napTimer = 0;
+          id = requestAnimationFrame(tick);
+        }, nap);
+      } else {
+        id = requestAnimationFrame(tick);
+      }
+    };
     const tick = (now: number) => {
-      id = step(now - last) ? requestAnimationFrame(tick) : 0;
+      id = 0;
+      if (!dragging && !due(now, last, every)) {
+        id = requestAnimationFrame(tick);
+        return;
+      }
+      const delta = now - last;
       last = now;
+      if (step(delta)) schedule();
     };
     wake.current = () => {
-      if (id) return;
+      if (id || napTimer) return;
       last = performance.now();
       id = requestAnimationFrame(tick);
     };
     wake.current();
     return () => {
       cancelAnimationFrame(id);
+      if (napTimer) window.clearTimeout(napTimer);
       wake.current = () => {};
     };
-  }, [np, dragging, wavy, reduced]);
+  }, [np, dragging, wavy, reduced, every]);
   // Translate instead of stretch: no distorted round end, no raster artifacts while seeking.
   const transform = useTransform(progress, (p) => `translateX(${((p - 1) * 100).toFixed(3)}%)`);
 

@@ -1693,6 +1693,8 @@ export interface NoticeSourceStatus {
   access: "allowed" | "denied" | "unspecified" | "unavailable";
   mode: "off" | "event-log" | "polling" | "failed";
   pipe: boolean;
+  pipeCli?: boolean;
+  pipeHooks?: boolean;
   /** The ridge-notify channel could not be opened. */
   pipeFailed: boolean;
   /** The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change (the bar's Unread widget). */
@@ -1732,7 +1734,9 @@ export const noticeSource = {
     if (isNative) void invoke("notices_configure", { windows, pipe, hooks });
   },
   status: (): Promise<NoticeSourceStatus> =>
-    isNative ? invoke<NoticeSourceStatus>("notices_status") : Promise.resolve({ access: "allowed", mode: demo ? "event-log" : "off", pipe: demo, pipeFailed: false }),
+    isNative
+      ? invoke<NoticeSourceStatus>("notices_status")
+      : Promise.resolve({ access: "allowed", mode: demo ? "event-log" : "off", pipe: demo, pipeCli: demo, pipeHooks: demo, pipeFailed: false }),
   /** The access now, or "request-failed" when Windows refused the request itself. */
   requestAccess: (): Promise<NoticeSourceStatus["access"] | "request-failed"> =>
     isNative ? invoke<NoticeSourceStatus["access"] | "request-failed">("notices_request_access") : Promise.resolve("allowed"),
@@ -1830,6 +1834,76 @@ export const noticeSource = {
   answerHook: (id: number, answer: HookAnswer | null): Promise<boolean> =>
     isNative ? invoke<boolean>("notices_hook_answer", { id, answer }) : Promise.resolve(true),
   ackHook: (id: number): Promise<void> => (isNative ? invoke("notices_hook_ack", { id }) : Promise.resolve()),
+};
+
+export type HookInstallState = "not_installed" | "installed" | "needs_update" | "error";
+
+export type HookErrorCode = "unknown_agent" | "no_home" | "read" | "invalid_json" | "unexpected_shape" | "disabled_group" | "write";
+
+/** Why an agent's config could not be read or changed. */
+export interface HookError {
+  code: HookErrorCode;
+  detail: string;
+}
+
+export interface AgentHookStatus {
+  agent: string;
+  name: string;
+  configPath: string;
+  state: HookInstallState;
+  error: HookError | null;
+}
+
+const demoHooks: AgentHookStatus[] = [
+  { agent: "claude", name: "Claude Code", configPath: "C:\\Users\\Demo\\.claude\\settings.json", state: "installed", error: null },
+  { agent: "codex", name: "Codex", configPath: "C:\\Users\\Demo\\.codex\\hooks.json", state: "not_installed", error: null },
+  { agent: "antigravity", name: "Antigravity", configPath: "C:\\Users\\Demo\\.gemini\\config\\hooks.json", state: "not_installed", error: null },
+  { agent: "cursor", name: "Cursor", configPath: "C:\\Users\\Demo\\.cursor\\hooks.json", state: "not_installed", error: null },
+];
+
+export interface HookRestorePrompt {
+  agents: string[];
+  codexApprovals: boolean;
+}
+
+export interface HookStartupResult {
+  statuses: AgentHookStatus[];
+  restored: string[];
+  codexApprovals: boolean;
+  prompt: HookRestorePrompt | null;
+}
+
+export interface HookRestoreAnswerResult {
+  statuses: AgentHookStatus[];
+  codexApprovals: boolean;
+}
+
+export const hooksInstaller = {
+  status: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
+    isNative ? invoke<AgentHookStatus[]>("hooks_installer_status", { codexApprovals }) : Promise.resolve(demoHooks),
+  install: (agent: string, codexApprovals: boolean): Promise<AgentHookStatus> =>
+    isNative
+      ? invoke<AgentHookStatus>("hooks_install", { agent, codexApprovals })
+      : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "installed", error: null }),
+  uninstall: (agent: string): Promise<AgentHookStatus> =>
+    isNative
+      ? invoke<AgentHookStatus>("hooks_uninstall", { agent })
+      : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "not_installed", error: null }),
+  syncPaths: (codexApprovals: boolean): Promise<HookStartupResult> =>
+    isNative
+      ? invoke<HookStartupResult>("hooks_sync_paths", { codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, restored: [], codexApprovals, prompt: null }),
+  restorePrompt: (): Promise<HookRestorePrompt | null> =>
+    isNative ? invoke<HookRestorePrompt | null>("hooks_restore_prompt") : Promise.resolve(null),
+  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<HookRestoreAnswerResult> =>
+    isNative
+      ? invoke<HookRestoreAnswerResult>("hooks_restore_answer", { restore, codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, codexApprovals }),
+  onRestorePrompt: (handler: (prompt: HookRestorePrompt | null) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookRestorePrompt | null>("hooks://restore-prompt", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();

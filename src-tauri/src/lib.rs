@@ -14,6 +14,7 @@ mod camera;
 #[cfg(windows)]
 mod capture;
 mod clipboard;
+mod clipboard_formats;
 #[cfg(windows)]
 mod coexistence;
 #[cfg(windows)]
@@ -54,6 +55,8 @@ mod notch_strip;
 mod notice_sound;
 #[cfg(windows)]
 mod notices;
+mod hook_agent;
+mod hook_installer;
 mod notify_wire;
 #[cfg(windows)]
 mod osd;
@@ -114,11 +117,11 @@ pub(crate) fn net_error(e: reqwest::Error) -> String {
 /// Temp file, flushed to disk, then renamed: a crash or a power cut leaves the old file whole.
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&tmp)?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    file.as_file().sync_all()?;
+    file.persist(path).map(|_| ()).map_err(|err| err.error)
 }
 
 /// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, where the
@@ -136,6 +139,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 const SETTINGS_DENIED: &[&str] = &[
     "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "set_passthrough_config", "tray_set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
+    "hooks_sync_paths",
     "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
@@ -296,6 +300,12 @@ pub fn restore_taskbar() {
 #[cfg(windows)]
 pub fn restore_banners() {
     banners::restore()
+}
+
+/// For main.rs: the uninstaller removes Ridge's agent hooks and records them for restore on cancel/reinstall.
+#[cfg(windows)]
+pub fn uninstall_hooks() {
+    hook_installer::uninstall_for_installer_now();
 }
 
 pub fn run() {
@@ -490,6 +500,12 @@ pub fn run() {
             notice_sound::notices_sound_pick,
             #[cfg(windows)]
             notice_sound::notices_sound_read,
+            hook_installer::hooks_installer_status,
+            hook_installer::hooks_install,
+            hook_installer::hooks_uninstall,
+            hook_installer::hooks_sync_paths,
+            hook_installer::hooks_restore_prompt,
+            hook_installer::hooks_restore_answer,
             #[cfg(windows)]
             shelf::shelf_drag_out,
             #[cfg(windows)]
@@ -1263,6 +1279,17 @@ mod tests {
         // Only the notch decides for an agent.
         assert!(ok("notch", "notices_hook_answer") && !ok("settings", "notices_hook_answer") && !ok("taskbar", "notices_hook_answer"));
         assert!(ok("notch", "notices_hook_ack") && !ok("settings", "notices_hook_ack") && !ok("taskbar", "notices_hook_ack"));
+        // Settings installs and removes agent hooks; keeping them on this copy's path at start-up is the notch's.
+        for command in [
+            "hooks_installer_status",
+            "hooks_install",
+            "hooks_uninstall",
+            "hooks_restore_prompt",
+            "hooks_restore_answer",
+        ] {
+            assert!(ok("notch", command) && ok("settings", command) && !ok("taskbar", command), "{command}");
+        }
+        assert!(ok("notch", "hooks_sync_paths") && !ok("settings", "hooks_sync_paths") && !ok("taskbar", "hooks_sync_paths"));
         assert!(ok("taskbar", "notices_open_app") && ok("taskbar", "notices_copy_code") && !ok("taskbar", "notices_remove_windows"));
         // The detached timer window is the notch's: the bar's Timer shows no button for it.
         assert!(!ok("taskbar", "timer_window_open") && !ok("taskbar", "timer_window_close"));

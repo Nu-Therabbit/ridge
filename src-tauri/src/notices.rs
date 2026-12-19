@@ -49,6 +49,8 @@ pub struct NoticesState {
     /// The pipe server's generation; a watch so a waiting accept wakes when it changes.
     pipe_gen: watch::Sender<u64>,
     on: Mutex<Switches>,
+    cli_on: AtomicBool,
+    hooks_on: AtomicBool,
     status: Mutex<Status>,
     served: Arc<Served>,
 }
@@ -108,6 +110,8 @@ impl Default for NoticesState {
             awaiting_access: AtomicBool::new(false),
             pipe_gen: watch::channel(0).0,
             on: Mutex::default(),
+            cli_on: AtomicBool::new(false),
+            hooks_on: AtomicBool::new(false),
             status: Mutex::new(Status::default()),
             served: Arc::default(),
         }
@@ -122,15 +126,25 @@ pub struct Status {
     /// off | event-log | polling | failed
     mode: String,
     pipe: bool,
+    pipe_cli: bool,
+    pipe_hooks: bool,
     /// The ridge-notify channel could not be opened (no user id, or another program holds the name).
     pipe_failed: bool,
     /// The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change.
     counts: Option<BTreeMap<String, usize>>,
 }
 
+impl Status {
+    /// Which of the two the running channel serves.
+    fn serving(&mut self, cli: bool, hooks: bool) {
+        self.pipe_cli = self.pipe && cli;
+        self.pipe_hooks = self.pipe && hooks;
+    }
+}
+
 impl Default for Status {
     fn default() -> Self {
-        Status { access: "unspecified".into(), mode: "off".into(), pipe: false, pipe_failed: false, counts: None }
+        Status { access: "unspecified".into(), mode: "off".into(), pipe: false, pipe_cli: false, pipe_hooks: false, pipe_failed: false, counts: None }
     }
 }
 
@@ -337,6 +351,9 @@ pub fn notices_hook_answer(id: u64, answer: Option<HookAnswer>, state: State<'_,
 pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle, state: State<'_, NoticesState>) {
     let mut on = state.on.lock().unwrap();
     let to = Switches { windows, cli: pipe, hooks };
+    state.cli_on.store(to.cli, Ordering::SeqCst);
+    state.hooks_on.store(to.hooks, Ordering::SeqCst);
+    let switches_changed = on.cli != to.cli || on.hooks != to.hooks;
     if on.windows != windows {
         let generation = state.windows_gen.fetch_add(1, Ordering::SeqCst) + 1;
         if windows {
@@ -359,6 +376,8 @@ pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle,
         } else {
             set_status(&app, |s| (s.pipe, s.pipe_failed) = (false, false));
         }
+    } else if switches_changed {
+        set_status(&app, |_| {});
     }
     *on = to;
 }
@@ -367,7 +386,9 @@ pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle,
 /// Windows Settings (the settings page asks for this state when it opens).
 #[tauri::command]
 pub fn notices_status(app: AppHandle, state: State<'_, NoticesState>) -> Status {
+    let on = state.on.lock().unwrap().clone();
     let mut status = state.status.lock().unwrap().clone();
+    status.serving(on.cli, on.hooks);
     status.access = access().into();
     if status.access == "allowed" && state.awaiting_access.swap(false, Ordering::SeqCst) {
         start_if_on(&app);
@@ -427,6 +448,7 @@ fn set_status(app: &AppHandle, change: impl FnOnce(&mut Status)) {
     let state = app.state::<NoticesState>();
     let mut status = state.status.lock().unwrap();
     change(&mut status);
+    status.serving(state.cli_on.load(Ordering::SeqCst), state.hooks_on.load(Ordering::SeqCst));
     status.access = access().into();
     let _ = app.emit("notices://status", status.clone());
 }

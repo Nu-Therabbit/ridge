@@ -5,6 +5,8 @@ import { fade, pulse, springs } from "../../../design/motion";
 import { t } from "../../../i18n";
 import { systemDark } from "../../../notch/glass/media";
 import { systemControls, taskbar, type Hotspot } from "../../../platform/services";
+import { pollIntervalMs } from "../../../settings/resources";
+import { settings } from "../../../settings/store";
 import { privacy } from "../../privacy/store";
 import { inputLang, startInput } from "../input";
 import { methodShort, privacyParts, widgetWidth } from "../widgets";
@@ -355,12 +357,13 @@ function HotspotButton({ item, dragged, say }: { item: Omit<ItemProps, "onClick"
   const read = useCallback(() => taskbar.hotspot().then(setSpot, () => setSpot(null)), []);
   const [again, onEnter] = useWindowsRead(read, item.onEnter);
   const shown = barShown.use();
+  const everyMs = pollIntervalMs(HOTSPOT_EVERY, settings.use().resourceMode);
   const on = spot?.state === "on";
   useEffect(() => {
     if (!on || !shown) return;
-    const id = window.setInterval(again, HOTSPOT_EVERY);
+    const id = window.setInterval(again, everyMs);
     return () => window.clearInterval(id);
-  }, [on, shown, again]);
+  }, [on, shown, again, everyMs]);
   return (
     <Item
       {...item}

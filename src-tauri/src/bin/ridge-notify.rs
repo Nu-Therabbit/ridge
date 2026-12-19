@@ -12,6 +12,9 @@
 //! or exits 4 when no choice was made (timed out, closed, Ridge quit).
 
 #[cfg(windows)]
+#[path = "../hook_agent.rs"]
+mod hook_agent;
+#[cfg(windows)]
 #[path = "../hook_claude.rs"]
 mod hook_claude;
 #[cfg(windows)]
@@ -336,18 +339,23 @@ fn run_hook_with(
     limit: usize,
     send_fn: impl FnOnce(&Request, Duration) -> Result<Option<Reply>, u8>,
 ) -> Option<String> {
-    if agent != hook_claude::AGENT {
+    if !hook_claude::is_supported_agent(agent) {
         return None;
     }
+    let quiet = hook_claude::quiet_reply(agent, event);
+    let finish = |out: Option<String>| out.or_else(|| quiet.map(str::to_owned));
+
     let prepared = match read_hook_stdin_from(reader, limit) {
-        StdinRead::Ok(raw) => hook_claude::prepare(&raw, event, timeout)?,
-        StdinRead::TooLarge => hook_claude::oversized_stdin_notice(event, timeout),
-        StdinRead::Invalid => return None,
+        StdinRead::Ok(raw) => match hook_claude::prepare_for_agent(agent, &raw, event, timeout) {
+            Some(p) => p,
+            None => return finish(None),
+        },
+        StdinRead::TooLarge => hook_claude::oversized_stdin_notice_for(agent, event, timeout),
+        StdinRead::Invalid => return finish(None),
     };
     let wait = if prepared.request.hook.as_ref().is_some_and(|h| h.notify_only) { 3 } else { timeout };
     let reply = send_fn(&prepared.request, Duration::from_secs(wait)).ok().flatten();
-    let json = hook_claude::format_reply(&prepared.context, reply)?;
-    serde_json::to_string(&json).ok()
+    finish(hook_claude::format_reply(&prepared.context, reply).and_then(|json| serde_json::to_string(&json).ok()))
 }
 
 #[cfg(windows)]
@@ -820,5 +828,21 @@ mod tests {
         let h = sent.expect("fallback notice_only should be sent").hook.unwrap();
         assert!(h.notify_only);
         assert_eq!(h.event["kind"], "notice_only");
+    }
+
+    #[test]
+    fn antigravity_outputs_what_it_can_read_when_ridge_is_closed() {
+        for (event, expected) in [("Stop", Some(r#"{"decision":"stop"}"#)), ("PreToolUse", None), ("PreInvocation", Some("{}"))] {
+            let mut stdin = std::io::Cursor::new(br#"{"toolCall":{"name":"run_command"}}"#.to_vec());
+            let out = run_hook_with("antigravity", Some(event), 10, &mut stdin, 4096, |_, _| Err(3));
+            assert_eq!(out.as_deref(), expected, "{event}");
+        }
+    }
+
+    #[test]
+    fn antigravity_outputs_empty_json_when_closed() {
+        let mut stdin = std::io::Cursor::new(br#"{"session_id":"a1"}"#);
+        let out = run_hook_with("antigravity", Some("SessionStart"), 10, &mut stdin, 4096, |_, _| Err(3));
+        assert_eq!(out.as_deref(), Some("{}"));
     }
 }

@@ -1,15 +1,12 @@
-import { useRef, useState } from "react";
-import { Reorder } from "motion/react";
-import { Check, DotsSixVertical, PencilSimple } from "../../ui/iconset";
-import { springs } from "../../design/motion";
 import type { SecretName, UsageId } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
 import { BrandLogo, brandName } from "../../ui/brands";
-import { Group, Row, Switch, TextField } from "../../ui/controls";
+import { Group, Row, Switch } from "../../ui/controls";
 import { t } from "../../i18n";
 import { SecretRow } from "../settings/SettingsView";
 import { NAME_MAX } from "./cards";
 import { ForecastSettings } from "./ForecastSettings";
+import { ProviderList } from "./ProviderList";
 import { CustomSettings } from "./custom/CustomSettings";
 import { refreshUsage } from "./store";
 
@@ -37,14 +34,6 @@ const keyHints: Partial<Record<UsageId, string>> = {
 export function UsageSettings() {
   const s = settings.use();
   const { order, names } = s.aiUsage;
-  const [dragging, setDragging] = useState<UsageId | null>(null);
-  const [renaming, setRenaming] = useState<UsageId | null>(null);
-  const [draft, setDraft] = useState("");
-  // While dragging, the order lives here and is saved once on drop, not on every step.
-  const [moving, setMovingState] = useState<UsageId[] | null>(null);
-  const movingRef = useRef<UsageId[] | null>(null);
-  const setMoving = (next: UsageId[] | null) => setMovingState((movingRef.current = next));
-  const shown = moving ?? order;
   const keyed = order.filter((id) => keys[id] && s.usage[id]);
 
   const saveOrder = (next: UsageId[]) => updateSettings((cur) => ({ aiUsage: { ...cur.aiUsage, order: next } }));
@@ -57,89 +46,43 @@ export function UsageSettings() {
     saveOrder(next);
   };
 
-  const commit = () => {
-    if (!renaming) return;
-    const name = draft.trim().slice(0, NAME_MAX);
+  const rename = (id: UsageId, raw: string) => {
+    const name = raw.trim().slice(0, NAME_MAX);
     updateSettings((cur) => {
       const next = { ...cur.aiUsage.names };
-      if (name && name !== brandName[renaming]) next[renaming] = name;
-      else delete next[renaming];
+      if (name && name !== brandName[id]) next[id] = name;
+      else delete next[id];
       return { aiUsage: { ...cur.aiUsage, names: next } };
     });
-    setRenaming(null);
   };
 
   return (
     <>
       <Group title={t("AI-Nutzung")} id="settings-usage">
-        <Reorder.Group as="div" axis="y" values={shown} onReorder={(next: UsageId[]) => setMoving(next)} className="divide-y divide-separator">
-          {shown.map((id) => {
+        <ProviderList
+          items={order.map((id) => {
             const on = s.usage[id];
-            return (
-              <Reorder.Item
-                key={id}
-                value={id}
-                as="div"
-                transition={springs.snappy}
-                onDragStart={() => setDragging(id)}
-                onDragEnd={() => {
-                  setDragging(null);
-                  if (movingRef.current) saveOrder(movingRef.current);
-                  setMoving(null);
-                }}
-                whileDrag={{ scale: 1.02 }}
-                // Alt+Up / Alt+Down on the row, or on any control in it, moves the card one place.
-                tabIndex={0}
-                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                onKeyDown={(e) => {
-                  if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-                  e.preventDefault();
-                  move(id, e.key === "ArrowUp" ? -1 : 1);
-                }}
-                className={`group relative flex min-h-11 cursor-grab items-center gap-2.5 px-3 py-1.5 outline-none focus-visible:bg-fill-2 active:cursor-grabbing ${
-                  dragging === id ? "z-10 rounded-[10px] bg-elevated shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level4 m3-dragged" : ""
-                }`}
-              >
-                <span title={t("Ziehen oder Alt+Pfeil hoch/runter zum Verschieben")} className="-ms-1 shrink-0">
-                  <DotsSixVertical size={13} weight="bold" className="text-label-4 transition-colors group-hover:text-label-3" />
-                </span>
-                <BrandLogo id={id} size={14} className={`shrink-0 ${on ? "text-label-2" : "text-label-4"}`} />
-                <div className="min-w-0 flex-1 select-none">
-                  {renaming === id ? (
-                    <div
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        // Inside the field: Escape keeps the old name, Alt+arrows do not move the card.
-                        e.stopPropagation();
-                        if (e.key === "Escape") setRenaming(null);
-                      }}
-                    >
-                      <TextField autoFocus value={draft} onChange={setDraft} onSubmit={commit} placeholder={brandName[id]} width="w-40" />
-                    </div>
-                  ) : (
-                    <div className={`truncate text-body ${on ? "text-label" : "text-label-3"}`}>{names[id] || brandName[id]}</div>
-                  )}
-                  <div className="truncate text-caption text-label-3">{[names[id] && brandName[id], t(hints[id])].filter(Boolean).join(" · ")}</div>
-                </div>
-                <div className="flex items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
-                  <button
-                    aria-label={renaming === id ? t("Sichern") : t("Umbenennen")}
-                    title={renaming === id ? t("Sichern") : t("Umbenennen")}
-                    onClick={() => {
-                      if (renaming === id) return commit();
-                      setDraft(names[id] ?? "");
-                      setRenaming(id);
-                    }}
-                    className={`pressable flex size-6 items-center justify-center rounded-full text-label-3 hover:text-label-2 ${renaming === id ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
-                  >
-                    {renaming === id ? <Check size={12} weight="bold" /> : <PencilSimple size={12} weight="bold" />}
-                  </button>
-                  <Switch label={names[id] || brandName[id]} checked={on} onChange={(v) => updateSettings((cur) => ({ usage: { ...cur.usage, [id]: v } }))} />
-                </div>
-              </Reorder.Item>
-            );
+            return {
+              id,
+              name: names[id] || brandName[id],
+              renameInitial: names[id] ?? "",
+              placeholder: brandName[id],
+              hint: [names[id] && brandName[id], t(hints[id])].filter(Boolean).join(" · "),
+              icon: <BrandLogo id={id} size={14} className={`shrink-0 ${on ? "text-label-2" : "text-label-4"}`} />,
+              dim: !on,
+              trailing: (
+                <Switch
+                  label={names[id] || brandName[id]}
+                  checked={on}
+                  onChange={(v) => updateSettings((cur) => ({ usage: { ...cur.usage, [id]: v } }))}
+                />
+              ),
+            };
           })}
-        </Reorder.Group>
+          onReorder={(ids) => saveOrder(ids as UsageId[])}
+          onMove={(id, by) => move(id as UsageId, by)}
+          onRename={(id, name) => rename(id as UsageId, name)}
+        />
         <Row icon="cloud"
           label={
             <span className="flex items-center gap-2 text-label-3">

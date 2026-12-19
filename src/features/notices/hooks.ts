@@ -79,6 +79,7 @@ export type ParsedHook =
 
 export interface HookVisibility {
   hooksOn: boolean;
+  codexApprovals: boolean;
   windowHidden: boolean;
   screenHide: boolean;
   focusLine: boolean;
@@ -292,9 +293,11 @@ export function canShowHookRequest(ctx: HookVisibility): boolean {
   return ctx.hooksOn && !ctx.windowHidden && !ctx.screenHide && !ctx.focusLine && !ctx.passthrough && !ctx.fullscreen && !ctx.presenting && !ctx.screenSharing && !ctx.locked;
 }
 
-/** Whether an already-displayed hook request must be handed back to the agent at once. */
-export function shouldHandBackHook(ctx: HookVisibility): boolean {
-  return !canShowHookRequest(ctx);
+/** Whether a specific hook request (e.g. Codex approval gated by `codexApprovals`) can be shown on the notch. */
+export function canShowHookRequestFor(ctx: HookVisibility, req: Pick<HookRequest, "agent" | "kind">): boolean {
+  if (!canShowHookRequest(ctx)) return false;
+  if (req.agent === "codex" && req.kind === "approval" && !ctx.codexApprovals) return false;
+  return true;
 }
 
 /** Whether a transient hook notice (`hookPop`) must be hidden or dismissed. */
@@ -357,6 +360,5 @@ export function shouldSuppressHookNotice(notice: HookNoticeItem, requests: HookR
 /** Computes which requests to hand back when visibility/privacy rules change. */
 export function collectHandBackIds(ctx: HookVisibility, requests: HookRequest[]): { clearAll: boolean; handBackIds: number[] } {
   if (!ctx.hooksOn) return { clearAll: true, handBackIds: [] };
-  if (shouldHandBackHook(ctx)) return { clearAll: false, handBackIds: requests.map((r) => r.id) };
-  return { clearAll: false, handBackIds: [] };
+  return { clearAll: false, handBackIds: requests.filter((r) => !canShowHookRequestFor(ctx, r)).map((r) => r.id) };
 }

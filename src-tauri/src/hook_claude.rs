@@ -1,12 +1,14 @@
-//! Claude Code hook payload reduction and reply formatting for `ridge-notify hook claude-code`.
+//! Hook payload reduction and reply formatting for `ridge-notify hook <agent>` (Claude Code, Codex, Antigravity, Cursor).
+//! What each agent's events mean follows BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck),
+//! src/BrimDeck.Core/Agents/AgentHook.cs (commit 8a7ba429). Copyright the BrimDeck authors; modified for Ridge.
 
 use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
+use crate::hook_agent::AgentId;
 use crate::notify_wire::{self, Decision, Hook, Reply, Request};
 
-pub const AGENT: &str = "claude-code";
 /// 8 MiB cap on stdin so huge file-write payloads parse without risking OOM.
 pub const MAX_STDIN: usize = 8 * 1024 * 1024;
 const MAX_PREVIEW_CHARS: usize = 4_000;
@@ -35,15 +37,20 @@ pub struct Prepared {
     pub context: ReplyContext,
 }
 
-fn hook_request(timeout: u64, notify_only: bool, event: Value) -> Request {
-    Request {
-        hook: Some(Hook {
-            agent: AGENT.into(),
-            timeout,
-            notify_only,
-            event,
-        }),
-        ..Default::default()
+pub fn is_supported_agent(agent: &str) -> bool {
+    AgentId::parse(agent).is_some()
+}
+
+/// What the agent reads from a hook that decides nothing. Antigravity wants JSON, and a decision that lets its loop end
+/// on Stop; before a tool runs it reads what is printed as a decision, so nothing is. The others want silence.
+pub fn quiet_reply(agent: &str, event: Option<&str>) -> Option<&'static str> {
+    if AgentId::parse(agent) != Some(AgentId::Antigravity) {
+        return None;
+    }
+    match event.map(str::trim) {
+        Some("PreToolUse" | "pre_tool_execution") => None,
+        Some("Stop") => Some(r#"{"decision":"stop"}"#),
+        _ => Some("{}"),
     }
 }
 
@@ -98,31 +105,92 @@ fn bound_opt(value: Option<&str>, max_chars: usize) -> Option<String> {
     value.map(|v| truncate_chars(v, max_chars).0)
 }
 
-pub fn oversized_stdin_notice(event_override: Option<&str>, timeout: u64) -> Prepared {
-    let title = if event_override.map(str::trim) == Some("PermissionRequest") {
-        "Claude Code needs approval"
-    } else {
-        "Claude Code needs attention"
-    };
-    notice_only(None, None, "hook", title, "Hook payload exceeded 8 MiB — answer in Claude Code", timeout)
+/// One hook call: who makes it, about which session, and how long it may wait.
+#[derive(Clone, Copy)]
+struct Turn<'a> {
+    agent: AgentId,
+    session_id: Option<&'a str>,
+    cwd: Option<&'a str>,
+    timeout: u64,
 }
 
-fn notice_only(session_id: Option<&str>, cwd: Option<&str>, tool: &str, title: &str, body: &str, timeout: u64) -> Prepared {
-    let (short_tool, _) = truncate_chars(tool, MAX_TOOL_CHARS);
-    let (short_title, _) = truncate_chars(title, 120);
-    let (short_body, _) = truncate_chars(body, MAX_NOTICE_CHARS);
-    let event = json!({
-        "kind": "notice_only",
-        "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
-        "cwd": bound_opt(cwd, MAX_CWD_CHARS),
-        "tool": short_tool,
-        "title": short_title,
-        "body": short_body,
-    });
-    Prepared {
-        request: hook_request(timeout.min(10).max(1), true, event),
-        context: ReplyContext::NotifyOnly,
+impl Turn<'_> {
+    fn session(&self) -> Option<String> {
+        bound_opt(self.session_id, MAX_SESSION_ID_CHARS)
     }
+
+    fn folder(&self) -> Option<String> {
+        bound_opt(self.cwd, MAX_CWD_CHARS)
+    }
+
+    fn request(&self, timeout: u64, notify_only: bool, event: Value) -> Request {
+        Request {
+            hook: Some(Hook {
+                agent: self.agent.cli_agent().into(),
+                timeout,
+                notify_only,
+                event,
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// A message the agent does not wait on.
+    fn tell(&self, event: Value) -> Prepared {
+        Prepared {
+            request: self.request(self.timeout.clamp(1, 10), true, event),
+            context: ReplyContext::NotifyOnly,
+        }
+    }
+
+    fn state(&self, event_name: &str, phase: &str, tool: Option<&str>) -> Prepared {
+        self.tell(json!({
+            "kind": "state",
+            "event": event_name,
+            "sessionId": self.session(),
+            "cwd": self.folder(),
+            "phase": phase,
+            "tool": tool.map(|t| truncate_chars(t, MAX_TOOL_CHARS).0),
+        }))
+    }
+
+    fn notice(&self, event_name: &str, title: &str, body: &str) -> Prepared {
+        self.tell(json!({
+            "kind": "notice",
+            "event": event_name,
+            "sessionId": self.session(),
+            "cwd": self.folder(),
+            "title": truncate_chars(title, 120).0,
+            "body": truncate_chars(body, MAX_NOTICE_CHARS).0,
+        }))
+    }
+
+    /// Something to answer in the agent itself.
+    fn notice_only(&self, tool: &str, title: &str, body: &str) -> Prepared {
+        self.tell(json!({
+            "kind": "notice_only",
+            "sessionId": self.session(),
+            "cwd": self.folder(),
+            "tool": truncate_chars(tool, MAX_TOOL_CHARS).0,
+            "title": truncate_chars(title, 120).0,
+            "body": truncate_chars(body, MAX_NOTICE_CHARS).0,
+        }))
+    }
+}
+
+pub fn oversized_stdin_notice_for(agent: &str, event_override: Option<&str>, timeout: u64) -> Prepared {
+    let agent = AgentId::parse(agent).unwrap_or(AgentId::Claude);
+    let label = agent.name();
+    let title = if event_override.map(str::trim) == Some("PermissionRequest") {
+        format!("{label} needs approval")
+    } else {
+        format!("{label} needs attention")
+    };
+    Turn { agent, session_id: None, cwd: None, timeout }.notice_only(
+        "hook",
+        &title,
+        &format!("Hook payload exceeded 8 MiB — answer in {label}"),
+    )
 }
 
 fn destination_label(obj: &Map<String, Value>) -> Result<Option<&'static str>, ()> {
@@ -409,12 +477,7 @@ fn extract_preview_and_extra(tool: &str, input: &Map<String, Value>, consumed: &
     (primary, extra)
 }
 
-fn prepare_question(
-    input: &Map<String, Value>,
-    session_id: Option<&str>,
-    cwd: Option<&str>,
-    timeout: u64,
-) -> Option<Prepared> {
+fn prepare_question(input: &Map<String, Value>, turn: Turn) -> Option<Prepared> {
     let original_questions = input.get("questions")?.clone();
     let arr = original_questions.as_array()?;
     if arr.is_empty() {
@@ -477,13 +540,13 @@ fn prepare_question(
             })
         })
         .collect();
-    let req = hook_request(
-        timeout,
+    let req = turn.request(
+        turn.timeout,
         false,
         json!({
             "kind": "question",
-            "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
-            "cwd": bound_opt(cwd, MAX_CWD_CHARS),
+            "sessionId": turn.session(),
+            "cwd": turn.folder(),
             "tool": "AskUserQuestion",
             "questions": qs,
             "shortened": false,
@@ -496,28 +559,21 @@ fn prepare_question(
         });
     }
 
-    Some(notice_only(
-        session_id,
-        cwd,
+    let label = turn.agent.name();
+    Some(turn.notice_only(
         "AskUserQuestion",
-        "Claude Code has a question",
-        "Question is too large to show in full — answer in Claude Code",
-        timeout,
+        &format!("{label} has a question"),
+        &format!("Question is too large to show in full — answer in {label}"),
     ))
 }
 
-fn prepare_approval(
-    obj: &Map<String, Value>,
-    session_id: Option<&str>,
-    cwd: Option<&str>,
-    timeout: u64,
-) -> Option<Prepared> {
+fn prepare_approval(obj: &Map<String, Value>, turn: Turn) -> Option<Prepared> {
     let tool = opt_str(obj, "tool_name")?;
     let raw_tool_input = obj.get("tool_input").cloned();
     let input = raw_tool_input.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
 
     if tool == "AskUserQuestion" {
-        return prepare_question(&input, session_id, cwd, timeout);
+        return prepare_question(&input, turn);
     }
 
     let mut consumed = HashSet::new();
@@ -569,8 +625,8 @@ fn prepare_approval(
         })
         .unwrap_or_default();
 
-    let bounded_session = bound_opt(session_id, MAX_SESSION_ID_CHARS);
-    let bounded_cwd = bound_opt(cwd, MAX_CWD_CHARS);
+    let bounded_session = turn.session();
+    let bounded_cwd = turn.folder();
 
     let build_request = |cur_preview: Option<&str>, is_shortened: bool, with_suggestions: bool| {
         let suggestions_meta: Vec<Value> = if !is_shortened && with_suggestions {
@@ -582,8 +638,8 @@ fn prepare_approval(
         } else {
             Vec::new()
         };
-        hook_request(
-            timeout,
+        turn.request(
+            turn.timeout,
             false,
             json!({
                 "kind": "approval",
@@ -634,13 +690,11 @@ fn prepare_approval(
         }
     }
 
-    Some(notice_only(
-        session_id,
-        cwd,
+    let label = turn.agent.name();
+    Some(turn.notice_only(
         tool,
-        "Claude Code needs approval",
-        "Request is too large to show in full — answer in Claude Code",
-        timeout,
+        &format!("{label} needs approval"),
+        &format!("Request is too large to show in full — answer in {label}"),
     ))
 }
 
@@ -649,33 +703,34 @@ fn prepare_approval(
 pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> Option<Prepared> {
     let value: Value = serde_json::from_str(stdin_json).ok()?;
     let obj = value.as_object()?;
+    // Cursor runs Claude Code's hooks too; only Cursor's own hooks report its sessions.
+    if obj.contains_key("cursor_version") {
+        return None;
+    }
     let event_name = event_override
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| opt_str(obj, "hook_event_name"))?;
-    let session_id = opt_str(obj, "session_id");
-    let cwd = opt_str(obj, "cwd");
+    let turn = Turn {
+        agent: AgentId::Claude,
+        session_id: opt_str(obj, "session_id"),
+        cwd: opt_str(obj, "cwd"),
+        timeout,
+    };
 
     match event_name {
-        "PermissionRequest" => prepare_approval(obj, session_id, cwd, timeout),
-        "Stop" | "SubagentStop" => {
+        "PermissionRequest" => prepare_approval(obj, turn),
+        "Stop" | "SubagentStop" | "StopFailure" => {
             let raw_msg = opt_str(obj, "last_assistant_message")
                 .or_else(|| opt_str(obj, "message"))
-                .unwrap_or("Turn complete");
-            let (body, _) = truncate_chars(raw_msg, MAX_NOTICE_CHARS);
-            let title = if event_name == "SubagentStop" { "Claude Code subagent finished" } else { "Claude Code finished" };
-            let event = json!({
-                "kind": "notice",
-                "event": event_name,
-                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
-                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
-                "title": title,
-                "body": body,
-            });
-            Some(Prepared {
-                request: hook_request(timeout.min(10).max(1), true, event),
-                context: ReplyContext::NotifyOnly,
-            })
+                .or_else(|| opt_str(obj, "error"))
+                .unwrap_or(if event_name == "StopFailure" { "Turn failed" } else { "Turn complete" });
+            let title = match event_name {
+                "SubagentStop" => "Claude Code subagent finished",
+                "StopFailure" => "Claude Code failed",
+                _ => "Claude Code finished",
+            };
+            Some(turn.notice(event_name, title, raw_msg))
         }
         "Notification" => {
             let title = opt_str(obj, "title").unwrap_or("Claude Code");
@@ -686,15 +741,12 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
                 "kind": "notice",
                 "event": "Notification",
                 "notificationType": opt_str(obj, "notification_type"),
-                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
-                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
+                "sessionId": turn.session(),
+                "cwd": turn.folder(),
                 "title": title,
                 "body": body,
             });
-            Some(Prepared {
-                request: hook_request(timeout.min(10).max(1), true, event),
-                context: ReplyContext::NotifyOnly,
-            })
+            Some(turn.tell(event))
         }
         "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "SessionEnd" => {
             let phase = match event_name {
@@ -704,22 +756,173 @@ pub fn prepare(stdin_json: &str, event_override: Option<&str>, timeout: u64) -> 
             };
             let tool = (event_name == "PreToolUse")
                 .then(|| opt_str(obj, "tool_name"))
-                .flatten()
-                .map(|t| truncate_chars(t, MAX_TOOL_CHARS).0);
-            let event = json!({
-                "kind": "state",
-                "event": event_name,
-                "sessionId": bound_opt(session_id, MAX_SESSION_ID_CHARS),
-                "cwd": bound_opt(cwd, MAX_CWD_CHARS),
-                "phase": phase,
-                "tool": tool,
-            });
-            Some(Prepared {
-                request: hook_request(timeout.min(10).max(1), true, event),
-                context: ReplyContext::NotifyOnly,
-            })
+                .flatten();
+            Some(turn.state(event_name, phase, tool))
         }
         _ => None,
+    }
+}
+
+fn codex_synthetic_turn(obj: &Map<String, Value>, cwd: Option<&str>) -> bool {
+    if opt_str(obj, "source") == Some("fork") {
+        return true;
+    }
+    let has_transcript = opt_str(obj, "transcript_path").is_some();
+    if has_transcript {
+        return false;
+    }
+    let prompt_app = opt_str(obj, "prompt")
+        .or_else(|| opt_str(obj, "message"))
+        .is_some_and(|p| p.starts_with("This is an app-generated request"));
+    let project_memories = opt_str(obj, "project").is_some_and(|p| p == "memories")
+        || cwd.is_some_and(|c| c.trim_end_matches(['\\', '/']).ends_with("memories"));
+    prompt_app || project_memories
+}
+
+fn prepare_codex(obj: &Map<String, Value>, event_name: &str, turn: Turn) -> Option<Prepared> {
+    if codex_synthetic_turn(obj, turn.cwd) {
+        return None;
+    }
+    match event_name {
+        "SessionStart" => Some(turn.state(event_name, "idle", None)),
+        "UserPromptSubmit" | "PostToolUse" => Some(turn.state(event_name, "working", opt_str(obj, "tool_name"))),
+        "SessionEnd" => Some(turn.state(event_name, "stopped", None)),
+        "Interrupt" => Some(turn.state(event_name, "idle", None)),
+        "Stop" => {
+            let body = opt_str(obj, "last_assistant_message")
+                .or_else(|| opt_str(obj, "message"))
+                .unwrap_or("Turn complete");
+            Some(turn.notice("Stop", "Codex finished", body))
+        }
+        "PreToolUse" if opt_str(obj, "tool_name") == Some("request_user_input") => {
+            Some(turn.notice_only("request_user_input", "Codex has a question", "Answer in Codex"))
+        }
+        "PermissionRequest" => {
+            let mut prep = prepare_approval(obj, turn)?;
+            if let Some(ev) = prep.request.hook.as_mut().and_then(|h| h.event.as_object_mut()) {
+                ev.insert("suggestions".into(), json!([]));
+            }
+            if let ReplyContext::Approval { suggestions, .. } = &mut prep.context {
+                suggestions.clear();
+            }
+            Some(prep)
+        }
+        _ => None,
+    }
+}
+
+fn antigravity_tool_name<'a>(obj: &'a Map<String, Value>) -> Option<&'a str> {
+    opt_str(obj, "tool_name")
+        .or_else(|| opt_str(obj, "toolName"))
+        .or_else(|| obj.get("tool_call").and_then(Value::as_object).and_then(|m| opt_str(m, "name")))
+        .or_else(|| obj.get("toolCall").and_then(Value::as_object).and_then(|m| opt_str(m, "name")))
+}
+
+fn prepare_antigravity(obj: &Map<String, Value>, event_name: &str, turn: Turn) -> Option<Prepared> {
+    match event_name {
+        "SessionStart" => Some(turn.state(event_name, "idle", None)),
+        "UserPromptSubmit" | "PreInvocation" | "PostToolUse" | "post_tool_execution" => Some(turn.state(event_name, "working", antigravity_tool_name(obj))),
+        "PreToolUse" | "pre_tool_execution" => {
+            let tool = antigravity_tool_name(obj);
+            if tool == Some("ask_question") {
+                Some(turn.notice_only("ask_question", "Antigravity has a question", "Answer in Antigravity"))
+            } else {
+                Some(turn.state(event_name, "working", tool))
+            }
+        }
+        "Stop" => {
+            // The reason comes as an enum's name ("USER_CANCELED") or in lower case ("error"), by the version.
+            let reason: String = opt_str(obj, "terminationReason")
+                .or_else(|| opt_str(obj, "termination_reason"))
+                .unwrap_or("")
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            if reason == "usercanceled" {
+                return Some(turn.state("Stop", "idle", None));
+            }
+            let fully_idle = obj.get("fullyIdle").or_else(|| obj.get("fully_idle")).and_then(Value::as_bool);
+            let continuation = obj
+                .get("continuationActive")
+                .or_else(|| obj.get("continuation_active"))
+                .and_then(Value::as_bool);
+            let not_idle = fully_idle == Some(false) || continuation == Some(true);
+            if not_idle {
+                return Some(turn.state("Stop", "working", None));
+            }
+            let error = opt_str(obj, "error");
+            if reason == "error" || error.is_some() {
+                let body = error.unwrap_or("Turn failed");
+                return Some(turn.notice("StopFailure", "Antigravity failed", body));
+            }
+            let body = opt_str(obj, "last_assistant_message")
+                .or_else(|| opt_str(obj, "message"))
+                .unwrap_or("Turn complete");
+            Some(turn.notice("Stop", "Antigravity finished", body))
+        }
+        _ => None,
+    }
+}
+
+fn prepare_cursor(obj: &Map<String, Value>, event_name: &str, turn: Turn) -> Option<Prepared> {
+    match event_name {
+        "sessionStart" => Some(turn.state(event_name, "idle", None)),
+        "beforeSubmitPrompt" | "postToolUse" => Some(turn.state(event_name, "working", opt_str(obj, "tool_name"))),
+        "stop" => {
+            let status = opt_str(obj, "status");
+            if status == Some("aborted") {
+                return Some(turn.state("stop", "idle", None));
+            }
+            let said = opt_str(obj, "last_assistant_message").or_else(|| opt_str(obj, "message"));
+            let (event, title, body) = if status == Some("error") {
+                ("StopFailure", "Cursor failed", opt_str(obj, "error").or(said).unwrap_or("Turn failed"))
+            } else {
+                ("Stop", "Cursor finished", said.unwrap_or("Turn complete"))
+            };
+            Some(turn.notice(event, title, body))
+        }
+        "sessionEnd" => Some(turn.state(event_name, "stopped", None)),
+        _ => None,
+    }
+}
+
+/// Reduces a hook stdin payload for any supported agent (`claude-code`, `codex`, `antigravity`, `cursor`).
+pub fn prepare_for_agent(agent: &str, stdin_json: &str, event_override: Option<&str>, timeout: u64) -> Option<Prepared> {
+    let agent = AgentId::parse(agent)?;
+    if agent == AgentId::Claude {
+        return prepare(stdin_json, event_override, timeout);
+    }
+    let value: Value = serde_json::from_str(stdin_json).ok()?;
+    let obj = value.as_object()?;
+    if agent != AgentId::Cursor && obj.contains_key("cursor_version") {
+        return None;
+    }
+    let event_name = event_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| opt_str(obj, "hook_event_name"))
+        .or_else(|| opt_str(obj, "event"))?;
+    let session_id = opt_str(obj, "session_id")
+        .or_else(|| opt_str(obj, "conversation_id"))
+        .or_else(|| opt_str(obj, "conversationId"));
+    // Cursor names the workspace's folders workspace_roots, Antigravity workspacePaths.
+    let cwd = opt_str(obj, "cwd")
+        .or_else(|| opt_str(obj, "workspace_root"))
+        .or_else(|| opt_str(obj, "workspaceRoot"))
+        .or_else(|| {
+            ["workspace_roots", "workspacePaths"]
+                .iter()
+                .find_map(|key| obj.get(*key)?.as_array()?.first()?.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        });
+    let turn = Turn { agent, session_id, cwd, timeout };
+    match agent {
+        AgentId::Claude => None,
+        AgentId::Codex => prepare_codex(obj, event_name, turn),
+        AgentId::Antigravity => prepare_antigravity(obj, event_name, turn),
+        AgentId::Cursor => prepare_cursor(obj, event_name, turn),
     }
 }
 
@@ -1071,7 +1274,8 @@ mod tests {
             assert!(notify_wire::encode(&prep.request).is_some(), "{ev} must fit MAX_FRAME");
         }
 
-        let no = notice_only(Some(&huge), Some(&huge), &huge, &huge, &huge, 5);
+        let turn = Turn { agent: AgentId::Claude, session_id: Some(&huge), cwd: Some(&huge), timeout: 5 };
+        let no = turn.notice_only(&huge, &huge, &huge);
         assert!(notify_wire::encode(&no.request).is_some(), "notice_only must fit MAX_FRAME");
     }
 
@@ -1420,5 +1624,116 @@ mod tests {
         let prep_huge = prepare(&huge_extra, None, 1800).unwrap();
         assert!(prep_huge.request.hook.unwrap().notify_only);
         assert_eq!(prep_huge.context, ReplyContext::NotifyOnly);
+    }
+
+    #[test]
+    fn codex_skips_synthetic_turns_and_handles_question_reminder_and_approval() {
+        assert!(prepare_for_agent("codex", r#"{"source":"fork","session_id":"s1"}"#, Some("SessionStart"), 10).is_none());
+        assert!(prepare_for_agent("codex", r#"{"prompt":"This is an app-generated request: title","session_id":"s1"}"#, Some("UserPromptSubmit"), 10).is_none());
+        assert!(prepare_for_agent("codex", r#"{"project":"memories","session_id":"s1"}"#, Some("UserPromptSubmit"), 10).is_none());
+
+        let q = prepare_for_agent("codex", r#"{"tool_name":"request_user_input","session_id":"s1"}"#, Some("PreToolUse"), 10).unwrap();
+        let qh = q.request.hook.unwrap();
+        assert_eq!(qh.agent, "codex");
+        assert!(qh.notify_only);
+        assert_eq!(qh.event["title"], "Codex has a question");
+
+        let a = prepare_for_agent(
+            "codex",
+            r#"{"tool_name":"Bash","tool_input":{"command":"cargo test"},"permission_suggestions":[{"type":"addRules"}],"session_id":"s1"}"#,
+            Some("PermissionRequest"),
+            1800,
+        )
+        .unwrap();
+        let ah = a.request.hook.unwrap();
+        assert_eq!(ah.agent, "codex");
+        assert!(!ah.notify_only);
+        assert_eq!(ah.event["suggestions"], json!([]));
+        let reply = format_reply(
+            &a.context,
+            Some(Reply {
+                result: "answered".into(),
+                reason: None,
+                choice: None,
+                hook: Some(HookAnswer { decision: Decision::Allow, option: None, reason: None, answers: Vec::new() }),
+            }),
+        )
+        .unwrap();
+        assert_eq!(reply["hookSpecificOutput"]["decision"]["behavior"], "allow");
+    }
+
+    #[test]
+    fn a_turn_that_was_cancelled_or_failed_is_not_reported_as_finished() {
+        let told = |agent: &str, payload: &str, event: &str| {
+            let hook = prepare_for_agent(agent, payload, Some(event), 10).unwrap().request.hook.unwrap();
+            let text = |key: &str| hook.event[key].as_str().unwrap_or("").to_owned();
+            (text("kind"), text("event"), text("title"), text("body"))
+        };
+        let (kind, ..) = told("antigravity", r#"{"terminationReason":"USER_CANCELED"}"#, "Stop");
+        assert_eq!(kind, "state");
+        for reason in ["ERROR", "error"] {
+            let (_, event, title, body) = told("antigravity", &format!(r#"{{"terminationReason":"{reason}","error":"quota"}}"#), "Stop");
+            assert_eq!((event.as_str(), title.as_str(), body.as_str()), ("StopFailure", "Antigravity failed", "quota"));
+        }
+        let (_, event, title, _) = told("cursor", r#"{"status":"error"}"#, "stop");
+        assert_eq!((event.as_str(), title.as_str()), ("StopFailure", "Cursor failed"));
+    }
+
+    #[test]
+    fn a_cursor_session_running_claude_hooks_is_left_to_cursors_own() {
+        let payload = r#"{"cursor_version":"3.0","session_id":"c1","tool_name":"Bash","tool_input":{"command":"ls"}}"#;
+        for (agent, event) in [("claude-code", "Stop"), ("claude-code", "PermissionRequest"), ("codex", "Stop")] {
+            assert!(prepare_for_agent(agent, payload, Some(event), 10).is_none(), "{agent} {event}");
+        }
+        assert!(prepare_for_agent("cursor", payload, Some("stop"), 10).is_some());
+    }
+
+    #[test]
+    fn the_folder_is_read_from_each_agents_workspace_list() {
+        for (agent, payload, event) in [
+            ("cursor", r#"{"workspace_roots":["E:\\Dev\\Ridge"]}"#, "sessionStart"),
+            ("antigravity", r#"{"workspacePaths":["E:\\Dev\\Ridge"]}"#, "SessionStart"),
+        ] {
+            let hook = prepare_for_agent(agent, payload, Some(event), 10).unwrap().request.hook.unwrap();
+            assert_eq!(hook.event["cwd"], r"E:\Dev\Ridge", "{agent}");
+        }
+    }
+
+    #[test]
+    fn an_oversized_codex_approval_names_codex() {
+        let payload = json!({ "tool_name": "shell", "tool_input": { "command": "x".repeat(300_000) } }).to_string();
+        let hook = prepare_for_agent("codex", &payload, Some("PermissionRequest"), 10).unwrap().request.hook.unwrap();
+        assert_eq!(hook.event["title"], "Codex needs approval");
+        assert_eq!(hook.event["body"], "Request is too large to show in full — answer in Codex");
+    }
+
+    #[test]
+    fn antigravity_and_cursor_events_map_state_and_notices() {
+        let ag_working = prepare_for_agent("antigravity", r#"{"fullyIdle":false,"session_id":"a1"}"#, Some("Stop"), 10).unwrap();
+        assert_eq!(ag_working.request.hook.unwrap().event["kind"], "state");
+
+        let ag_done = prepare_for_agent("antigravity", r#"{"fullyIdle":true,"continuationActive":false,"session_id":"a1"}"#, Some("Stop"), 10).unwrap();
+        assert_eq!(ag_done.request.hook.unwrap().event["kind"], "notice");
+
+        let ag_q = prepare_for_agent(
+            "antigravity",
+            r#"{"conversationId":"conv-1","workspaceRoot":"E:\\Dev\\Ridge","tool_call":{"name":"ask_question"}}"#,
+            Some("pre_tool_execution"),
+            10,
+        )
+        .unwrap();
+        let ag_qh = ag_q.request.hook.unwrap();
+        assert_eq!(ag_qh.event["title"], "Antigravity has a question");
+        assert_eq!(ag_qh.event["sessionId"], "conv-1");
+        assert_eq!(ag_qh.event["cwd"], "E:\\Dev\\Ridge");
+
+        let ag_prompt = prepare_for_agent("antigravity", r#"{"conversationId":"conv-1"}"#, Some("UserPromptSubmit"), 10).unwrap();
+        assert_eq!(ag_prompt.request.hook.unwrap().event["phase"], "working");
+
+        let cur_abort = prepare_for_agent("cursor", r#"{"status":"aborted","conversation_id":"c1"}"#, Some("stop"), 10).unwrap();
+        assert_eq!(cur_abort.request.hook.unwrap().event["phase"], "idle");
+
+        let cur_done = prepare_for_agent("cursor", r#"{"status":"completed","conversation_id":"c1"}"#, Some("stop"), 10).unwrap();
+        assert_eq!(cur_done.request.hook.unwrap().event["kind"], "notice");
     }
 }
