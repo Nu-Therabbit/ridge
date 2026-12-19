@@ -112,6 +112,10 @@ pub trait HidIo {
     fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
         None
     }
+    /// Actively queries an Input Report by Report ID (works even when the device is idle).
+    fn read_input_report(&self, _path: &str, _report_id: u8, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+        None
+    }
     fn read_input_for_report(&self, path: &str, len: usize, report_id: u8, timeout_ms: u32) -> Option<Vec<u8>> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(timeout_ms));
         loop {
@@ -205,15 +209,11 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
 }
 
 #[cfg(windows)]
-fn run_with_timeout<T: Send + 'static>(timeout_ms: u32, f: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
-    rx.recv_timeout(std::time::Duration::from_millis(u64::from(timeout_ms)))
-        .ok()
-        .flatten()
-}
+const IOCTL_HID_SET_FEATURE: u32 = 0x000B_0191;
+#[cfg(windows)]
+const IOCTL_HID_GET_FEATURE: u32 = 0x000B_0192;
+#[cfg(windows)]
+const IOCTL_HID_GET_INPUT_REPORT: u32 = 0x000B_01A2;
 
 #[cfg(windows)]
 pub struct WinHidIo;
@@ -309,6 +309,56 @@ impl WinHidIo {
             let _ = CloseHandle(event);
         }
         ok
+    }
+
+    fn ioctl_overlapped(
+        handle: windows::Win32::Foundation::HANDLE,
+        code: u32,
+        in_buf: Option<&[u8]>,
+        mut out_buf: Option<&mut [u8]>,
+        timeout_ms: u32,
+    ) -> Option<usize> {
+        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
+        use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
+        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+
+        let event = unsafe { CreateEventW(None, true, false, None) }.ok()?;
+        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
+        let mut returned = 0u32;
+        let in_ptr = in_buf.map(|b| b.as_ptr() as *const std::ffi::c_void);
+        let in_len = in_buf.map_or(0, |b| b.len() as u32);
+        let out_ptr = out_buf.as_mut().map(|b| b.as_mut_ptr() as *mut std::ffi::c_void);
+        let out_len = out_buf.as_ref().map_or(0, |b| b.len() as u32);
+        let res = unsafe {
+            DeviceIoControl(
+                handle,
+                code,
+                in_ptr,
+                in_len,
+                out_ptr,
+                out_len,
+                Some(&mut returned),
+                Some(&mut ov),
+            )
+        };
+        let ok = if res.is_ok() {
+            true
+        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
+            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
+            if wait == WAIT_OBJECT_0 {
+                unsafe { GetOverlappedResult(handle, &ov, &mut returned, false) }.is_ok()
+            } else {
+                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
+                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut returned, true) };
+                false
+            }
+        } else {
+            false
+        };
+        unsafe {
+            let _ = CloseHandle(event);
+        }
+        ok.then_some(returned as usize)
     }
 
     fn utf16_string(buf: &[u16]) -> String {
@@ -457,23 +507,20 @@ impl HidIo for WinHidIo {
     }
 
     fn read_feature(&self, path: &str, report_id: u8, len: usize) -> Option<Vec<u8>> {
-        use windows::Win32::Devices::HumanInterfaceDevice::HidD_GetFeature;
         use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
 
         if len == 0 {
             return None;
         }
-        let path = path.to_owned();
-        run_with_timeout(500, move || {
-            let handle = Self::open_handle(&path, 0)?;
-            let mut buf = vec![0u8; len];
-            buf[0] = report_id;
-            let ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, len as u32) };
-            unsafe {
-                let _ = CloseHandle(handle);
-            }
-            ok.then_some(buf)
-        })
+        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
+        let mut buf = vec![0u8; len];
+        buf[0] = report_id;
+        let ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_FEATURE, None, Some(&mut buf), 500).is_some();
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        ok.then_some(buf)
     }
 
     fn read_input(&self, path: &str, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
@@ -495,35 +542,48 @@ impl HidIo for WinHidIo {
         })
     }
 
-    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, delay_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Devices::HumanInterfaceDevice::{HidD_GetFeature, HidD_SetFeature};
+    fn read_input_report(&self, path: &str, report_id: u8, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
         use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+
+        if len == 0 {
+            return None;
+        }
+        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
+        let mut buf = vec![0u8; len];
+        buf[0] = report_id;
+        let ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_INPUT_REPORT, None, Some(&mut buf), timeout_ms).is_some();
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        ok.then_some(buf)
+    }
+
+    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, delay_ms: u32) -> Option<Vec<u8>> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
 
         if request.is_empty() || reply_len == 0 {
             return None;
         }
-        let path = path.to_owned();
-        let req = request.to_vec();
-        run_with_timeout(500 + delay_ms, move || {
-            let handle = Self::open_handle(&path, 0)?;
-            let set_ok = unsafe { HidD_SetFeature(handle, req.as_ptr() as *const _, req.len() as u32) };
-            if !set_ok {
-                unsafe {
-                    let _ = CloseHandle(handle);
-                }
-                return None;
-            }
-            if delay_ms > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
-            }
-            let mut buf = vec![0u8; reply_len];
-            buf[0] = req[0];
-            let get_ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, reply_len as u32) };
+        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
+        let set_ok = Self::ioctl_overlapped(handle, IOCTL_HID_SET_FEATURE, Some(request), None, 500).is_some();
+        if !set_ok {
             unsafe {
                 let _ = CloseHandle(handle);
             }
-            get_ok.then_some(buf)
-        })
+            return None;
+        }
+        if delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
+        }
+        let mut buf = vec![0u8; reply_len];
+        buf[0] = request[0];
+        let get_ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_FEATURE, None, Some(&mut buf), 500).is_some();
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        get_ok.then_some(buf)
     }
 
     fn extract_usage_value(&self, path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
@@ -701,5 +761,12 @@ mod tests {
         let list = read_all_hid(&io);
         assert_eq!(list.len(), 2);
         assert_ne!(list[0].key, list[1].key);
+    }
+
+    #[test]
+    fn hid_io_uses_overlapped_ioctls_without_detached_threads() {
+        let src = include_str!("hid.rs");
+        let forbidden = concat!("thread::", "spawn");
+        assert!(!src.contains(forbidden), "HID I/O must use overlapped CancelIoEx, not detached threads");
     }
 }

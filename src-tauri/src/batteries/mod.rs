@@ -76,6 +76,25 @@ fn same_device(a: &DeviceReading, b: &PairedNode) -> bool {
     }
 }
 
+fn same_hid_device(a: &DeviceReading, b: &DeviceReading) -> bool {
+    if a.key == b.key || (a.container.is_some() && a.container == b.container) {
+        return true;
+    }
+    let a_macs: Vec<String> = a
+        .macs
+        .iter()
+        .chain(normalize_mac(&a.address).iter())
+        .cloned()
+        .collect();
+    if a_macs.is_empty() {
+        return false;
+    }
+    b.macs
+        .iter()
+        .chain(normalize_mac(&b.address).iter())
+        .any(|mb| a_macs.iter().any(|ma| ma == mb))
+}
+
 /// Reads battery/charging for connected nodes via `seam`, merges dual classic+LE nodes, and sorts connected first then by name.
 pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
     let nodes = seam.list_paired();
@@ -151,14 +170,8 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         }
     }
 
-    let bt_connected_names: std::collections::HashSet<String> = merged
-        .iter()
-        .filter(|r| r.connected)
-        .map(|r| r.name.to_ascii_lowercase())
-        .collect();
     for hid_dev in seam.read_hid_devices() {
-        let name_lower = hid_dev.name.to_ascii_lowercase();
-        if bt_connected_names.contains(&name_lower) || merged.iter().any(|r| r.key == hid_dev.key) {
+        if merged.iter().any(|r| same_hid_device(r, &hid_dev)) {
             continue;
         }
         merged.push(hid_dev);
@@ -641,5 +654,58 @@ mod tests {
         let n_chg = tracker.update(&r_chg);
         assert_eq!(n_chg.len(), 1);
         assert_eq!(n_chg[0].reason, NoticeReason::Charged);
+    }
+
+    #[test]
+    fn same_name_bt_and_hid_devices_are_not_deduplicated() {
+        struct MixedSeam {
+            nodes: Vec<PairedNode>,
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for MixedSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.nodes.clone()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                Some(DevNodeBattery { level: 55, charging: Some(false) })
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let bt_node = node("le-1", "G Pro X Superlight", "aa:bb:cc:dd:ee:ff", Some(10), true, true);
+        let distinct_hid = DeviceReading {
+            key: "hid:046d:c547:serial1".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            connected: true,
+            battery: Some(90),
+            charging: Some(true),
+            ..Default::default()
+        };
+        let same_container_hid = DeviceReading {
+            key: "hid:046d:c547:serial2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#2".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: Some(10u128.to_be_bytes()),
+            connected: true,
+            battery: Some(55),
+            charging: Some(false),
+            ..Default::default()
+        };
+
+        let list = merge_and_read(&MixedSeam {
+            nodes: vec![bt_node],
+            hid: vec![distinct_hid, same_container_hid],
+        });
+        assert_eq!(list.len(), 2, "distinct HID unit with same name as BT device must not be dropped");
+        assert!(list.iter().any(|d| d.battery == Some(55)));
+        assert!(list.iter().any(|d| d.battery == Some(90)));
     }
 }

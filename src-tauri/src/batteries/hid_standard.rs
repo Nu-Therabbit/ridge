@@ -35,7 +35,9 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     for field in &col.battery_fields {
         let report = match field.report_type {
             BatteryReportType::Feature => io.read_feature(&col.path, field.report_id, col.feature_len),
-            BatteryReportType::Input => io.read_input_for_report(&col.path, col.input_len, field.report_id, 150),
+            BatteryReportType::Input => io
+                .read_input_report(&col.path, field.report_id, col.input_len, 150)
+                .or_else(|| io.read_input_for_report(&col.path, col.input_len, field.report_id, 150)),
         };
         let Some(bytes) = report else { continue };
         let Some(val) = io.extract_usage_value(&col.path, field, &bytes) else {
@@ -191,5 +193,48 @@ mod tests {
         };
         let reading = read_collection(&col, &io).unwrap();
         assert_eq!(reading.battery, Some(67));
+    }
+
+    struct IdleInputReportIo;
+
+    impl HidIo for IdleInputReportIo {
+        fn list_collections(&self) -> Vec<HidCollectionInfo> {
+            Vec::new()
+        }
+        fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            None // Device is idle; ReadFile stream times out
+        }
+        fn read_input_report(&self, _path: &str, report_id: u8, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            (report_id == 0x05).then(|| vec![0x05, 0, 0, 0, 72, 0, 0, 0])
+        }
+        fn exchange_report(&self, _path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    #[test]
+    fn reads_idle_input_report_via_get_input_report() {
+        let mut col = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_1234&pid_5678#7&1111&0&0000#{4d1e55b2}".into(),
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            input_len: 8,
+            product_name: "Idle HID Keyboard".into(),
+            ..Default::default()
+        };
+        col.battery_fields.push(HidBatteryField {
+            report_type: BatteryReportType::Input,
+            report_id: 0x05,
+            usage_page: 0x06,
+            usage: 0x20,
+            logical_min: 0,
+            logical_max: 100,
+            byte_offset: 4,
+        });
+        let reading = read_collection(&col, &IdleInputReportIo).unwrap();
+        assert_eq!(reading.battery, Some(72));
     }
 }
