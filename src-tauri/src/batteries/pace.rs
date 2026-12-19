@@ -76,6 +76,7 @@ pub struct DeviceBatteryPace {
     rates: HashMap<String, Rates>,
     last_seen: HashMap<String, i64>,
     edges: HashMap<String, Edge>,
+    mac_to_key: HashMap<String, String>,
     pub dirty: bool,
 }
 
@@ -228,9 +229,34 @@ fn alias_keys(d: &DeviceReading) -> Vec<String> {
     out
 }
 
+fn normalized_macs(d: &DeviceReading) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in &d.macs {
+        if let Some(norm) = super::bluetooth::normalize_mac(m) {
+            if !out.contains(&norm) {
+                out.push(norm);
+            }
+        }
+    }
+    if let Some(norm) = super::bluetooth::normalize_mac(&d.address) {
+        if !out.contains(&norm) {
+            out.push(norm);
+        }
+    }
+    out
+}
+
 impl DeviceBatteryPace {
     fn reconcile_key(&mut self, d: &DeviceReading) {
-        let aliases = alias_keys(d);
+        let mut aliases = alias_keys(d);
+        let macs = normalized_macs(d);
+        for mac in &macs {
+            if let Some(prev_key) = self.mac_to_key.get(mac) {
+                if prev_key != &d.key && !aliases.contains(prev_key) {
+                    aliases.push(prev_key.clone());
+                }
+            }
+        }
         for old in aliases {
             if let Some(old_samples) = self.series.remove(&old) {
                 let target = self.series.entry(d.key.clone()).or_default();
@@ -258,6 +284,14 @@ impl DeviceBatteryPace {
             if let Some(old_edge) = self.edges.remove(&old) {
                 self.edges.entry(d.key.clone()).or_insert(old_edge);
             }
+            for v in self.mac_to_key.values_mut() {
+                if v == &old {
+                    *v = d.key.clone();
+                }
+            }
+        }
+        for mac in macs {
+            self.mac_to_key.insert(mac, d.key.clone());
         }
     }
 
@@ -266,6 +300,7 @@ impl DeviceBatteryPace {
         self.rates.clear();
         self.last_seen.clear();
         self.edges.clear();
+        self.mac_to_key.clear();
         self.dirty = false;
     }
 
@@ -661,5 +696,14 @@ mod tests {
         let est = pace.estimate(&ble, 32 * 60_000);
         assert!(est.time_left_mins.is_some());
         assert!(!pace.series.contains_key("mac:AABBCCDDEEFF"));
+
+        // Switch back Container -> MAC (even when the new reading has container: None).
+        let mut back_mac = reading("mac:AABBCCDDEEFF", Some(66), Some(false));
+        back_mac.container = None;
+        back_mac.macs = vec!["AABBCCDDEEFF".into()];
+        pace.observe(&[back_mac.clone()], 34 * 60_000);
+        let back_est = pace.estimate(&back_mac, 34 * 60_000);
+        assert!(back_est.time_left_mins.is_some());
+        assert!(!pace.series.contains_key("container:00000000000000000000000000000001"));
     }
 }
