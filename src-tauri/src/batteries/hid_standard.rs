@@ -35,7 +35,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     for field in &col.battery_fields {
         let report = match field.report_type {
             BatteryReportType::Feature => io.read_feature(&col.path, field.report_id, col.feature_len),
-            BatteryReportType::Input => io.read_input(&col.path, col.input_len, 150),
+            BatteryReportType::Input => io.read_input_for_report(&col.path, col.input_len, field.report_id, 150),
         };
         let Some(bytes) = report else { continue };
         let Some(val) = io.extract_usage_value(&col.path, field, &bytes) else {
@@ -143,5 +143,53 @@ mod tests {
         let reading = read_collection(&col, &io).unwrap();
         assert_eq!(reading.battery, Some(83));
         assert_eq!(reading.charging, Some(true));
+    }
+
+    struct MultiReportIo {
+        queue: std::cell::RefCell<std::collections::VecDeque<Vec<u8>>>,
+    }
+
+    impl HidIo for MultiReportIo {
+        fn list_collections(&self) -> Vec<HidCollectionInfo> {
+            Vec::new()
+        }
+        fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            self.queue.borrow_mut().pop_front()
+        }
+        fn exchange_report(&self, _path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    #[test]
+    fn skips_non_matching_input_report_ids() {
+        let mut col = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_1234&pid_5678#7&1111&0&0000#{4d1e55b2}".into(),
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            input_len: 8,
+            product_name: "Multi-Report HID".into(),
+            ..Default::default()
+        };
+        col.battery_fields.push(HidBatteryField {
+            report_type: BatteryReportType::Input,
+            report_id: 0x05,
+            usage_page: 0x06,
+            usage: 0x20,
+            logical_min: 0,
+            logical_max: 100,
+            byte_offset: 3,
+        });
+        let io = MultiReportIo {
+            queue: std::cell::RefCell::new(std::collections::VecDeque::from([
+                vec![0x02, 0, 0, 11, 0, 0, 0, 0], // wrong report ID
+                vec![0x05, 0, 0, 67, 0, 0, 0, 0], // matching report ID
+            ])),
+        };
+        let reading = read_collection(&col, &io).unwrap();
+        assert_eq!(reading.battery, Some(67));
     }
 }

@@ -10,6 +10,7 @@ pub const VENDOR_ID: u16 = 0x1532;
 pub const REPORT_LEN: usize = 90;
 pub const SUCCESS: u8 = 0x02;
 pub const CMD_BATTERY: (u8, u8, u8) = (0x07, 0x80, 0x02);
+pub const CMD_CHARGING: (u8, u8, u8) = (0x07, 0x84, 0x02);
 
 pub fn checksum(bytes: &[u8]) -> u8 {
     bytes.get(2..88).unwrap_or(&[]).iter().fold(0u8, |acc, &b| acc ^ b)
@@ -44,13 +45,9 @@ pub fn transaction_for(product_id: u16) -> Option<u8> {
     }
 }
 
-pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<DeviceReading> {
-    if col.feature_len < REPORT_LEN {
-        return None;
-    }
-    let txn = transaction_for(col.product_id)?;
-    let raw_req = build_request(txn, CMD_BATTERY);
-    let rep = if col.feature_len == REPORT_LEN + 1 {
+fn exchange_razer(col: &HidCollectionInfo, io: &dyn HidIo, txn: u8, cmd: (u8, u8, u8)) -> Option<Vec<u8>> {
+    let raw_req = build_request(txn, cmd);
+    if col.feature_len == REPORT_LEN + 1 {
         let mut with_id = Vec::with_capacity(REPORT_LEN + 1);
         with_id.push(0x00);
         with_id.extend_from_slice(&raw_req);
@@ -58,15 +55,27 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
         if full.len() != REPORT_LEN + 1 {
             return None;
         }
-        full[1..].to_vec()
+        Some(full[1..].to_vec())
     } else {
-        io.exchange_feature(&col.path, &raw_req, REPORT_LEN, 25)?
-    };
+        io.exchange_feature(&col.path, &raw_req, REPORT_LEN, 25)
+    }
+}
+
+pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<DeviceReading> {
+    if col.feature_len < REPORT_LEN {
+        return None;
+    }
+    let txn = transaction_for(col.product_id)?;
+    let rep = exchange_razer(col, io, txn, CMD_BATTERY)?;
     let (status, raw_val) = parse_reply(&rep, CMD_BATTERY)?;
     if status != SUCCESS {
         return None;
     }
     let percent = scale_percent(raw_val);
+    let charging = exchange_razer(col, io, txn, CMD_CHARGING)
+        .and_then(|chg_rep| parse_reply(&chg_rep, CMD_CHARGING))
+        .filter(|(s, _)| *s == SUCCESS)
+        .map(|(_, v)| v != 0);
     let name = if col.product_name.is_empty() {
         format!("Razer {:04X}", col.product_id)
     } else {
@@ -80,6 +89,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
         categories: vec!["Input.Mouse".into()],
         connected: true,
         battery: Some(percent),
+        charging,
         ..Default::default()
     })
 }

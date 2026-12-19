@@ -47,16 +47,21 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
     if col.usage_page < 0xFF00 || col.output_len == 0 || col.input_len == 0 {
         return None;
     }
-    let mut req = [0u8; 32];
-    req[0] = 0x06;
-    req[1] = 0xBB;
-    let rep = io.exchange_report(&col.path, &req, 32, 400)?;
-    let (battery, charging, cat) = if let Some((lvl, ch)) = parse_headset_battery(&rep) {
-        (lvl, ch, "Audio.Headphone")
-    } else if let Some((lvl, ch)) = parse_mouse_battery(&rep) {
+    let (battery, charging, cat) = if default_cat == "Input.Mouse" {
+        let mut req = [0u8; 32];
+        let cmd = if col.product_id == 0x1830 { 0x92 } else { 0xD2 };
+        req[0] = 0x00;
+        req[1] = cmd;
+        let rep = io.exchange_report(&col.path, &req, 32, 400)?;
+        let (lvl, ch) = parse_mouse_battery(&rep)?;
         (lvl, ch, "Input.Mouse")
     } else {
-        return None;
+        let mut req = [0u8; 32];
+        req[0] = 0x06;
+        req[1] = 0xBB;
+        let rep = io.exchange_report(&col.path, &req, 32, 400)?;
+        let (lvl, ch) = parse_headset_battery(&rep)?;
+        (lvl, ch, "Audio.Headphone")
     };
     let name = if col.product_name.is_empty() {
         default_name.to_owned()
@@ -68,7 +73,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<Device
         key: hid_device_key(VENDOR_ID, col.product_id, &slot),
         id: col.path.clone(),
         name,
-        categories: vec![if cat.is_empty() { default_cat } else { cat }.into()],
+        categories: vec![cat.into()],
         connected: true,
         battery: Some(battery),
         charging: Some(charging),

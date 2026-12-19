@@ -151,9 +151,14 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         }
     }
 
+    let bt_connected_names: std::collections::HashSet<String> = merged
+        .iter()
+        .filter(|r| r.connected)
+        .map(|r| r.name.to_ascii_lowercase())
+        .collect();
     for hid_dev in seam.read_hid_devices() {
         let name_lower = hid_dev.name.to_ascii_lowercase();
-        if merged.iter().any(|r| r.connected && r.name.to_ascii_lowercase() == name_lower) {
+        if bt_connected_names.contains(&name_lower) || merged.iter().any(|r| r.key == hid_dev.key) {
             continue;
         }
         merged.push(hid_dev);

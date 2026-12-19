@@ -112,6 +112,20 @@ pub trait HidIo {
     fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
         None
     }
+    fn read_input_for_report(&self, path: &str, len: usize, report_id: u8, timeout_ms: u32) -> Option<Vec<u8>> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(timeout_ms));
+        loop {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            let remaining = (deadline - now).as_millis().max(1) as u32;
+            let bytes = self.read_input(path, len, remaining)?;
+            if report_id == 0 || bytes.first().copied().unwrap_or(0) == report_id {
+                return Some(bytes);
+            }
+        }
+    }
     fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, _delay_ms: u32) -> Option<Vec<u8>> {
         let report_id = *request.first().unwrap_or(&0);
         self.read_feature(path, report_id, reply_len)
@@ -188,6 +202,17 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
     let mut out: Vec<DeviceReading> = by_key.into_values().collect();
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     out
+}
+
+#[cfg(windows)]
+fn run_with_timeout<T: Send + 'static>(timeout_ms: u32, f: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_millis(u64::from(timeout_ms)))
+        .ok()
+        .flatten()
 }
 
 #[cfg(windows)]
@@ -438,14 +463,17 @@ impl HidIo for WinHidIo {
         if len == 0 {
             return None;
         }
-        let handle = Self::open_handle(path, 0)?;
-        let mut buf = vec![0u8; len];
-        buf[0] = report_id;
-        let ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, len as u32) };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        ok.then_some(buf)
+        let path = path.to_owned();
+        run_with_timeout(500, move || {
+            let handle = Self::open_handle(&path, 0)?;
+            let mut buf = vec![0u8; len];
+            buf[0] = report_id;
+            let ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, len as u32) };
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            ok.then_some(buf)
+        })
     }
 
     fn read_input(&self, path: &str, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
@@ -474,24 +502,28 @@ impl HidIo for WinHidIo {
         if request.is_empty() || reply_len == 0 {
             return None;
         }
-        let handle = Self::open_handle(path, 0)?;
-        let set_ok = unsafe { HidD_SetFeature(handle, request.as_ptr() as *const _, request.len() as u32) };
-        if !set_ok {
+        let path = path.to_owned();
+        let req = request.to_vec();
+        run_with_timeout(500 + delay_ms, move || {
+            let handle = Self::open_handle(&path, 0)?;
+            let set_ok = unsafe { HidD_SetFeature(handle, req.as_ptr() as *const _, req.len() as u32) };
+            if !set_ok {
+                unsafe {
+                    let _ = CloseHandle(handle);
+                }
+                return None;
+            }
+            if delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
+            }
+            let mut buf = vec![0u8; reply_len];
+            buf[0] = req[0];
+            let get_ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, reply_len as u32) };
             unsafe {
                 let _ = CloseHandle(handle);
             }
-            return None;
-        }
-        if delay_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
-        }
-        let mut buf = vec![0u8; reply_len];
-        buf[0] = request[0];
-        let get_ok = unsafe { HidD_GetFeature(handle, buf.as_mut_ptr() as *mut _, reply_len as u32) };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        get_ok.then_some(buf)
+            get_ok.then_some(buf)
+        })
     }
 
     fn extract_usage_value(&self, path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
@@ -616,9 +648,11 @@ mod tests {
         assert_eq!(list[0].name, "Razer Viper V3 Pro");
         assert_eq!(list[0].battery, Some(50));
         assert!(list[0].connected);
-        assert_eq!(io.sent_features.borrow().len(), 1);
+        assert_eq!(io.sent_features.borrow().len(), 2);
         assert_eq!(io.sent_features.borrow()[0].1[1], 0x1F);
         assert_eq!(io.sent_features.borrow()[0].1[6], 0x07);
+        assert_eq!(io.sent_features.borrow()[0].1[7], 0x80);
+        assert_eq!(io.sent_features.borrow()[1].1[7], 0x84);
     }
 
     #[test]
