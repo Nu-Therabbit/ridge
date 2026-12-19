@@ -170,11 +170,14 @@ pub fn set_passthrough_config(
     if let Ok(hwnd) = window.hwnd() {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SWP_NOZORDER,
+            GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         };
         let hwnd = HWND(hwnd.0);
         unsafe {
+            if block_keyboard && GetForegroundWindow().0 == hwnd.0 {
+                let _ = crate::return_keyboard(window.app_handle());
+            }
             let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let next = apply_no_activate(cur, block_keyboard);
             if next != cur {
