@@ -148,7 +148,8 @@ export function UsageView() {
     );
   }
 
-  const list: (Partial<UsageProvider> & { id: ProviderId })[] = updatedAt === null ? ids.map((id) => ({ id })) : providers;
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  const list: (Partial<UsageProvider> & { id: ProviderId })[] = updatedAt === null ? ids.map((id) => ({ id })) : ids.map((id) => byId.get(id) ?? { id });
   const today = dayStart(now, 0), week = dayStart(now, 6);
   return (
     <div ref={wheelSideways} className="flex h-full gap-2 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:none]">

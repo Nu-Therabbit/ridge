@@ -124,6 +124,7 @@ function EqualizerSource() {
 
 function RingsSource() {
   useUsageViewer();
+  settings.use();
   useSlice("rings", ringProviders(usage.use().providers).map((p) => ({ id: p.id, ...ringProps(p) })));
   return null;
 }

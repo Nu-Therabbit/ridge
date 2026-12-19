@@ -1,19 +1,44 @@
 import { useEffect, useState } from "react";
+import { Plus } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { customUsage, type CustomReading } from "../../../platform/services";
 import { settings, updateSettings } from "../../../settings/store";
 import { Button, Group, Row, Switch, TextField } from "../../../ui/controls";
 import { CodeEditor } from "../../scratchpad/CodeEditor";
 import { SecretRow } from "../../settings/SettingsView";
+import { ProviderList } from "../ProviderList";
 import { refreshUsage } from "../store";
-import { hostList, NAME_MAX, newProvider, type CustomProvider } from "./model";
+import { ProviderLogo } from "./look";
+import { cleanName, hostList, moveProvider, newProvider, removeProvider, renameProvider, reorderProviders, usageIdOf, type CustomProvider } from "./model";
 import template from "./template.js?raw";
 
-const add = () => updateSettings((s) => ({ customProviders: [...s.customProviders, newProvider(template)] }));
+interface DraftState {
+  provider: CustomProvider;
+  hosts: string;
+}
 
-/** The quota source the user writes: its script, where it may connect, its key, and the user's yes to run it. */
+const normalizedDraft = (draft: DraftState): CustomProvider => ({
+  ...draft.provider,
+  name: cleanName(draft.provider.name),
+  site: draft.provider.site.trim(),
+  hosts: hostList(draft.hosts),
+});
+
+const isDraftDirty = (saved: CustomProvider, draft: DraftState | undefined): boolean =>
+  !!draft && JSON.stringify(normalizedDraft(draft)) !== JSON.stringify(saved);
+
+/** The quota sources the user writes: their order, names, scripts, allowed hosts, keys, and confirmations. */
 export function CustomSettings() {
   const providers = settings.use().customProviders;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftState>>(() => new Map());
+
+  const add = () => {
+    const created = newProvider(template, undefined, settings.get().customProviders.map((p) => p.id));
+    updateSettings((s) => ({ customProviders: [...s.customProviders, created] }));
+    setEditingId(created.id);
+  };
+
   if (!providers.length)
     return (
       <Group title={t("Custom provider")}>
@@ -22,19 +47,96 @@ export function CustomSettings() {
         </Row>
       </Group>
     );
+
+  const saveOrder = (ids: string[]) => updateSettings((s) => ({ customProviders: reorderProviders(s.customProviders, ids) }));
+  const move = (id: string, by: number) => updateSettings((s) => ({ customProviders: moveProvider(s.customProviders, id, by) }));
+  const rename = (id: string, name: string) => {
+    const oldSaved = settings.get().customProviders.find((p) => p.id === id);
+    const cleaned = cleanName(name);
+    updateSettings((s) => ({ customProviders: renameProvider(s.customProviders, id, cleaned) }));
+    setDrafts((cur) => {
+      const existing = cur.get(id);
+      if (!existing || !oldSaved || existing.provider.name !== oldSaved.name) return cur;
+      const next = new Map(cur);
+      next.set(id, { ...existing, provider: { ...existing.provider, name: cleaned } });
+      return next;
+    });
+  };
+  const clearDraft = (id: string) =>
+    setDrafts((cur) => {
+      if (!cur.has(id)) return cur;
+      const next = new Map(cur);
+      next.delete(id);
+      return next;
+    });
+  const editing = providers.find((p) => p.id === editingId) ?? null;
+
   return (
     <>
-      {providers.map((p) => (
-        <Editor key={p.id} saved={p} />
-      ))}
+      <Group title={t("Custom providers")}>
+        <ProviderList
+          items={providers.map((p) => {
+            const open = editing?.id === p.id;
+            const dirty = isDraftDirty(p, drafts.get(p.id));
+            return {
+              id: p.id,
+              name: p.name || t("Custom provider"),
+              renameInitial: p.name,
+              placeholder: t("Custom provider"),
+              hint: [p.site || t("No site set"), dirty ? t("Unsaved changes") : ""].filter(Boolean).join(" · "),
+              icon: <ProviderLogo id={usageIdOf(p.id)} size={14} className="shrink-0 text-label-2" />,
+              trailing: <Button onClick={() => setEditingId(open ? null : p.id)}>{open ? t("Done") : t("Edit")}</Button>,
+            };
+          })}
+          onReorder={saveOrder}
+          onMove={move}
+          onRename={rename}
+        />
+        <Row icon="add" label="">
+          <Button icon={Plus} onClick={add}>
+            {t("Add custom provider")}
+          </Button>
+        </Row>
+      </Group>
+      {editing && (
+        <Editor
+          key={editing.id}
+          saved={editing}
+          draftState={drafts.get(editing.id)}
+          onChangeDraft={(next) =>
+            setDrafts((cur) => {
+              const map = new Map(cur);
+              map.set(editing.id, next);
+              return map;
+            })
+          }
+          onClearDraft={() => clearDraft(editing.id)}
+          onRemoved={() => setEditingId((cur) => (cur === editing.id ? null : cur))}
+        />
+      )}
     </>
   );
 }
 
-function Editor({ saved }: { saved: CustomProvider }) {
+function Editor({
+  saved,
+  draftState,
+  onChangeDraft,
+  onClearDraft,
+  onRemoved,
+}: {
+  saved: CustomProvider;
+  draftState: DraftState | undefined;
+  onChangeDraft: (next: DraftState) => void;
+  onClearDraft: () => void;
+  onRemoved: () => void;
+}) {
   // Edited here and saved in one step: a script half typed is not a change to confirm.
-  const [draft, setDraft] = useState(saved);
-  const [hosts, setHosts] = useState(saved.hosts.join(", "));
+  const draft = draftState?.provider ?? saved;
+  const hosts = draftState?.hosts ?? saved.hosts.join(", ");
+  const setDraft = (provider: CustomProvider) => onChangeDraft({ provider, hosts });
+  const setHosts = (nextHosts: string) => onChangeDraft({ provider: draft, hosts: nextHosts });
+
   const [confirmed, setConfirmed] = useState<boolean | null>(null);
   const [reached, setReached] = useState<string[]>([]);
   const [asked, setAsked] = useState(0);
@@ -67,11 +169,12 @@ function Editor({ saved }: { saved: CustomProvider }) {
     };
   }, [saved, asked]);
 
-  const next: CustomProvider = { ...draft, name: draft.name.trim().slice(0, NAME_MAX), site: draft.site.trim(), hosts: hostList(hosts) };
+  const next = normalizedDraft({ provider: draft, hosts });
   const dirty = JSON.stringify(next) !== JSON.stringify(saved);
   const save = () => {
     setTrial(null);
     updateSettings((s) => ({ customProviders: s.customProviders.map((p) => (p.id === saved.id ? next : p)) }));
+    onClearDraft();
   };
   const allow = () => {
     setError("");
@@ -91,7 +194,9 @@ function Editor({ saved }: { saved: CustomProvider }) {
     if (!removing) return setRemoving(true);
     customUsage.remove(saved.id).then(
       () => {
-        updateSettings((s) => ({ customProviders: s.customProviders.filter((p) => p.id !== saved.id) }));
+        onClearDraft();
+        updateSettings((s) => ({ customProviders: removeProvider(s.customProviders, saved.id) }));
+        onRemoved();
         void refreshUsage();
       },
       (e) => setError(String(e)),
@@ -117,14 +222,7 @@ function Editor({ saved }: { saved: CustomProvider }) {
         <CodeEditor value={draft.script} lang="javascript" onChange={(script) => setDraft({ ...draft, script })} label={t("Script")} maxLength={128_000} className="max-h-72 min-h-40" />
         {dirty && (
           <div className="mt-2 flex justify-end gap-2">
-            <Button
-              onClick={() => {
-                setDraft(saved);
-                setHosts(saved.hosts.join(", "));
-              }}
-            >
-              {t("Discard")}
-            </Button>
+            <Button onClick={onClearDraft}>{t("Discard")}</Button>
             <Button onClick={save}>{t("Save")}</Button>
           </div>
         )}
