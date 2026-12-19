@@ -96,6 +96,7 @@ export function applyDisplay(offset = pageCss(settings.get().display.offset), y?
   display.apply({
     monitor: placedMonitor(),
     mode: mode === "chosen" ? "" : mode,
+    monitorBehavior: s.display.monitorBehavior,
     spots,
     offset,
     y: here.y,

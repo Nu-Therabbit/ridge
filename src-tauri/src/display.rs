@@ -93,7 +93,7 @@ pub struct DisplayState {
     behavior: AtomicU8,
     /// An app covers the notch's monitor in fullscreen right now, for `display_fullscreen`.
     fullscreen: AtomicBool,
-    /// The monitors (HMONITOR) of other screens where a window calls for hiding or the line, so their mirrors hide.
+    /// The monitors (HMONITOR) of other screens whose mirrors (and floating timer) hide: where a window on that screen calls for hiding or the line, or also when "same" behaviour is chosen and the notch's own monitor does.
     pub(crate) mirror_block: Mutex<Vec<isize>>,
     /// A window on the floating timer's monitor calls for the line or hiding, so the timer hides like the notch.
     timer_block: AtomicBool,
@@ -124,6 +124,10 @@ pub struct Config {
     /// "follow" (the notch goes where the pointer is) or "all" (a mirror on every other monitor); empty = the chosen monitor.
     #[serde(default)]
     pub(crate) mode: String,
+    /// With "all": "independent" (default) applies window rules per monitor; "same" also hides every mirror (and floating timer on those monitors) whenever the notch's own monitor has a hide or line rule.
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    monitor_behavior: String,
     /// With "all": where the window goes on each monitor, worked out by the frontend from that monitor's size and taskbar.
     #[serde(default)]
     pub(crate) spots: Vec<Spot>,
@@ -188,6 +192,7 @@ impl Default for Config {
         Config {
             monitor: None,
             mode: String::new(),
+            monitor_behavior: String::new(),
             spots: Vec::new(),
             offset: 0.0,
             y: 0.0,
@@ -903,9 +908,9 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 continue;
             }
             let state = app.state::<DisplayState>();
-            let (rules, gaming, mirrors) = {
+            let (rules, gaming, mirrors, same_behavior) = {
                 let c = state.config.lock().unwrap();
-                (c.rules.clone(), c.gaming, c.mode == "all")
+                (c.rules.clone(), c.gaming, c.mode == "all", c.monitor_behavior == "same")
             };
             let foreground = unsafe { GetForegroundWindow() };
             ruled = ruled_front(foreground, own, crate::taskbar::screens::is_bar(foreground.0 as isize), ruled);
@@ -937,10 +942,14 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 let _ = app.emit("notch://screen", behavior.as_str());
                 sync(&app);
             }
-            // With mirrors, the windows on another monitor answer for the mirror there, read like the notch's own screen.
+            // With mirrors, each monitor's windows answer for its mirror; in "same" mode, a non-normal rule on the notch's monitor also hides every other mirror.
             let mut block = Vec::new();
             if mirrors {
                 for m in crate::mirror::monitors(&app).into_iter().filter(|&m| m != monitor.0 as isize) {
+                    if same_behavior && behavior != Behavior::Normal {
+                        block.push(m);
+                        continue;
+                    }
                     let (near, far) = aside.entry(m).or_default();
                     let elsewhere = HMONITOR(m as *mut _);
                     let seen = read_foreground(ruled, own, elsewhere, near);
