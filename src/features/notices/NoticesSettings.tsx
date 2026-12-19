@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
+import { hooksInstaller, type AgentHookStatus, type HookError, type HookErrorCode, type HookRestorePrompt } from "../../platform/services";
 import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
+import { agentLabel } from "./hooksStore";
 import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
 import { coexistencePaused } from "../coexistence/store";
 
@@ -139,10 +141,10 @@ export function NoticesSettings() {
             )}
             {/* ridge-notify is Windows' only. */}
             {<Row icon="code" label="ridge-notify" hint={
-                !n.cli ? t("Für Skripte und Agent-Hooks")
-                : status.pipe ? t("Bereit · für Skripte und Agent-Hooks")
-                : status.pipeFailed ? t("Kanal konnte nicht geöffnet werden · belegt ein anderes Programm den Namen?")
-                : t("Startet …")
+                !n.cli ? t("Notices and questions from your own scripts")
+                : (status.pipeCli ?? status.pipe) ? t("Ready · for your own scripts")
+                : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
+                : t("Starting …")
               }>
               <Switch label="ridge-notify" checked={n.cli} onChange={(cli) => patch(() => ({ cli }))} />
             </Row>}
@@ -152,6 +154,8 @@ export function NoticesSettings() {
           </>
         )}
       </Group>
+
+      <AgentHooksGroup n={n} status={status} />
 
       {n.enabled && (
         <Group title={t("Ruhezeiten")}>
@@ -191,6 +195,187 @@ export function NoticesSettings() {
         </Group>
       )}
     </>
+  );
+}
+
+const HOOK_ERRORS: Record<HookErrorCode, () => string> = {
+  unknown_agent: () => t("Unknown agent"),
+  no_home: () => t("Home folder not found"),
+  read: () => t("The config file could not be read"),
+  invalid_json: () => t("The config file is not valid JSON"),
+  unexpected_shape: () => t("The config file holds something Ridge will not overwrite"),
+  disabled_group: () => t("Ridge's hook group in the config file is switched off"),
+  write: () => t("The config file could not be written"),
+};
+
+/** What an installer command failed with; `detail` is the system's or the parser's own words. */
+function hookErrorText(error: unknown): string {
+  const { code, detail } = (error ?? {}) as Partial<HookError>;
+  if (!code || !(code in HOOK_ERRORS)) return String(error);
+  return detail ? `${HOOK_ERRORS[code]()} (${detail})` : HOOK_ERRORS[code]();
+}
+
+function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<typeof sourceStatus.use> }) {
+  const [agents, setAgents] = useState<AgentHookStatus[]>([]);
+  const [restorePrompt, setRestorePrompt] = useState<HookRestorePrompt | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [opError, setOpError] = useState<string | null>(null);
+
+  const load = (codexApprovals = n.codexApprovals) => {
+    void hooksInstaller.status(codexApprovals).then(setAgents).catch(() => {});
+    void hooksInstaller.restorePrompt().then(setRestorePrompt).catch(() => {});
+  };
+
+  const answerRestore = async (restore: boolean) => {
+    setBusy("__restore__");
+    setOpError(null);
+    try {
+      const res = await hooksInstaller.answerRestore(restore, n.codexApprovals);
+      setAgents(res.statuses);
+      setRestorePrompt(null);
+      if (restore && res.codexApprovals && !n.codexApprovals) {
+        patch(() => ({ codexApprovals: true }));
+      }
+    } catch (e) {
+      setOpError(hookErrorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    load(n.codexApprovals);
+    const onFocus = () => load(n.codexApprovals);
+    window.addEventListener("focus", onFocus);
+    const offPrompt = hooksInstaller.onRestorePrompt((prompt) => {
+      setRestorePrompt(prompt ?? null);
+      void hooksInstaller.status(settings.get().notices.codexApprovals).then(setAgents).catch(() => {});
+    });
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      offPrompt();
+    };
+  }, [n.codexApprovals]);
+
+  const install = async (agent: string) => {
+    setBusy(agent);
+    setOpError(null);
+    try {
+      await hooksInstaller.install(agent, n.codexApprovals);
+      load(n.codexApprovals);
+    } catch (e) {
+      setOpError(hookErrorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const uninstall = async (agent: string) => {
+    setBusy(agent);
+    setOpError(null);
+    try {
+      await hooksInstaller.uninstall(agent);
+      load(n.codexApprovals);
+    } catch (e) {
+      setOpError(hookErrorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleCodexApprovals = async (codexApprovals: boolean) => {
+    patch(() => ({ codexApprovals }));
+    const codex = agents.find((a) => a.agent === "codex");
+    if (codex && (codex.state === "installed" || codex.state === "needs_update")) {
+      setBusy("codex");
+      setOpError(null);
+      try {
+        await hooksInstaller.install("codex", codexApprovals);
+      } catch (e) {
+        setOpError(hookErrorText(e));
+      } finally {
+        setBusy(null);
+      }
+    }
+    load(codexApprovals);
+  };
+
+  const pipeHooks = status.pipeHooks ?? status.pipe;
+  return (
+    <Group title={t("Agent hooks")} id="settings-hooks">
+      <Row
+        icon="terminal"
+        label={t("Agent hooks")}
+        hint={
+          !n.hooks ? t("Show state, finished notices, approvals and questions on the notch even when live notices are off")
+          : pipeHooks ? t("Ready · listening for agent hooks")
+          : status.pipeFailed ? t("Channel could not be opened · does another program hold the name?")
+          : t("Starting …")
+        }
+      >
+        <Switch label={t("Agent hooks")} checked={n.hooks} onChange={(hooks) => patch(() => ({ hooks }))} />
+      </Row>
+      <Row
+        icon="check_circle"
+        label={t("Codex approval prompts")}
+        hint={t("Allow approving or denying Codex tool commands on the notch (experimental)")}
+      >
+        <Switch label={t("Codex approval prompts")} checked={n.codexApprovals} onChange={(v) => void toggleCodexApprovals(v)} />
+      </Row>
+      {restorePrompt && (
+        <Row
+          icon="extension"
+          label={t("Restore previous agent hooks?")}
+          hint={restorePrompt.agents.map(agentLabel).join(", ")}
+        >
+          <div className="flex items-center gap-1.5">
+            <Button disabled={busy === "__restore__"} onClick={() => void answerRestore(true)}>
+              {t("Restore")}
+            </Button>
+            <Button disabled={busy === "__restore__"} onClick={() => void answerRestore(false)}>
+              {t("Dismiss")}
+            </Button>
+          </div>
+        </Row>
+      )}
+      {agents.map((a) => {
+        const stateText =
+          a.state === "installed" ? t("Installed")
+          : a.state === "needs_update" ? t("Needs update")
+          : a.state === "error" ? (a.error ? hookErrorText(a.error) : t("Error"))
+          : t("Not installed");
+        // Codex runs no hook it was not told to trust.
+        const trust = a.agent === "codex" && (a.state === "installed" || a.state === "needs_update");
+        const hint = [stateText, trust ? t("Trust the hooks in Codex with /hooks") : "", a.configPath].filter(Boolean).join(" · ");
+        return (
+          <Row
+            key={a.agent}
+            icon="extension"
+            label={a.name}
+            hint={hint}
+          >
+            <div className="flex items-center gap-1.5">
+              {a.state === "needs_update" && (
+                <Button disabled={busy === a.agent} onClick={() => void install(a.agent)}>
+                  {t("Update")}
+                </Button>
+              )}
+              {a.state === "not_installed" && (
+                <Button disabled={busy === a.agent} onClick={() => void install(a.agent)}>
+                  {t("Install")}
+                </Button>
+              )}
+              {(a.state === "installed" || a.state === "needs_update") && (
+                <Button disabled={busy === a.agent} onClick={() => void uninstall(a.agent)}>
+                  {t("Remove")}
+                </Button>
+              )}
+            </div>
+          </Row>
+        );
+      })}
+      {opError && <div className="px-3 py-2 text-caption text-orange">{opError}</div>}
+    </Group>
   );
 }
 

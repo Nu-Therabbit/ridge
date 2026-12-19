@@ -56,6 +56,8 @@ mod notch_strip;
 mod notice_sound;
 #[cfg(windows)]
 mod notices;
+mod hook_agent;
+mod hook_installer;
 mod notify_wire;
 #[cfg(windows)]
 mod osd;
@@ -116,11 +118,11 @@ pub(crate) fn net_error(e: reqwest::Error) -> String {
 /// Temp file, flushed to disk, then renamed: a crash or a power cut leaves the old file whole.
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&tmp)?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    file.as_file().sync_all()?;
+    file.persist(path).map(|_| ()).map_err(|err| err.error)
 }
 
 /// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, where the
@@ -136,8 +138,9 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
-    "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_answer",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "set_passthrough_config", "tray_set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
+    "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
+    "hooks_sync_paths",
     "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
@@ -300,6 +303,12 @@ pub fn restore_banners() {
     banners::restore()
 }
 
+/// For main.rs: the uninstaller removes Ridge's agent hooks and records them for restore on cancel/reinstall.
+#[cfg(windows)]
+pub fn uninstall_hooks() {
+    hook_installer::uninstall_for_installer_now();
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         // A second launch doesn't open a second notch; it opens the settings of this one.
@@ -337,6 +346,8 @@ pub fn run() {
             hit_test::set_hit_rect,
             hit_test::set_pinned,
             hit_test::set_passthrough,
+            hit_test::set_passthrough_config,
+            tray_set_passthrough,
             hit_test::notch_pointer,
             idle::idle_seconds,
             media::media_get,
@@ -490,6 +501,12 @@ pub fn run() {
             notice_sound::notices_sound_pick,
             #[cfg(windows)]
             notice_sound::notices_sound_read,
+            hook_installer::hooks_installer_status,
+            hook_installer::hooks_install,
+            hook_installer::hooks_uninstall,
+            hook_installer::hooks_sync_paths,
+            hook_installer::hooks_restore_prompt,
+            hook_installer::hooks_restore_answer,
             #[cfg(windows)]
             shelf::shelf_drag_out,
             #[cfg(windows)]
@@ -658,6 +675,8 @@ pub fn run() {
             notices::notices_request_access,
             #[cfg(windows)]
             notices::notices_answer,
+            #[cfg(windows)]
+            notices::notices_hook_ack,
             #[cfg(windows)]
             notices::notices_hook_answer,
             #[cfg(windows)]
@@ -839,7 +858,10 @@ struct FocusState(Mutex<isize>);
 /// Closed → give focus back to the previous app, otherwise typing goes nowhere.
 #[cfg(windows)]
 #[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
+fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>, hit: State<'_, hit_test::HitState>) {
+    if focus && hit.blocks_keyboard() {
+        return;
+    }
     let Ok(own) = window.hwnd() else { return };
     let own = own.0 as isize;
     let foreground = unsafe { GetForegroundWindow() }.0 as isize;
@@ -1023,6 +1045,7 @@ struct TrayItems(Mutex<Option<Tray>>);
 
 struct Tray {
     settings: MenuItem<tauri::Wry>,
+    passthrough: CheckMenuItem<tauri::Wry>,
     autostart: CheckMenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
 }
@@ -1031,6 +1054,8 @@ struct Tray {
 struct TrayTexts {
     open: String,
     settings: String,
+    #[serde(default)]
+    passthrough: String,
     autostart: String,
     quit: String,
 }
@@ -1040,10 +1065,20 @@ struct TrayTexts {
 fn tray_texts(texts: TrayTexts, app: AppHandle, state: State<'_, TrayItems>) {
     if let Some(tray) = state.0.lock().unwrap().as_ref() {
         let _ = tray.settings.set_text(texts.settings);
+        if !texts.passthrough.is_empty() {
+            let _ = tray.passthrough.set_text(texts.passthrough);
+        }
         let _ = tray.autostart.set_text(texts.autostart);
         let _ = tray.quit.set_text(texts.quit);
     }
     shell::set_open_text(&app, texts.open);
+}
+
+#[tauri::command]
+fn tray_set_passthrough(on: bool, state: State<'_, TrayItems>) {
+    if let Some(tray) = state.0.lock().unwrap().as_ref() {
+        let _ = tray.passthrough.set_checked(on);
+    }
 }
 
 /// Dark tray menu to match the notch instead of the light default.
@@ -1077,16 +1112,18 @@ fn build_tray(app: &App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", shell::default_open_label(), true, None::<&str>)?;
     shell::set_tray_open(app, open.clone());
     let settings = MenuItem::with_id(app, "settings", "Settings …", true, None::<&str>)?;
+    let passthrough = CheckMenuItem::with_id(app, "passthrough", "Mouse pass-through", true, false, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, enabled, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ridge", true, None::<&str>)?;
     *app.state::<TrayItems>().0.lock().unwrap() =
-        Some(Tray { settings: settings.clone(), autostart: autostart.clone(), quit: quit.clone() });
+        Some(Tray { settings: settings.clone(), passthrough: passthrough.clone(), autostart: autostart.clone(), quit: quit.clone() });
     let menu = Menu::with_items(
         app,
-        &[&open, &settings, &PredefinedMenuItem::separator(app)?, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&open, &settings, &PredefinedMenuItem::separator(app)?, &passthrough, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
 
     let autostart_item = autostart.clone();
+    let passthrough_item = passthrough.clone();
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("Ridge")
@@ -1101,6 +1138,11 @@ fn build_tray(app: &App) -> tauri::Result<()> {
             "open" => shell::open(app, None),
             "settings" => settings_window::open_settings(app, None),
             "quit" => app.exit(0),
+            "passthrough" => {
+                // The frontend owns the effective pass-through state (switch, rule, held key) and syncs the checkmark back.
+                let _ = passthrough_item.set_checked(!passthrough_item.is_checked().unwrap_or(false));
+                let _ = tauri::Emitter::emit_to(app, "notch", "notch://tray-passthrough", ());
+            }
             "autostart" => {
                 // The check item toggles itself on click; read the new state.
                 let on = autostart_item.is_checked().unwrap_or(false);
@@ -1240,6 +1282,18 @@ mod tests {
         // which holds the history and takes the notices out of Windows' notification centre too.
         // Only the notch decides for an agent.
         assert!(ok("notch", "notices_hook_answer") && !ok("settings", "notices_hook_answer") && !ok("taskbar", "notices_hook_answer"));
+        assert!(ok("notch", "notices_hook_ack") && !ok("settings", "notices_hook_ack") && !ok("taskbar", "notices_hook_ack"));
+        // Settings installs and removes agent hooks; keeping them on this copy's path at start-up is the notch's.
+        for command in [
+            "hooks_installer_status",
+            "hooks_install",
+            "hooks_uninstall",
+            "hooks_restore_prompt",
+            "hooks_restore_answer",
+        ] {
+            assert!(ok("notch", command) && ok("settings", command) && !ok("taskbar", command), "{command}");
+        }
+        assert!(ok("notch", "hooks_sync_paths") && !ok("settings", "hooks_sync_paths") && !ok("taskbar", "hooks_sync_paths"));
         assert!(ok("taskbar", "notices_open_app") && ok("taskbar", "notices_copy_code") && !ok("taskbar", "notices_remove_windows"));
         // The detached timer window is the notch's: the bar's Timer shows no button for it.
         assert!(!ok("taskbar", "timer_window_open") && !ok("taskbar", "timer_window_close"));

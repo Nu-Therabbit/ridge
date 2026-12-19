@@ -41,6 +41,11 @@ fn exe() -> Option<&'static Path> {
     EXE.get_or_init(|| std::env::current_exe().ok()).as_deref()
 }
 
+/// Full path to `ridge-notify.exe` beside `Ridge.exe`.
+pub(crate) fn notify_exe() -> Option<PathBuf> {
+    Some(exe()?.parent()?.join(NOTIFY_EXE))
+}
+
 /// This copy, worked out once at start: its folder, whether the marker is there, and whether that folder can be written.
 struct Copy {
     dir: PathBuf,

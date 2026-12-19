@@ -12,6 +12,12 @@
 //! or exits 4 when no choice was made (timed out, closed, Ridge quit).
 
 #[cfg(windows)]
+#[path = "../hook_agent.rs"]
+mod hook_agent;
+#[cfg(windows)]
+#[path = "../hook_claude.rs"]
+mod hook_claude;
+#[cfg(windows)]
 #[path = "../notify_wire.rs"]
 mod notify_wire;
 
@@ -32,6 +38,7 @@ const USAGE: &str = "Usage:
   ridge-notify part <id> [text] [-i|--icon <name>] [-p|--progress <0-100>] [-o|--open <tool>] [-t|--ttl <seconds>]
   ridge-notify part <id> --clear
   ridge-notify ask [--title] <text> [-b|--body <text>] [-s|--source <name>] [-o|--options <ids>] [-t|--timeout <seconds>]
+  ridge-notify hook <agent> [-e|--event <name>] [-t|--timeout <seconds>]
 
   -j, --json <text|->  take the body from an agent hook's JSON (\"message\" or
                        \"last-assistant-message\"); - reads it from standard input.
@@ -77,6 +84,11 @@ enum Command {
     Send(Request, Option<String>),
     Run(Request, Vec<String>),
     Ask(Request),
+    Hook {
+        agent: String,
+        event: Option<String>,
+        timeout: u64,
+    },
 }
 
 #[cfg(windows)]
@@ -96,6 +108,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             "run" if i == 0 => run = true,
             "part" if i == 0 => return parse_part(&args[1..]),
             "ask" if i == 0 => return parse_ask(&args[1..]),
+            "hook" if i == 0 => return parse_hook(&args[1..]),
             "--" if run => {
                 let command: Vec<String> = args[i + 1..].to_vec();
                 if command.is_empty() {
@@ -257,6 +270,103 @@ fn parse_ask(args: &[String]) -> Result<Command, String> {
     }
     r.ask = Some(notify_wire::Ask { options, timeout });
     Ok(Command::Ask(r))
+}
+
+#[cfg(windows)]
+fn parse_hook(args: &[String]) -> Result<Command, String> {
+    let mut agent = None;
+    let mut event = None;
+    let mut timeout = 1800u64;
+    let mut i = 0;
+    let value = |i: usize, flag: &str| args.get(i + 1).cloned().ok_or_else(|| format!("{flag} needs a value"));
+    while i < args.len() {
+        let a = args[i].as_str();
+        match a {
+            "-h" | "--help" => return Ok(Command::Help),
+            "-q" | "--quiet" => {}
+            "-e" | "--event" => {
+                event = Some(value(i, a)?);
+                i += 1;
+            }
+            "-t" | "--timeout" => {
+                timeout = value(i, a)?.parse().map_err(|_| "timeout must be a whole number of seconds".to_string())?;
+                i += 1;
+            }
+            _ if a.starts_with('-') && a.len() > 1 => return Err(format!("unknown option {a}")),
+            _ if agent.is_none() => agent = Some(a.to_string()),
+            _ => return Err(format!("unexpected argument {a}")),
+        }
+        i += 1;
+    }
+    let agent = agent.ok_or("hook needs an agent id")?;
+    if !notify_wire::option_ok(&agent) {
+        return Err(format!("agent id \"{agent}\" must be 1 to {} characters of a-z, 0-9 and -", notify_wire::MAX_FIELD));
+    }
+    if !(1..=notify_wire::MAX_HOOK_TIMEOUT).contains(&timeout) {
+        return Err(format!("timeout must be 1 to {} seconds", notify_wire::MAX_HOOK_TIMEOUT));
+    }
+    Ok(Command::Hook { agent, event, timeout })
+}
+
+#[cfg(windows)]
+enum StdinRead {
+    Ok(String),
+    TooLarge,
+    Invalid,
+}
+
+#[cfg(windows)]
+fn read_hook_stdin_from(reader: &mut impl Read, limit: usize) -> StdinRead {
+    let mut buf = Vec::new();
+    if reader.take((limit + 1) as u64).read_to_end(&mut buf).is_err() {
+        return StdinRead::Invalid;
+    }
+    if buf.len() > limit {
+        return StdinRead::TooLarge;
+    }
+    match String::from_utf8(buf) {
+        Ok(s) => StdinRead::Ok(s),
+        Err(_) => StdinRead::Invalid,
+    }
+}
+
+#[cfg(windows)]
+fn run_hook_with(
+    agent: &str,
+    event: Option<&str>,
+    timeout: u64,
+    reader: &mut impl Read,
+    limit: usize,
+    send_fn: impl FnOnce(&Request, Duration) -> Result<Option<Reply>, u8>,
+) -> Option<String> {
+    if !hook_claude::is_supported_agent(agent) {
+        return None;
+    }
+    let quiet = hook_claude::quiet_reply(agent, event);
+    let finish = |out: Option<String>| out.or_else(|| quiet.map(str::to_owned));
+
+    let prepared = match read_hook_stdin_from(reader, limit) {
+        StdinRead::Ok(raw) => match hook_claude::prepare_for_agent(agent, &raw, event, timeout) {
+            Some(p) => p,
+            None => return finish(None),
+        },
+        StdinRead::TooLarge => hook_claude::oversized_stdin_notice_for(agent, event, timeout),
+        StdinRead::Invalid => return finish(None),
+    };
+    let wait = if prepared.request.hook.as_ref().is_some_and(|h| h.notify_only) { 3 } else { timeout };
+    let reply = send_fn(&prepared.request, Duration::from_secs(wait)).ok().flatten();
+    finish(hook_claude::format_reply(&prepared.context, reply).and_then(|json| serde_json::to_string(&json).ok()))
+}
+
+#[cfg(windows)]
+fn hook(agent: &str, event: Option<&str>, timeout: u64) -> ExitCode {
+    // Stdout is reserved strictly for the agent's hookSpecificOutput JSON; errors fall back silently to the agent's own prompt.
+    QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut stdin = std::io::stdin();
+    if let Some(line) = run_hook_with(agent, event, timeout, &mut stdin, hook_claude::MAX_STDIN, exchange) {
+        println!("{line}");
+    }
+    ExitCode::SUCCESS
 }
 
 #[cfg(windows)]
@@ -519,6 +629,7 @@ fn outcome(args: &[String], raw: &[std::ffi::OsString]) -> ExitCode {
         }
         Ok(Command::Run(r, command)) => run(r, &command, &raw[raw.len() - command.len()..]),
         Ok(Command::Ask(r)) => ExitCode::from(ask(&r)),
+        Ok(Command::Hook { agent, event, timeout }) => hook(&agent, event.as_deref(), timeout),
         Err(e) => {
             say!("ridge-notify: {e}\n\n{USAGE}");
             ExitCode::from(1)
@@ -674,5 +785,64 @@ mod tests {
         // A -q after -- belongs to the command.
         assert!(!is_quiet(&args(&["run", "--", "cargo", "test", "-q"])));
         assert!(matches!(parse_args(&args(&["t", "-q"])), Ok(Command::Send(r, None)) if r.title.as_deref() == Some("t")));
+    }
+
+    #[test]
+    fn hook_args() {
+        assert_eq!(
+            parse_args(&args(&["hook", "claude-code", "-e", "PermissionRequest", "-t", "1800"])),
+            Ok(Command::Hook { agent: "claude-code".into(), event: Some("PermissionRequest".into()), timeout: 1800 })
+        );
+        assert_eq!(
+            parse_args(&args(&["hook", "claude-code"])),
+            Ok(Command::Hook { agent: "claude-code".into(), event: None, timeout: 1800 })
+        );
+        assert!(parse_args(&args(&["hook"])).is_err());
+        assert!(parse_args(&args(&["hook", "Claude Code"])).is_err());
+        assert!(parse_args(&args(&["hook", "claude-code", "-t", "0"])).is_err());
+    }
+
+    #[test]
+    fn hook_when_ridge_is_closed_outputs_nothing_and_succeeds() {
+        let mut stdin = std::io::Cursor::new(br#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#);
+        let mut called = false;
+        let out = run_hook_with("claude-code", None, 1800, &mut stdin, 4096, |req, _| {
+            called = true;
+            assert!(req.hook.is_some());
+            Err(3)
+        });
+        assert!(called);
+        assert!(out.is_none());
+    }
+
+    #[test]
+    fn hook_oversized_stdin_sends_fallback_notice_only() {
+        let huge = vec![b'a'; 128];
+        let mut stdin = std::io::Cursor::new(huge);
+        let mut sent = None;
+        let out = run_hook_with("claude-code", Some("PermissionRequest"), 1800, &mut stdin, 64, |req, _| {
+            sent = Some(req.clone());
+            Ok(Some(Reply::new("accepted", None)))
+        });
+        assert!(out.is_none());
+        let h = sent.expect("fallback notice_only should be sent").hook.unwrap();
+        assert!(h.notify_only);
+        assert_eq!(h.event["kind"], "notice_only");
+    }
+
+    #[test]
+    fn antigravity_outputs_what_it_can_read_when_ridge_is_closed() {
+        for (event, expected) in [("Stop", Some(r#"{"decision":"stop"}"#)), ("PreToolUse", None), ("PreInvocation", Some("{}"))] {
+            let mut stdin = std::io::Cursor::new(br#"{"toolCall":{"name":"run_command"}}"#.to_vec());
+            let out = run_hook_with("antigravity", Some(event), 10, &mut stdin, 4096, |_, _| Err(3));
+            assert_eq!(out.as_deref(), expected, "{event}");
+        }
+    }
+
+    #[test]
+    fn antigravity_outputs_empty_json_when_closed() {
+        let mut stdin = std::io::Cursor::new(br#"{"session_id":"a1"}"#);
+        let out = run_hook_with("antigravity", Some("SessionStart"), 10, &mut stdin, 4096, |_, _| Err(3));
+        assert_eq!(out.as_deref(), Some("{}"));
     }
 }

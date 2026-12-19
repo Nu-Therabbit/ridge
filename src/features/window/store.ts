@@ -1,3 +1,10 @@
+import {
+  effectivePassthrough,
+  onRuleChange,
+  togglePassthrough,
+} from "../../notch/passthrough";
+import { passthroughActive, passthroughHeld, passthroughRuleOverride } from "../../notch/passthroughStore";
+import { onPassthroughHold, onTrayPassthrough, setTrayPassthrough } from "../../platform/native";
 import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
@@ -19,7 +26,7 @@ export function effectiveIdleStyle(idle: Settings["display"]["idleStyle"], behav
 }
 
 /** Each shortcut's state for the settings; "duplicate" = an earlier Ridge shortcut has the combination. */
-export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset" });
+export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset", passthrough: "unset" });
 /** The same for the tools' own shortcuts, by tool id; a tool that is off has none registered and no entry. */
 export const toolHotkeyStatus = createStore<Record<string, HotkeyState | "duplicate">>({});
 
@@ -64,12 +71,17 @@ function applyHotkeys() {
   // The bar's search only with the bar on, and resting over a full-screen app or in gaming mode as Alt+1..6 do: those keep Alt+Space.
   const barSearch = s.taskbar.enabled && !hotkeysPaused(s.gaming.mode, fullscreen.get());
   const barTodo = todoOnBar(s.taskbar);
-  const key = `${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
+  const holdKey = s.behavior.passthrough.holdKey.trim();
+  const key = `${paused}|${holdKey}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${h.passthrough}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
   const toolClash = toolConflicts(h, tools, launcher);
-  const send = (k: HotkeyKind) => (paused || clash[k] ? "" : normalize(k, h[k]));
+  const send = (k: HotkeyKind) => {
+    if (paused || clash[k]) return "";
+    const norm = normalize(k, h[k]);
+    return holdKey && norm === holdKey ? "" : norm;
+  };
   const config = {
     open: send("open"),
     hide: send("hide"),
@@ -78,7 +90,8 @@ function applyHotkeys() {
     mic: send("mic"),
     search: barSearch ? send("search") : "",
     todoDone: barTodo ? send("todoDone") : "",
-    tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
+    passthrough: send("passthrough"),
+    tools: paused ? [] : tools.filter(([id, keys]) => !toolClash[id] && (!holdKey || keys.trim() !== holdKey)).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };
   const wasPaused = paused;
@@ -88,7 +101,7 @@ function applyHotkeys() {
     .then((r) => {
       if (wasPaused) return;
       const status = (k: HotkeyKind) => (clash[k] ? "duplicate" : (r[k] ?? "unset"));
-      hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone") });
+      hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone"), passthrough: status("passthrough") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));
     })
     .catch(() => {});
@@ -110,6 +123,40 @@ export function startCrashLog() {
   });
 }
 
+let lastRuleActive = false;
+
+function syncPassthrough() {
+  const userOn = settings.get().behavior.passthrough.enabled;
+  const ruleActive = screen.get() === "passthrough";
+  const nextOverride = onRuleChange(lastRuleActive, ruleActive, passthroughRuleOverride.get());
+  lastRuleActive = ruleActive;
+  if (nextOverride !== passthroughRuleOverride.get()) {
+    passthroughRuleOverride.set(nextOverride);
+  }
+  const active = effectivePassthrough({
+    userOn,
+    ruleActive,
+    ruleOverride: nextOverride,
+    heldKey: passthroughHeld.get(),
+  });
+  if (active !== passthroughActive.get()) {
+    passthroughActive.set(active);
+  }
+  setTrayPassthrough(active);
+}
+
+export function toggleUserPassthrough() {
+  const userOn = settings.get().behavior.passthrough.enabled;
+  const ruleActive = screen.get() === "passthrough";
+  const next = togglePassthrough({ userOn, ruleActive, ruleOverride: passthroughRuleOverride.get() });
+  passthroughRuleOverride.set(next.ruleOverride);
+  if (next.userOn !== userOn) {
+    updateBehavior((b) => ({ passthrough: { ...b.passthrough, enabled: next.userOn } }));
+  } else {
+    syncPassthrough();
+  }
+}
+
 export function startWindowBehavior() {
   startCrashLog();
   void windowShell.screen().then((b) => screen.set(b));
@@ -117,7 +164,15 @@ export function startWindowBehavior() {
   windowShell.onTodoDoneKey(() => {
     if (todoOnBar(settings.get().taskbar)) todoActions.doneNext();
   });
+  windowShell.onPassthroughKey(() => toggleUserPassthrough());
+  onTrayPassthrough(() => toggleUserPassthrough());
+  onPassthroughHold((held) => passthroughHeld.set(held));
   applyHotkeys();
+  syncPassthrough();
   settings.subscribe(applyHotkeys);
+  settings.subscribe(syncPassthrough);
+  screen.subscribe(syncPassthrough);
+  passthroughHeld.subscribe(syncPassthrough);
+  passthroughRuleOverride.subscribe(syncPassthrough);
   fullscreen.subscribe(applyHotkeys);
 }

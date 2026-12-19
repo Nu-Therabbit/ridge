@@ -1693,6 +1693,8 @@ export interface NoticeSourceStatus {
   access: "allowed" | "denied" | "unspecified" | "unavailable";
   mode: "off" | "event-log" | "polling" | "failed";
   pipe: boolean;
+  pipeCli?: boolean;
+  pipeHooks?: boolean;
   /** The ridge-notify channel could not be opened. */
   pipeFailed: boolean;
   /** The toasts waiting per app as `notices://count` last said, so a notch that reloads has them before the next change (the bar's Unread widget). */
@@ -1706,12 +1708,35 @@ export function mockNotice(n: Partial<IncomingNotice>) {
   mockNoticeHandlers.forEach((h) => h(full));
 }
 
+export type HookDecision = "allow" | "deny" | "answer";
+
+export interface HookAnswerItem {
+  selected: string[];
+  text?: string;
+}
+
+export interface HookAnswer {
+  decision: HookDecision;
+  option?: string;
+  reason?: string;
+  answers?: HookAnswerItem[];
+}
+
+export interface HookIn {
+  id: number;
+  agent: string;
+  event: unknown;
+  at: number;
+}
+
 export const noticeSource = {
   configure: (windows: boolean, pipe: boolean, hooks: boolean) => {
     if (isNative) void invoke("notices_configure", { windows, pipe, hooks });
   },
   status: (): Promise<NoticeSourceStatus> =>
-    isNative ? invoke<NoticeSourceStatus>("notices_status") : Promise.resolve({ access: "allowed", mode: demo ? "event-log" : "off", pipe: demo, pipeFailed: false }),
+    isNative
+      ? invoke<NoticeSourceStatus>("notices_status")
+      : Promise.resolve({ access: "allowed", mode: demo ? "event-log" : "off", pipe: demo, pipeCli: demo, pipeHooks: demo, pipeFailed: false }),
   /** The access now, or "request-failed" when Windows refused the request itself. */
   requestAccess: (): Promise<NoticeSourceStatus["access"] | "request-failed"> =>
     isNative ? invoke<NoticeSourceStatus["access"] | "request-failed">("notices_request_access") : Promise.resolve("allowed"),
@@ -1796,6 +1821,89 @@ export const noticeSource = {
     if (isNative) void invoke("notices_answer", { id, choice });
     else askAnswers.get(id)?.(choice), askAnswers.delete(id);
   },
+  onHook: (handler: (h: HookIn) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookIn>("notices://hook", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  onHookClosed: (handler: (id: number) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<number>("notices://hook-closed", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  answerHook: (id: number, answer: HookAnswer | null): Promise<boolean> =>
+    isNative ? invoke<boolean>("notices_hook_answer", { id, answer }) : Promise.resolve(true),
+  ackHook: (id: number): Promise<void> => (isNative ? invoke("notices_hook_ack", { id }) : Promise.resolve()),
+};
+
+export type HookInstallState = "not_installed" | "installed" | "needs_update" | "error";
+
+export type HookErrorCode = "unknown_agent" | "no_home" | "read" | "invalid_json" | "unexpected_shape" | "disabled_group" | "write";
+
+/** Why an agent's config could not be read or changed. */
+export interface HookError {
+  code: HookErrorCode;
+  detail: string;
+}
+
+export interface AgentHookStatus {
+  agent: string;
+  name: string;
+  configPath: string;
+  state: HookInstallState;
+  error: HookError | null;
+}
+
+const demoHooks: AgentHookStatus[] = [
+  { agent: "claude", name: "Claude Code", configPath: "C:\\Users\\Demo\\.claude\\settings.json", state: "installed", error: null },
+  { agent: "codex", name: "Codex", configPath: "C:\\Users\\Demo\\.codex\\hooks.json", state: "not_installed", error: null },
+  { agent: "antigravity", name: "Antigravity", configPath: "C:\\Users\\Demo\\.gemini\\config\\hooks.json", state: "not_installed", error: null },
+  { agent: "cursor", name: "Cursor", configPath: "C:\\Users\\Demo\\.cursor\\hooks.json", state: "not_installed", error: null },
+];
+
+export interface HookRestorePrompt {
+  agents: string[];
+  codexApprovals: boolean;
+}
+
+export interface HookStartupResult {
+  statuses: AgentHookStatus[];
+  restored: string[];
+  codexApprovals: boolean;
+  prompt: HookRestorePrompt | null;
+}
+
+export interface HookRestoreAnswerResult {
+  statuses: AgentHookStatus[];
+  codexApprovals: boolean;
+}
+
+export const hooksInstaller = {
+  status: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
+    isNative ? invoke<AgentHookStatus[]>("hooks_installer_status", { codexApprovals }) : Promise.resolve(demoHooks),
+  install: (agent: string, codexApprovals: boolean): Promise<AgentHookStatus> =>
+    isNative
+      ? invoke<AgentHookStatus>("hooks_install", { agent, codexApprovals })
+      : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "installed", error: null }),
+  uninstall: (agent: string): Promise<AgentHookStatus> =>
+    isNative
+      ? invoke<AgentHookStatus>("hooks_uninstall", { agent })
+      : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "not_installed", error: null }),
+  syncPaths: (codexApprovals: boolean): Promise<HookStartupResult> =>
+    isNative
+      ? invoke<HookStartupResult>("hooks_sync_paths", { codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, restored: [], codexApprovals, prompt: null }),
+  restorePrompt: (): Promise<HookRestorePrompt | null> =>
+    isNative ? invoke<HookRestorePrompt | null>("hooks_restore_prompt") : Promise.resolve(null),
+  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<HookRestoreAnswerResult> =>
+    isNative
+      ? invoke<HookRestoreAnswerResult>("hooks_restore_answer", { restore, codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, codexApprovals }),
+  onRestorePrompt: (handler: (prompt: HookRestorePrompt | null) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookRestorePrompt | null>("hooks://restore-prompt", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();
@@ -1816,7 +1924,7 @@ export function mockPart(p: Partial<PartMessage> & { id: string }) {
 // ---------- Window behaviour (display.rs, shell.rs) ----------
 
 /** What the window rules call for right now. */
-export type ScreenBehavior = "normal" | "line" | "hide";
+export type ScreenBehavior = "normal" | "line" | "hide" | "passthrough";
 export interface RunningApp {
   name: string;
   path: string;
@@ -1824,7 +1932,7 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; passthrough?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -1835,6 +1943,8 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
+  /** Toggle mouse pass-through. */
+  passthrough: string;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -1882,6 +1992,7 @@ export const windowShell = {
           mic: config.mic ? "active" : "unset",
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
+          passthrough: config.passthrough ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** The Find on screen shortcut. */
@@ -1906,6 +2017,12 @@ export const windowShell = {
   onTodoDoneKey: (handler: () => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen("notch://todo-done", handler);
+    return () => void off.then((f) => f());
+  },
+  /** The Mouse pass-through toggle shortcut. */
+  onPassthroughKey: (handler: () => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen("notch://passthrough-key", handler);
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {

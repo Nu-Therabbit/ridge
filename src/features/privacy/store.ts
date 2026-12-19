@@ -23,7 +23,7 @@ let pollEvery = 0;
 
 function syncPolling() {
   const s = settings.get();
-  const needed = s.privacyDots || s.presentation.auto || privacyOnBar(s.taskbar);
+  const needed = s.privacyDots || s.presentation.auto || s.notices.hooks || privacyOnBar(s.taskbar);
   const everyMs = pollIntervalMs(POLL_MS, s.resourceMode);
   if (needed && (poll === undefined || pollEvery !== everyMs)) {
     if (poll !== undefined) window.clearInterval(poll);

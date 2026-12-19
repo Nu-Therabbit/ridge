@@ -915,7 +915,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                     let seen = read_foreground(ruled, own, elsewhere, near);
                     let back = (rules.background_matters() && seen.context == Context::Desktop).then(|| read_background(ruled, own, elsewhere, far)).flatten();
                     let rule = screen_policy::decide(&rules, (seen.context, &seen.name, &seen.path), back.as_ref().map(|b| (b.context, b.name.as_str(), b.path.as_str())), gaming);
-                    if rule != Behavior::Normal {
+                    if matches!(rule, Behavior::Line | Behavior::Hide) {
                         block.push(m);
                     }
                 }
@@ -931,14 +931,17 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 Some(t) if state.timer_grace.load(Ordering::Relaxed) == 0 => {
                     let on = unsafe { MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST) };
                     if on == monitor {
-                        behavior != Behavior::Normal
+                        matches!(behavior, Behavior::Line | Behavior::Hide)
                     } else if mirrors {
                         block.contains(&(on.0 as isize))
                     } else {
                         let (near, far) = aside.entry(on.0 as isize).or_default();
                         let seen = read_foreground(ruled, own, on, near);
                         let back = (rules.background_matters() && seen.context == Context::Desktop).then(|| read_background(ruled, own, on, far)).flatten();
-                        screen_policy::decide(&rules, (seen.context, &seen.name, &seen.path), back.as_ref().map(|b| (b.context, b.name.as_str(), b.path.as_str())), gaming) != Behavior::Normal
+                        matches!(
+                            screen_policy::decide(&rules, (seen.context, &seen.name, &seen.path), back.as_ref().map(|b| (b.context, b.name.as_str(), b.path.as_str())), gaming),
+                            Behavior::Line | Behavior::Hide
+                        )
                     }
                 }
                 _ => false,
@@ -967,6 +970,7 @@ fn behavior_from(v: u8) -> Behavior {
     match v {
         1 => Behavior::Line,
         2 => Behavior::Hide,
+        3 => Behavior::Passthrough,
         _ => Behavior::Normal,
     }
 }

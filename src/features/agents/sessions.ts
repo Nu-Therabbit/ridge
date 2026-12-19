@@ -29,6 +29,7 @@ export type ParseResult = { ok: true; sessions: AgentSession[]; skipped: number 
 export const MAX_SESSIONS = 1000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isSessionUuid = (id: string): boolean => UUID.test(id);
 // Control characters, and the ones that reverse the direction of what follows (a name could swap its own letters).
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 

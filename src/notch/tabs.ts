@@ -61,6 +61,7 @@ const WhatsNewView = lazy(() => import("../features/whatsnew/WhatsNewView").then
 const RecorderView = lazy(() => import("../features/recorder/RecorderView").then((m) => ({ default: m.RecorderView })));
 const CameraView = lazy(() => import("../features/camera/CameraView").then((m) => ({ default: m.CameraView })));
 const FindView = lazy(() => import("../features/find/FindView").then((m) => ({ default: m.FindView })));
+const HookRequestView = lazy(() => import("../features/notices/HookRequestView").then((m) => ({ default: m.HookRequestView })));
 const ColourView = lazy(() => import("../features/colour/ColourView").then((m) => ({ default: m.ColourView })));
 const ClocksView = lazy(() => import("../features/clocks/ClocksView").then((m) => ({ default: m.ClocksView })));
 const AgentsView = lazy(() => import("../features/agents/AgentsView").then((m) => ({ default: m.AgentsView })));
@@ -139,7 +140,9 @@ export const whatsNewTab: NotchTab = { id: "whatsnew", label: "Neuerungen", icon
 /** Find on screen: opened by its shortcut (Settings, Window), reads the screens with OCR (src/features/find/). */
 export const findOnScreenTab: NotchTab = { id: "find", label: "Auf dem Bildschirm suchen", icon: MagnifyingGlass, size: { w: 600, h: 320 }, View: FindView };
 
-export const pageTabs = [settingsTab, setupTab, whatsNewTab, findOnScreenTab];
+export const hookTab: NotchTab = { id: "hook", label: "Agent request", icon: Robot, size: { w: 600, h: 380 }, View: HookRequestView };
+
+export const pageTabs = [settingsTab, setupTab, whatsNewTab, findOnScreenTab, hookTab];
 
 /** A built-in tool or a page. */
 export function findTab(id: string): NotchTab | undefined {

@@ -4,13 +4,15 @@ import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
-import { isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
+import { isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthroughConfig } from "../platform/native";
 import { ensureSessionWatch, sessionState } from "../platform/session";
 import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
 import { focusMode, setFocusMode } from "./focus";
 import { clickOpens, focusLine, openModeNow, startsOnNotch, togglesFocus } from "./focusRules";
+import { hitTestConfig, panelTakesKeyboard } from "./passthrough";
+import { passthroughActive } from "./passthroughStore";
 import { dragArea, edgeOf, placementKey, useDragToMove, viewLine, windowLength, windowY } from "./drag";
 import { useLiveActivity } from "./live";
 import { CompactRow } from "./row/CompactRow";
@@ -67,6 +69,7 @@ import { t } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
+import { hookPop, hookRequests, hookRestorePrompt } from "../features/notices/hooksStore";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL } from "../features/themes/themes";
@@ -90,6 +93,8 @@ const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: numb
 export function Notch() {
   const { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
   const focus = focusMode.use();
+  const passthroughOn = passthroughActive.use();
+  const openedByShortcut = useRef(false);
   const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
   const editing = closedEdit.use();
@@ -109,14 +114,17 @@ export function Notch() {
   const timerFinished = timer.use().finished;
   const tasksDue = dueTasks.use().length > 0;
   const recordingOn = recording.use().phase !== "idle";
-  // A ridge-notify ask: a coding agent waits on the answer.
+  // A ridge-notify ask or agent hook: a coding agent waits on the answer.
   const asking = asks.use().length > 0;
-  const urgent = timerFinished || tasksDue || recordingOn || asking;
+  const hooking = hookRequests.use().length > 0;
+  const urgent = timerFinished || tasksDue || recordingOn || asking || hooking;
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
+  const hookRestoring = hookRestorePrompt.use() !== null;
+  const hookAlert = hookPop.use() !== null || hookRestoring;
   const idleLine = !focus && idleStyle === "line";
-  const alert = idleLine && (urgent || statusOn || popped);
+  const alert = idleLine && (urgent || statusOn || popped || hookAlert);
   const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -378,10 +386,27 @@ export function Notch() {
   // Hover stays off in focus mode (a card there takes the pointer, see below), while a question waits, or the card would vanish under the
   // pointer, and while a Windows notice shows: a click on its card opens its app (issue #34), and the panel opening on the way there would
   // take the card away first. Open, the enter still has to run: it cancels the close timer a leave started.
-  const hoverOff = editing || focus || ((asking || pop?.source === "windows") && status !== "open");
+  // Pass-through and Focus mode hit-test config: triple-click exits Focus mode only when pass-through is off.
+  const ptCfg = hitTestConfig({
+    passthroughOn,
+    focus,
+    noticeTime,
+    panelOpen: status === "open",
+    panelByShortcut: openedByShortcut.current,
+    panelClicks: behavior.passthrough.panelClicks,
+  });
+  const hoverOff = editing || focus || (passthroughOn && ptCfg.active) || ((asking || pop?.source === "windows") && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
-  // Focus mode is click-through, except while a card with buttons shows (a question, a finished timer, a reminder, the recording): its buttons need the pointer.
-  useEffect(() => setPassthrough(focus && !noticeTime), [focus, noticeTime]);
+  useEffect(
+    () =>
+      setPassthroughConfig(
+        ptCfg.active,
+        ptCfg.tripleClickExit,
+        behavior.passthrough.holdKey,
+        passthroughOn && !behavior.passthrough.panelKeyboard,
+      ),
+    [ptCfg.active, ptCfg.tripleClickExit, behavior.passthrough.holdKey, passthroughOn, behavior.passthrough.panelKeyboard],
+  );
   // Starting the resize mode from the settings closes the panel onto the closed shape it changes.
   useEffect(() => {
     if (editing) close();
@@ -401,7 +426,7 @@ export function Notch() {
   // from how the series found it, so a series that leaves cannot enter again.
   const series = useRef({ onNotch: false, enter: true });
   const onClickCapture = (e: React.MouseEvent) => {
-    if (drag.moved() || editing) return;
+    if (drag.moved() || editing || passthroughOn) return;
     if (e.detail <= 1) {
       const onHeader = e.target instanceof Element && !!e.target.closest("[data-drag-handle]");
       series.current = { onNotch: startsOnNotch(status === "open", onHeader, isInteractive(e.target)), enter: !focus };
@@ -436,7 +461,7 @@ export function Notch() {
 
   // Right click on the notch opens the settings; text fields keep their menu.
   const onContextMenu = (e: React.MouseEvent) => {
-    if (!behavior.rightClickSettings || focus || editing || isTextField(e.target) || drag.moved()) return;
+    if (!behavior.rightClickSettings || focus || passthroughOn || editing || isTextField(e.target) || drag.moved()) return;
     openOn(settingsTab.id);
   };
 
@@ -452,13 +477,25 @@ export function Notch() {
     if (next) navigate(next);
   };
 
-  // Shortcut: opening takes focus (Esc, typing), closing gives it back.
-  useEffect(() => onShortcut(() => toggle() === "open" && keyboardFocus(true)), [toggle]);
+  // Shortcut: opening takes focus (Esc, typing) when allowed, closing gives it back.
+  useEffect(
+    () =>
+      onShortcut(() => {
+        openedByShortcut.current = true;
+        if (toggle() === "open" && panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+          keyboardFocus(true);
+        }
+      }),
+    [toggle],
+  );
   useEffect(
     () =>
       onTrayOpen((tab) => {
+        openedByShortcut.current = true;
         openOn(tab);
-        keyboardFocus(true);
+        if (panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+          keyboardFocus(true);
+        }
       }),
     [open, status],
   );
@@ -466,9 +503,12 @@ export function Notch() {
   useEffect(
     () =>
       windowShell.onFindKey(() => {
+        openedByShortcut.current = true;
         if (status === "open" && tab.id === findOnScreenTab.id) scanScreens();
         else openOn(findOnScreenTab.id);
-        keyboardFocus(true);
+        if (panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+          keyboardFocus(true);
+        }
       }),
     [open, status, tab],
   );
@@ -477,8 +517,11 @@ export function Notch() {
     () =>
       windowShell.onToolKey((id) => {
         if (status === "open" && tab.id === id) return close();
+        openedByShortcut.current = true;
         openOn(id);
-        keyboardFocus(true);
+        if (panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+          keyboardFocus(true);
+        }
       }),
     [open, close, status, tab],
   );
@@ -487,17 +530,28 @@ export function Notch() {
     () =>
       windowShell.onResizeKey((dir) => {
         if (status !== "open") {
+          openedByShortcut.current = true;
           open();
-          keyboardFocus(true);
+          if (panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+            keyboardFocus(true);
+          }
         } else if (!overridden) stepToolSize(tab.id, tab.size, dir, size.w);
       }),
     [open, status, tab, overridden, size.w],
   );
   useEffect(() => {
-    if (status === "closed") keyboardFocus(false);
+    if (status === "closed") {
+      openedByShortcut.current = false;
+      keyboardFocus(false);
+    }
     // A day/night change missed in sleep or across a clock shift shows up on the next open.
-    if (status === "open") refreshTheme();
-  }, [status]);
+    if (status === "open") {
+      refreshTheme();
+      if (tab.id === "hook" && panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+        keyboardFocus(true);
+      }
+    }
+  }, [status, tab.id]);
 
   // Closed for a while → WebView2 may trim memory; back to normal on the first touch
   // (peek), so the hover delay covers paging it back in before the notch opens; not while the closed notch draws a live copy, which
