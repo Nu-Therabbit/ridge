@@ -25,6 +25,7 @@ import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
 import { BASES } from "../features/convert/rates";
+import { DEFAULT_RESOURCE_MODE, normalizeResourceMode, type ResourceMode } from "./resources";
 
 
 export interface Settings {
@@ -185,6 +186,8 @@ export interface Settings {
   translate: { target: string };
   /** Ridge's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
+  /** Resource mode: Saver, Balanced (default), or Smooth. */
+  resourceMode: ResourceMode;
 }
 
 const defaults: Settings = {
@@ -245,6 +248,7 @@ const defaults: Settings = {
   noteLists: false,
   translate: { target: "" },
   taskbar: TASKBAR_DEFAULTS,
+  resourceMode: DEFAULT_RESOURCE_MODE,
 };
 
 /** °F and 12 h where the Windows region uses them (US & co.), otherwise °C and 24 h. */
@@ -402,6 +406,7 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.
     setup: { done: s.setup ? s.setup.done === true : true },
     taskbar: normalizeTaskbar(s.taskbar),
+    resourceMode: normalizeResourceMode(s.resourceMode),
     // Only an explicit true records: the switch is the consent.
   });
 }

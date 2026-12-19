@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowClockwise, Gauge, SlidersHorizontal, Table, WarningCircle } from "../../ui/iconset";
-import { content, spin, springs } from "../../design/motion";
+import { content, springs } from "../../design/motion";
+import { spinTransition } from "../../settings/resources";
 import { formatAgo, formatIn } from "../../lib/format";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
@@ -112,7 +113,7 @@ export function UsageView() {
           if (feet || page === "models") refreshTokens();
         }}
       >
-        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spin : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading || tok.loading ? 360 : 0 }} transition={loading || tok.loading ? spinTransition(s.resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>
@@ -148,7 +149,8 @@ export function UsageView() {
     );
   }
 
-  const list: (Partial<UsageProvider> & { id: ProviderId })[] = updatedAt === null ? ids.map((id) => ({ id })) : providers;
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  const list: (Partial<UsageProvider> & { id: ProviderId })[] = updatedAt === null ? ids.map((id) => ({ id })) : ids.map((id) => byId.get(id) ?? { id });
   const today = dayStart(now, 0), week = dayStart(now, 6);
   return (
     <div ref={wheelSideways} className="flex h-full gap-2 overflow-x-auto px-4 pt-1 pb-2 [scrollbar-width:none]">

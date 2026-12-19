@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowClockwise, CalendarBlank, CaretLeft, CaretRight, SlidersHorizontal, VideoCamera, WarningCircle } from "../../ui/iconset";
-import { content, spin } from "../../design/motion";
+import { content } from "../../design/motion";
+import { spinTransition } from "../../settings/resources";
 import { formatAgo, formatTime } from "../../lib/format";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
@@ -43,7 +44,9 @@ export function eventTime(e: CalendarEvent): string {
  */
 export function CalendarView() {
   useCalendarViewer();
-  const sources = settings.use().calendar.sources;
+  const s = settings.use();
+  const sources = s.calendar.sources;
+  const resourceMode = s.resourceMode;
   const { data, error, loading } = calendar.use();
   // The day the list starts from, picked in the month; null is today (so it moves on at midnight).
   const [picked, setPicked] = useState<number | null>(null);
@@ -57,7 +60,7 @@ export function CalendarView() {
   const actions = (
     <HeaderActions>
       <HeaderButton label={t("Aktualisieren")} disabled={!sources.length} onClick={() => void refreshCalendar(true)}>
-        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spin : { duration: 0 }}>
+        <motion.span className="flex" animate={{ rotate: loading ? 360 : 0 }} transition={loading ? spinTransition(resourceMode) : { duration: 0 }}>
           <ArrowClockwise size={14} weight="bold" />
         </motion.span>
       </HeaderButton>

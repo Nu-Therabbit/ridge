@@ -3,11 +3,14 @@ import { isStale } from "../../../features/weather/stale";
 import { useHue } from "../../../features/themes/hues";
 import { formatTemp } from "../../../lib/format";
 import { WIDEST } from "../../../features/system/format";
+import { weatherIntervalMs } from "../../../settings/resources";
+import { settings } from "../../../settings/store";
 import { measureTabular } from "../measure";
 
-/** The weather now while the part is on, read again every quarter of an hour (the row stays up for hours); none from a saved forecast hours old. */
+/** The weather now while the part is on, read again every quarter of an hour (at least 30 min in Saver); none from a saved forecast hours old. */
 export function useWeatherNow(on: boolean): Forecast["current"] | null {
-  const f = useForecast(15 * 60_000, on);
+  const everyMs = weatherIntervalMs(15 * 60_000, settings.use().resourceMode);
+  const f = useForecast(everyMs, on);
   return on && f && f !== "error" && !isStale(f.savedAt, Date.now()) ? f.current : null;
 }
 

@@ -14,6 +14,7 @@ mod camera;
 #[cfg(windows)]
 mod capture;
 mod clipboard;
+mod clipboard_formats;
 #[cfg(windows)]
 mod coexistence;
 #[cfg(windows)]

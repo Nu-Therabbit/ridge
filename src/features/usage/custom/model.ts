@@ -14,6 +14,7 @@ export interface CustomProvider {
 }
 
 export const NAME_MAX = 32;
+export const cleanName = (name: string): string => name.trim().slice(0, NAME_MAX);
 const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{1,24}$/.test(v);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -27,7 +28,7 @@ export function normalizeCustomProviders(v: unknown): CustomProvider[] {
     if (!isId(p.id) || out.some((x) => x.id === p.id)) continue;
     out.push({
       id: p.id,
-      name: str(p.name).trim().slice(0, NAME_MAX),
+      name: cleanName(str(p.name)),
       script: str(p.script),
       site: str(p.site),
       hosts: Array.isArray(p.hosts) ? p.hosts.filter((h): h is string => typeof h === "string" && h.trim() !== "") : [],
@@ -37,14 +38,44 @@ export function normalizeCustomProviders(v: unknown): CustomProvider[] {
   return out;
 }
 
-export const newProvider = (script: string, random = crypto.getRandomValues(new Uint8Array(12))): CustomProvider => ({
-  id: Array.from(random, (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join(""),
-  name: "",
-  script,
-  site: "",
-  hosts: [],
-  allowLocal: false,
-});
+const randomId = (random: ArrayLike<number> = crypto.getRandomValues(new Uint8Array(12))): string =>
+  Array.from(random, (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+
+export const newProvider = (script: string, random?: ArrayLike<number>, existing: readonly string[] = []): CustomProvider => {
+  let id = randomId(random);
+  if (!random) {
+    while (existing.includes(id)) id = randomId();
+  }
+  return { id, name: "", script, site: "", hosts: [], allowLocal: false };
+};
+
+export const renameProvider = (list: readonly CustomProvider[], id: string, name: string): CustomProvider[] => {
+  const clean = cleanName(name);
+  return list.map((p) => (p.id === id ? { ...p, name: clean } : p));
+};
+
+export const moveProvider = (list: readonly CustomProvider[], id: string, by: number): CustomProvider[] => {
+  const i = list.findIndex((p) => p.id === id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= list.length) return [...list];
+  const next = [...list];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+};
+
+export const reorderProviders = (list: readonly CustomProvider[], ids: readonly string[]): CustomProvider[] => {
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const ordered: CustomProvider[] = [];
+  for (const id of ids) {
+    const p = byId.get(id);
+    if (!p) continue;
+    ordered.push(p);
+    byId.delete(id);
+  }
+  return [...ordered, ...byId.values()];
+};
+
+export const removeProvider = (list: readonly CustomProvider[], id: string): CustomProvider[] => list.filter((p) => p.id !== id);
 
 export const usageIdOf = (id: string): CustomUsageId => `custom:${id}`;
 export const isCustomId = (id: string): id is CustomUsageId => id.startsWith("custom:");

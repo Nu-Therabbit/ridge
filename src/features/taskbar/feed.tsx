@@ -14,6 +14,7 @@ import { useNowPlaying } from "../../platform/media";
 import { isNative } from "../../platform/native";
 import { taskbar } from "../../platform/services";
 import { settings } from "../../settings/store";
+import { pollIntervalMs, weatherIntervalMs } from "../../settings/resources";
 import { history, scriptParts } from "../notices/store";
 import { RELEASE_CAPTURE_MS } from "../now-playing/Equalizer";
 import { useLyricLine } from "../now-playing/lyrics";
@@ -86,8 +87,9 @@ export function startBarShare() {
 }
 
 function WeatherSource() {
-  const f = useForecast(15 * 60_000, true);
-  const v = variantOf(settings.use().taskbar.variants, "weather");
+  const s = settings.use();
+  const f = useForecast(weatherIntervalMs(15 * 60_000, s.resourceMode), true);
+  const v = variantOf(s.taskbar.variants, "weather");
   const ok = f && f !== "error" && !isStale(f.savedAt, Date.now()) ? f : null;
   // As useWeatherNow: none from a saved forecast hours old.
   useSlice("weather", ok ? ok.current : null);
@@ -124,6 +126,7 @@ function EqualizerSource() {
 
 function RingsSource() {
   useUsageViewer();
+  settings.use();
   useSlice("rings", ringProviders(usage.use().providers).map((p) => ({ id: p.id, ...ringProps(p) })));
   return null;
 }
@@ -181,18 +184,19 @@ const DISKS_EVERY = 5 * 60_000;
  */
 function DiskSource() {
   const [list, setList] = useState(() => barFeed.get().disks);
+  const everyMs = pollIntervalMs(DISKS_EVERY, settings.use().resourceMode);
   useEffect(() => {
     let on = true;
     const read = () => void taskbar.disks().then((d) => on && d && setList(d));
     read();
-    const id = window.setInterval(read, DISKS_EVERY);
+    const id = window.setInterval(read, everyMs);
     const off = taskbar.onDisks(read);
     return () => {
       on = false;
       window.clearInterval(id);
       off();
     };
-  }, []);
+  }, [everyMs]);
   useSlice("disks", list);
   return null;
 }
