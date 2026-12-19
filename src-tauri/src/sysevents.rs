@@ -67,7 +67,9 @@ use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx, NOTIFY_FOR_THIS_SESSION, WTSINFOEXW,
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
 };
+use windows::Win32::Devices::HumanInterfaceDevice::HidD_GetHidGuid;
 use windows::Win32::UI::WindowsAndMessaging::{
+    RegisterDeviceNotificationW, DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE, DBT_DEVTYP_DEVICEINTERFACE, DEV_BROADCAST_DEVICEINTERFACE_W, WM_DEVICECHANGE,
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, RegisterClassW, SetTimer, DEVICE_NOTIFY_WINDOW_HANDLE,
     HWND_MESSAGE, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE, SM_REMOTESESSION, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
     WM_POWERBROADCAST, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
@@ -106,6 +108,10 @@ const BT_SETTLE_MS: u32 = 1000;
 /// Periodic Bluetooth/BLE battery poll while alerts are on (does not scan the radio).
 const BT_POLL_TIMER: usize = 5;
 const BT_POLL_MS: u32 = 120_000;
+/// A HID device was plugged in or pulled out (a receiver, a cable): posted by the window procedure.
+const WM_HID: u32 = WM_APP + 12;
+/// A device's collections arrive one by one and its receiver needs a moment before it answers.
+const HID_SETTLE_MS: u32 = 2000;
 /// Posted from the audio service thread on a volume or mute change: wParam the level in percent, lParam bit 0 muted, bit 1 Ridge's own.
 const WM_VOL: u32 = WM_APP + 4;
 /// The default output device changed: the volume callback moves to the new one.
@@ -346,6 +352,7 @@ fn run(app: AppHandle) {
             .and_then(|d| d.RegisterEndpointNotificationCallback(&client).map(|()| d))
             .inspect_err(|e| eprintln!("sysevents: audio endpoint notification failed: {e}"))
             .ok();
+        watch_hid(hwnd);
         let paired = Paired::default();
         let mut watcher = (sources & SRC_BT != 0).then(|| bt_watch(h, paired.clone())).flatten();
         if watcher.is_some() {
@@ -486,6 +493,10 @@ fn run(app: AppHandle) {
                 WM_BT if watcher.is_some() => {
                     enumerated |= msg.wParam.0 == 1;
                     SetTimer(Some(hwnd), BT_TIMER, BT_SETTLE_MS, None);
+                }
+                // HID devices raise nothing on the Bluetooth watcher: without this their notices wait for the poll.
+                WM_HID if watcher.is_some() => {
+                    SetTimer(Some(hwnd), BT_TIMER, HID_SETTLE_MS, None);
                 }
                 WM_TIMER if msg.wParam.0 == BT_TIMER => {
                     let _ = KillTimer(Some(hwnd), BT_TIMER);
@@ -719,7 +730,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let _ = PostMessageW(Some(hwnd), WM_SESSION, WPARAM(0), LPARAM(0));
             return LRESULT(0);
         }
+        if msg == WM_DEVICECHANGE && matches!(wparam.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) {
+            let _ = PostMessageW(Some(hwnd), WM_HID, WPARAM(0), LPARAM(0));
+            return LRESULT(1);
+        }
         DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
+/// Arrivals and removals of HID collections, which a message-only window has to ask for.
+fn watch_hid(hwnd: HWND) {
+    let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
+        dbcc_size: std::mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
+        dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE.0,
+        dbcc_classguid: unsafe { HidD_GetHidGuid() },
+        ..Default::default()
+    };
+    if let Err(e) = unsafe { RegisterDeviceNotificationW(HANDLE(hwnd.0), (&raw const filter).cast(), DEVICE_NOTIFY_WINDOW_HANDLE) } {
+        eprintln!("sysevents: HID notification failed: {e}");
     }
 }
 

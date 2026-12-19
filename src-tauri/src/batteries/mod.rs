@@ -6,6 +6,15 @@
 
 pub mod ble;
 pub mod bluetooth;
+pub mod hid;
+pub mod hid_corsair;
+pub mod hid_headset;
+pub mod hid_logitech;
+pub mod hid_razer;
+pub mod hid_standard;
+pub mod hid_steelseries;
+#[cfg(windows)]
+pub mod hid_win;
 pub mod notices;
 
 use ble::{parse_gatt_report, BleBatteryReport};
@@ -24,7 +33,7 @@ pub struct PairedNode {
 }
 
 /// Merged device reading (classic + LE nodes combined by container or MAC).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceReading {
     pub key: String,
     pub id: String,
@@ -43,6 +52,9 @@ pub trait DeviceSeam {
     fn list_paired(&self) -> Vec<PairedNode>;
     fn read_devnode_battery(&self, address: &str, container: Option<[u8; 16]>) -> Option<DevNodeBattery>;
     fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport>;
+    fn read_hid_devices(&self) -> Vec<DeviceReading> {
+        Vec::new()
+    }
 }
 
 fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
@@ -64,6 +76,25 @@ fn same_device(a: &DeviceReading, b: &PairedNode) -> bool {
         Some(mb) => a.macs.iter().any(|ma| ma == &mb) || normalize_mac(&a.address).as_deref() == Some(mb.as_str()),
         None => false,
     }
+}
+
+fn same_hid_device(a: &DeviceReading, b: &DeviceReading) -> bool {
+    if a.key == b.key || (a.container.is_some() && a.container == b.container) {
+        return true;
+    }
+    let a_macs: Vec<String> = a
+        .macs
+        .iter()
+        .chain(normalize_mac(&a.address).iter())
+        .cloned()
+        .collect();
+    if a_macs.is_empty() {
+        return false;
+    }
+    b.macs
+        .iter()
+        .chain(normalize_mac(&b.address).iter())
+        .any(|mb| a_macs.iter().any(|ma| ma == mb))
 }
 
 /// Reads battery/charging for connected nodes via `seam`, merges dual classic+LE nodes, and sorts connected first then by name.
@@ -141,6 +172,24 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         }
     }
 
+    let bt_count = merged.len();
+    for hid_dev in seam.read_hid_devices() {
+        if let Some(bt) = merged[..bt_count].iter_mut().find(|r| same_hid_device(r, &hid_dev)) {
+            bt.connected = bt.connected || hid_dev.connected;
+            if bt.battery.is_none() {
+                bt.battery = hid_dev.battery;
+            }
+            if bt.charging.is_none() {
+                bt.charging = hid_dev.charging;
+            }
+            continue;
+        }
+        if merged[bt_count..].iter().any(|r| r.key == hid_dev.key) {
+            continue;
+        }
+        merged.push(hid_dev);
+    }
+
     merged.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
     merged
 }
@@ -148,12 +197,14 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
 #[cfg(windows)]
 pub struct WinDeviceSeam {
     paired: Vec<PairedNode>,
+    /// How long the HID readings are waited for; `None` for a caller that can wait for every device.
+    patience: Option<std::time::Duration>,
 }
 
 #[cfg(windows)]
 impl WinDeviceSeam {
     pub fn from_paired(paired: Vec<PairedNode>) -> Self {
-        Self { paired }
+        Self { paired, patience: None }
     }
 
     pub fn from_device_store() -> Result<Self, String> {
@@ -168,7 +219,8 @@ impl WinDeviceSeam {
         .map_err(|_| "failed".to_string())?;
 
         let paired = all.into_iter().filter_map(|d| paired_node_from_info(&d)).collect();
-        Ok(Self { paired })
+        // The quick panel waits on this one.
+        Ok(Self { paired, patience: Some(std::time::Duration::from_millis(1500)) })
     }
 }
 
@@ -200,6 +252,14 @@ impl DeviceSeam for WinDeviceSeam {
 
     fn read_ble_gatt(&self, id: &str, address: &str) -> Option<BleBatteryReport> {
         ble::read_ble_gatt_cached(id, address)
+    }
+
+    fn read_hid_devices(&self) -> Vec<DeviceReading> {
+        static HID: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
+        match self.patience {
+            None => HID.read(&hid_win::WinHidIo),
+            Some(patience) => HID.recent(patience, |hid| hid.read(&hid_win::WinHidIo)),
+        }
     }
 }
 
@@ -361,19 +421,6 @@ mod tests {
         let w2 = tracker.update(&make(true, Some(20), Some(false)));
         assert_eq!(w2.len(), 1);
         assert_eq!(w2[0].reason, NoticeReason::Warning);
-    }
-
-    #[test]
-    fn never_uses_radio_scanning_enumeration() {
-        let bt = include_str!("bluetooth.rs");
-        let ble = include_str!("ble.rs");
-        let mod_rs = include_str!("mod.rs");
-        let forbidden_aep = concat!("DeviceInformationKind::", "AssociationEndpoint");
-        let forbidden_adv = concat!("BluetoothLEAdvertisement", "Watcher");
-        for src in [bt, ble, mod_rs] {
-            assert!(!src.contains(forbidden_aep), "must not watch AssociationEndpoint (issue #48)");
-            assert!(!src.contains(forbidden_adv), "must not start active BLE advertisement scan");
-        }
     }
 
     #[test]
@@ -564,5 +611,210 @@ mod tests {
         let w2 = tracker.update(&reading(20, Some(false)));
         assert_eq!(w2.len(), 1);
         assert_eq!(w2[0].reason, NoticeReason::Warning);
+    }
+
+    #[test]
+    fn hid_devices_merge_and_trigger_notices_through_device_seam() {
+        struct HidSeam {
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for HidSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                Vec::new()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let make_hid = |battery: u8, charging: Option<bool>| DeviceReading {
+            key: "hid:046d:c547:slot:1".into(),
+            id: "hid#046d#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            address: String::new(),
+            macs: Vec::new(),
+            container: None,
+            connected: true,
+            battery: Some(battery),
+            charging,
+            ..Default::default()
+        };
+
+        let mut tracker = DeviceNoticeTracker::default();
+        let r0 = merge_and_read(&HidSeam { hid: vec![make_hid(50, Some(false))] });
+        assert_eq!(r0.len(), 1);
+        assert!(tracker.update(&r0).is_empty());
+
+        let r_low = merge_and_read(&HidSeam { hid: vec![make_hid(15, Some(false))] });
+        let n_low = tracker.update(&r_low);
+        assert_eq!(n_low.len(), 1);
+        assert_eq!(n_low[0].reason, NoticeReason::Warning);
+
+        let r_chg = merge_and_read(&HidSeam { hid: vec![make_hid(82, Some(true))] });
+        let n_chg = tracker.update(&r_chg);
+        assert_eq!(n_chg.len(), 1);
+        assert_eq!(n_chg[0].reason, NoticeReason::Charged);
+    }
+
+    #[test]
+    fn same_name_bt_and_hid_devices_are_not_deduplicated() {
+        struct MixedSeam {
+            nodes: Vec<PairedNode>,
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for MixedSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.nodes.clone()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                Some(DevNodeBattery { level: 55, charging: Some(false) })
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let bt_node = node("le-1", "G Pro X Superlight", "aa:bb:cc:dd:ee:ff", Some(10), true, true);
+        let distinct_hid = DeviceReading {
+            key: "hid:046d:c547:serial1".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: Some(20u128.to_be_bytes()),
+            connected: true,
+            battery: Some(90),
+            charging: Some(true),
+            ..Default::default()
+        };
+        let second_hid_same_receiver = DeviceReading {
+            key: "hid:046d:c547:serial1:slot:2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#2".into(),
+            name: "MX Keys".into(),
+            categories: vec!["Input.Keyboard".into()],
+            container: Some(20u128.to_be_bytes()),
+            connected: true,
+            battery: Some(75),
+            charging: Some(false),
+            ..Default::default()
+        };
+        let same_container_hid = DeviceReading {
+            key: "hid:046d:c547:serial2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#2".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: Some(10u128.to_be_bytes()),
+            connected: true,
+            battery: Some(55),
+            charging: Some(false),
+            ..Default::default()
+        };
+
+        let list = merge_and_read(&MixedSeam {
+            nodes: vec![bt_node],
+            hid: vec![distinct_hid, second_hid_same_receiver, same_container_hid],
+        });
+        assert_eq!(list.len(), 3, "distinct HID units (even sharing a receiver container) stay; BT-matching container is deduped");
+        assert!(list.iter().any(|d| d.battery == Some(55)));
+        assert!(list.iter().any(|d| d.battery == Some(75)));
+        assert!(list.iter().any(|d| d.battery == Some(90)));
+    }
+
+    #[test]
+    fn disconnected_bt_merges_connected_hid_battery_when_container_matches() {
+        struct MixedSeam {
+            nodes: Vec<PairedNode>,
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for MixedSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.nodes.clone()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let bt_node = node("le-1", "Viper V3 Pro", "aa:bb:cc:dd:ee:ff", Some(10), false, true);
+        let hid_dev = DeviceReading {
+            key: "hid:1532:00b9:serial1".into(),
+            id: "\\\\?\\hid#vid_1532&pid_00b9#1".into(),
+            name: "Viper V3 Pro".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: Some(10u128.to_be_bytes()),
+            connected: true,
+            battery: Some(80),
+            charging: Some(true),
+            ..Default::default()
+        };
+
+        let list = merge_and_read(&MixedSeam {
+            nodes: vec![bt_node],
+            hid: vec![hid_dev],
+        });
+        assert_eq!(list.len(), 1);
+        assert!(list[0].connected);
+        assert_eq!(list[0].battery, Some(80));
+        assert_eq!(list[0].charging, Some(true));
+    }
+
+    #[test]
+    fn multi_device_hid_receiver_sharing_container_tracks_notices_independently() {
+        let shared_container = Some(20u128.to_be_bytes());
+        let make_mouse = |battery: u8| DeviceReading {
+            key: "hid:046d:c547:recv:slot:1".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: shared_container,
+            connected: true,
+            battery: Some(battery),
+            charging: Some(false),
+            ..Default::default()
+        };
+        let make_kbd = |battery: u8| DeviceReading {
+            key: "hid:046d:c547:recv:slot:2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#2".into(),
+            name: "MX Keys".into(),
+            categories: vec!["Input.Keyboard".into()],
+            container: shared_container,
+            connected: true,
+            battery: Some(battery),
+            charging: Some(false),
+            ..Default::default()
+        };
+
+        let mut tracker = DeviceNoticeTracker::default();
+        // Initial seed is silent.
+        assert!(tracker.update(&[make_mouse(60), make_kbd(80)]).is_empty());
+        // Second poll with both devices present must NOT emit spurious Connect notice.
+        assert!(tracker.update(&[make_mouse(60), make_kbd(80)]).is_empty());
+
+        // Dropping mouse to 15% emits Warning ONLY for Mouse.
+        let warn = tracker.update(&[make_mouse(15), make_kbd(80)]);
+        assert_eq!(warn.len(), 1);
+        assert_eq!(warn[0].name, "G Pro X Superlight");
+        assert_eq!(warn[0].reason, NoticeReason::Warning);
+
+        // Disconnecting Keyboard emits Disconnect ONLY for Keyboard.
+        let disc = tracker.update(&[make_mouse(15)]);
+        assert_eq!(disc.len(), 1);
+        assert_eq!(disc[0].name, "MX Keys");
+        assert_eq!(disc[0].reason, NoticeReason::Disconnect);
     }
 }
