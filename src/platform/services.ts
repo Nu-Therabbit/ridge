@@ -1861,6 +1861,17 @@ const demoHooks: AgentHookStatus[] = [
   { agent: "cursor", name: "Cursor", configPath: "C:\\Users\\Demo\\.cursor\\hooks.json", state: "not_installed", error: null },
 ];
 
+export interface HookRestorePrompt {
+  agents: string[];
+  codexApprovals: boolean;
+}
+
+export interface HookStartupResult {
+  statuses: AgentHookStatus[];
+  restored: string[];
+  prompt: HookRestorePrompt | null;
+}
+
 export const hooksInstaller = {
   status: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
     isNative ? invoke<AgentHookStatus[]>("hooks_installer_status", { codexApprovals }) : Promise.resolve(demoHooks),
@@ -1872,8 +1883,14 @@ export const hooksInstaller = {
     isNative
       ? invoke<AgentHookStatus>("hooks_uninstall", { agent })
       : Promise.resolve({ ...(demoHooks.find((h) => h.agent === agent) ?? demoHooks[0]), state: "not_installed", error: null }),
-  syncPaths: (codexApprovals: boolean): Promise<AgentHookStatus[]> =>
-    isNative ? invoke<AgentHookStatus[]>("hooks_sync_paths", { codexApprovals }) : Promise.resolve(demoHooks),
+  syncPaths: (codexApprovals: boolean): Promise<HookStartupResult> =>
+    isNative
+      ? invoke<HookStartupResult>("hooks_sync_paths", { codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, restored: [], prompt: null }),
+  restorePrompt: (): Promise<HookRestorePrompt | null> =>
+    isNative ? invoke<HookRestorePrompt | null>("hooks_restore_prompt") : Promise.resolve(null),
+  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<AgentHookStatus[]> =>
+    isNative ? invoke<AgentHookStatus[]>("hooks_restore_answer", { restore, codexApprovals }) : Promise.resolve(demoHooks),
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();

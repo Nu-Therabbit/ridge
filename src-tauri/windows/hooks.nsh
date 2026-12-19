@@ -10,4 +10,21 @@
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --restore-banners'
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --restore-osd'
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --restore-taskbar'
+  ${If} $UpdateMode <> 1
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-hooks'
+  ${EndIf}
+!macroend
+
+; Mark the hook-removal record as finished only when uninstall actually completes without deleting app data
+; and not in update mode. Runs after Tauri's DeleteAppData step removes $APPDATA\${BUNDLEID}.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+  ${AndIf} $DeleteAppDataCheckboxState <> 1
+    SetShellVarContext current
+    ${If} ${FileExists} "$APPDATA\${BUNDLEID}\hook-lifecycle.json"
+      FileOpen $0 "$APPDATA\${BUNDLEID}\hook-lifecycle.done" w
+      FileWrite $0 "uninstalled"
+      FileClose $0
+    ${EndIf}
+  ${EndIf}
 !macroend

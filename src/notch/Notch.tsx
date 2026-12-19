@@ -65,7 +65,7 @@ import { t } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
-import { hookPop, hookRequests } from "../features/notices/hooksStore";
+import { hookPop, hookRequests, hookRestorePrompt } from "../features/notices/hooksStore";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL } from "../features/themes/themes";
@@ -117,7 +117,8 @@ export function Notch() {
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
-  const hookAlert = hookPop.use() !== null;
+  const hookRestoring = hookRestorePrompt.use() !== null;
+  const hookAlert = hookPop.use() !== null || hookRestoring;
   const idleLine = !focus && idleStyle === "line";
   const alert = idleLine && (urgent || statusOn || popped || hookAlert);
   const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);

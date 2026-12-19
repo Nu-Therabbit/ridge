@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
-import { hooksInstaller, type AgentHookStatus, type HookError, type HookErrorCode } from "../../platform/services";
+import { hooksInstaller, type AgentHookStatus, type HookError, type HookErrorCode, type HookRestorePrompt } from "../../platform/services";
 import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
@@ -216,11 +216,27 @@ function hookErrorText(error: unknown): string {
 
 function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<typeof sourceStatus.use> }) {
   const [agents, setAgents] = useState<AgentHookStatus[]>([]);
+  const [restorePrompt, setRestorePrompt] = useState<HookRestorePrompt | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
 
   const load = (codexApprovals = n.codexApprovals) => {
     void hooksInstaller.status(codexApprovals).then(setAgents).catch(() => {});
+    void hooksInstaller.restorePrompt().then(setRestorePrompt).catch(() => {});
+  };
+
+  const answerRestore = async (restore: boolean) => {
+    setBusy("__restore__");
+    setOpError(null);
+    try {
+      const updated = await hooksInstaller.answerRestore(restore, n.codexApprovals);
+      setAgents(updated);
+      setRestorePrompt(null);
+    } catch (e) {
+      setOpError(hookErrorText(e));
+    } finally {
+      setBusy(null);
+    }
   };
 
   useEffect(() => {
@@ -295,6 +311,22 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       >
         <Switch label={t("Codex approval prompts")} checked={n.codexApprovals} onChange={(v) => void toggleCodexApprovals(v)} />
       </Row>
+      {restorePrompt && (
+        <Row
+          icon="extension"
+          label={t("Restore previous agent hooks?")}
+          hint={restorePrompt.agents.join(", ")}
+        >
+          <div className="flex items-center gap-1.5">
+            <Button disabled={busy === "__restore__"} onClick={() => void answerRestore(true)}>
+              {t("Restore")}
+            </Button>
+            <Button disabled={busy === "__restore__"} onClick={() => void answerRestore(false)}>
+              {t("Dismiss")}
+            </Button>
+          </div>
+        </Row>
+      )}
       {agents.map((a) => {
         const stateText =
           a.state === "installed" ? t("Installed")

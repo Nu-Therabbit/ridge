@@ -35,9 +35,9 @@ import { Marquee } from "./Marquee";
 import { NOTICE_BUTTON as REC_BUTTON, NoticeButton, useNoticeHover } from "./NoticeButton";
 import { Ring } from "./parts/Rings";
 import { asks, popping } from "../../features/notices/store";
-import { hookPop, hookRequests } from "../../features/notices/hooksStore";
+import { hookPop, hookRequests, hookRestorePrompt } from "../../features/notices/hooksStore";
 import { askNotice } from "../../features/notices/AskNotice";
-import { hookNotice, hookPopNotice } from "../../features/notices/HookNotice";
+import { hookNotice, hookPopNotice, hookRestoreNotice } from "../../features/notices/HookNotice";
 import { noticePop } from "../../features/notices/NoticePop";
 import { presentingNow, usePresenting } from "../../features/privacy/store";
 import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/usage/reset";
@@ -141,6 +141,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const ask = asks.use()[0];
   const hook = hookRequests.use()[0];
   const hookNoticePop = hookPop.use();
+  const restorePrompt = hookRestorePrompt.use();
   const due = dueTasks.use();
   const brk = breakShown.use();
   const meeting = calendarDue.use();
@@ -161,6 +162,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     saved: !urgentOnly && !!shot && !presenting,
     status: !!status,
     hookPop: !!hookNoticePop,
+    hookRestore: !urgentOnly && !!restorePrompt,
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
     track: !urgentOnly && !!track,
@@ -296,6 +298,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     ({ width, height, key, body } = askNotice(ask, max));
   } else if (kind === "hookPop" && hookNoticePop) {
     ({ width, height, key, body } = hookPopNotice(hookNoticePop, max));
+  } else if (kind === "hookRestore" && restorePrompt) {
+    ({ width, height, key, body } = hookRestoreNotice(restorePrompt, max));
   } else if (kind === "notice" && pop) {
     ({ width, height, key, body } = noticePop(pop, max));
   } else if (kind === "quota" && rise) {

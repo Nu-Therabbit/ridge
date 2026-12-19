@@ -6,8 +6,9 @@ import { openOn } from "../../notch/nav";
 import { measureText } from "../../notch/row/measure";
 import { NOTICE_BUTTON as BUTTON, NOTICE_BUTTON_PAD as PAD, NoticeButton } from "../../notch/row/NoticeButton";
 import { noticeCard } from "../../notch/row/NoticeCard";
+import type { HookRestorePrompt } from "../../platform/services";
 import type { HookNoticeItem, HookRequest } from "./hooks";
-import { agentLabel, answerHook, dismissHookPop } from "./hooksStore";
+import { agentLabel, answerHook, answerHookRestore, dismissHookPop } from "./hooksStore";
 
 const ICON = 16, BUTTON_GAP = 4, LABEL_MAX = 110;
 
@@ -124,6 +125,73 @@ export function hookPopColumn(pop: HookNoticeItem): { w: number; h: number; draw
           <BrandLogo id="claude" size={13} />
         </button>
         <NoticeButton label={t("Close")} onClick={dismissHookPop}>
+          <X size={12} weight="bold" />
+        </NoticeButton>
+      </span>
+    ),
+  };
+}
+
+/** One-time closed-notch prompt to restore agent hooks after an uninstall that kept app data. */
+export function hookRestoreNotice(prompt: HookRestorePrompt, max: number) {
+  const restoreLabel = t("Restore");
+  const buttons = Math.min(LABEL_MAX, measureText(restoreLabel)) + 2 * PAD + BUTTON_GAP + BUTTON;
+  const agentsText = prompt.agents.map(agentLabel).join(", ");
+  return noticeCard(
+    {
+      key: `hook-restore:${prompt.agents.join(",")}`,
+      icon: <Robot size={ICON} />,
+      hue: "amber",
+      color: brandColor.claude,
+      title: t("Restore agent hooks?"),
+      text: agentsText,
+      read: true,
+      onOpen: () => openOn("agents"),
+      actionsWidth: buttons,
+      actions: (
+        <span className="flex" style={{ gap: BUTTON_GAP }}>
+          <button
+            type="button"
+            aria-label={restoreLabel}
+            title={restoreLabel}
+            className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+            style={{ height: BUTTON, paddingInline: PAD }}
+            onClick={() => void answerHookRestore(true)}
+          >
+            <span className="truncate text-footnote font-medium" style={{ maxWidth: LABEL_MAX }}>
+              {restoreLabel}
+            </span>
+          </button>
+          <NoticeButton label={t("Not now")} onClick={() => void answerHookRestore(false)}>
+            <X size={12} weight="bold" />
+          </NoticeButton>
+        </span>
+      ),
+    },
+    max,
+  );
+}
+
+/** Side-edge column variant for the one-time agent hook restore prompt. */
+export function hookRestoreColumn(prompt: HookRestorePrompt): { w: number; h: number; draw: () => ReactNode } {
+  const label = `${t("Restore agent hooks?")}: ${prompt.agents.map(agentLabel).join(", ")}`;
+  return {
+    w: BUTTON,
+    h: ICON + 2 * (BUTTON + BUTTON_GAP),
+    draw: () => (
+      <span className="flex flex-col items-center" style={{ gap: BUTTON_GAP }} title={label}>
+        <Robot size={ICON} weight="bold" />
+        <button
+          type="button"
+          aria-label={t("Restore")}
+          title={t("Restore")}
+          className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+          style={{ width: BUTTON, height: BUTTON }}
+          onClick={() => void answerHookRestore(true)}
+        >
+          <ArrowRight size={12} weight="bold" />
+        </button>
+        <NoticeButton label={t("Not now")} onClick={() => void answerHookRestore(false)}>
           <X size={12} weight="bold" />
         </NoticeButton>
       </span>

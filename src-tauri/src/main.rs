@@ -23,6 +23,12 @@ fn main() {
         ridge_lib::restore_taskbar();
         std::process::exit(0);
     }
+    // Run by the uninstaller in non-update mode before it closes Ridge (src-tauri/windows/hooks.nsh).
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "--uninstall-hooks") {
+        ridge_lib::uninstall_hooks();
+        std::process::exit(0);
+    }
     #[cfg(windows)]
     if let [_, flag, value] = args.as_slice() {
         if flag == "--fps-unlock" {
