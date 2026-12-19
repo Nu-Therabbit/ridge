@@ -434,65 +434,141 @@ fn check_nested(root: &Value, agent: AgentId, exe: &Path, expected: &[EventSpec]
     (found_any, found_any && matched == expected.len())
 }
 
+const ANTIGRAVITY_GROUPS: [&str; 2] = ["ridge", "ridge-hooks"];
+
+fn antigravity_group_has_ridge_command(group: &Map<String, Value>) -> bool {
+    group.values().filter_map(Value::as_array).any(|arr| {
+        arr.iter().any(|item| {
+            entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))
+                || item.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
+                    inner
+                        .iter()
+                        .any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)))
+                })
+        })
+    })
+}
+
+fn antigravity_group_has_non_ridge_content(group: &Map<String, Value>) -> bool {
+    for (k, v) in group {
+        if k == "enabled" {
+            continue;
+        }
+        let Some(arr) = v.as_array() else {
+            return true;
+        };
+        for item in arr {
+            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
+                continue;
+            }
+            if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
+                let all_ridge = !inner.is_empty()
+                    && inner
+                        .iter()
+                        .all(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)));
+                if all_ridge {
+                    continue;
+                }
+            }
+            return true;
+        }
+    }
+    false
+}
+
+fn antigravity_has_disabled_ridge_group(root: &Value) -> bool {
+    let Some(root_obj) = root.as_object() else {
+        return false;
+    };
+    ANTIGRAVITY_GROUPS.iter().any(|key| {
+        root_obj.get(*key).and_then(Value::as_object).is_some_and(|group| {
+            group.get("enabled").and_then(Value::as_bool) == Some(false)
+                && antigravity_group_has_ridge_command(group)
+        })
+    })
+}
+
 fn check_antigravity(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool, bool) {
-    let Some(ridge) = root.get("ridge").and_then(Value::as_object) else {
+    let Some(root_obj) = root.as_object() else {
         return (false, false);
     };
     let mut found_any = false;
+    let mut has_disabled_ridge_group = false;
     let mut has_stale_or_wrong_shape = false;
-    let group_disabled = ridge.get("enabled").and_then(Value::as_bool) == Some(false);
-    let mut matched = 0usize;
+    let mut has_complete_enabled_group = false;
 
-    for (ev_name, val) in ridge {
-        let Some(arr) = val.as_array() else { continue };
-        let spec = expected.iter().find(|s| s.event == ev_name);
-        for item in arr {
-            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
-                found_any = true;
-                match spec {
-                    Some(s) if s.matcher.is_none() => {}
-                    _ => has_stale_or_wrong_shape = true,
-                }
+    for key in ANTIGRAVITY_GROUPS {
+        let Some(group) = root_obj.get(key).and_then(Value::as_object) else {
+            continue;
+        };
+        let group_has_ridge = antigravity_group_has_ridge_command(group);
+        let group_disabled = group.get("enabled").and_then(Value::as_bool) == Some(false);
+        if group_has_ridge {
+            found_any = true;
+            if group_disabled {
+                has_disabled_ridge_group = true;
             }
-            if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
-                if inner.iter().any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))) {
-                    found_any = true;
+        }
+
+        for (ev_name, val) in group {
+            let Some(arr) = val.as_array() else { continue };
+            let spec = expected.iter().find(|s| s.event == ev_name);
+            for item in arr {
+                if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
                     match spec {
-                        Some(s) if s.matcher.is_some() => {}
+                        Some(s) if s.matcher.is_none() => {}
                         _ => has_stale_or_wrong_shape = true,
+                    }
+                }
+                if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
+                    if inner.iter().any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))) {
+                        match spec {
+                            Some(s) if s.matcher.is_some() => {}
+                            _ => has_stale_or_wrong_shape = true,
+                        }
                     }
                 }
             }
         }
-    }
 
-    for spec in expected {
-        let want_cmd = command_for(exe, AgentId::Antigravity, spec.event);
-        let ok = ridge.get(spec.event).and_then(Value::as_array).is_some_and(|arr| {
-            if let Some(m) = spec.matcher {
-                arr.iter().any(|group| {
-                    group.get("matcher").and_then(Value::as_str) == Some(m)
-                        && group.get("enabled").and_then(Value::as_bool) != Some(false)
-                        && group.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
-                            inner.iter().any(|h| {
-                                entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                                    && h.get("enabled").and_then(Value::as_bool) != Some(false)
-                            })
+        if !group_disabled {
+            let mut matched = 0usize;
+            for spec in expected {
+                let want_cmd = command_for(exe, AgentId::Antigravity, spec.event);
+                let ok = group.get(spec.event).and_then(Value::as_array).is_some_and(|arr| {
+                    if let Some(m) = spec.matcher {
+                        arr.iter().any(|mg| {
+                            mg.get("matcher").and_then(Value::as_str) == Some(m)
+                                && mg.get("enabled").and_then(Value::as_bool) != Some(false)
+                                && mg.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
+                                    inner.iter().any(|h| {
+                                        entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
+                                            && h.get("enabled").and_then(Value::as_bool) != Some(false)
+                                    })
+                                })
                         })
-                })
-            } else {
-                arr.iter().any(|h| {
-                    h.get("hooks").is_none()
-                        && entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                        && h.get("enabled").and_then(Value::as_bool) != Some(false)
-                })
+                    } else {
+                        arr.iter().any(|h| {
+                            h.get("hooks").is_none()
+                                && entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
+                                && h.get("enabled").and_then(Value::as_bool) != Some(false)
+                        })
+                    }
+                });
+                if ok {
+                    matched += 1;
+                }
             }
-        });
-        if ok {
-            matched += 1;
+            if matched == expected.len() {
+                has_complete_enabled_group = true;
+            }
         }
     }
-    (found_any, found_any && !group_disabled && !has_stale_or_wrong_shape && matched == expected.len())
+
+    (
+        found_any,
+        found_any && !has_disabled_ridge_group && !has_stale_or_wrong_shape && has_complete_enabled_group,
+    )
 }
 
 fn check_cursor(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool, bool) {
@@ -629,14 +705,38 @@ pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approv
                 if !existing.is_object() {
                     return Err("Existing 'ridge' hook group is not a JSON object".into());
                 }
+            }
+            let ridge_disabled_user = root_obj.get("ridge").and_then(Value::as_object).is_some_and(|g| {
+                g.get("enabled").and_then(Value::as_bool) == Some(false)
+                    && antigravity_group_has_non_ridge_content(g)
+            });
+
+            for key in ANTIGRAVITY_GROUPS {
+                if let Some(group) = root_obj.get_mut(key).and_then(Value::as_object_mut) {
+                    strip_antigravity_ridge(group);
+                    if group.is_empty() {
+                        root_obj.remove(key);
+                    }
+                }
+            }
+
+            let target_key = if ridge_disabled_user { "ridge-hooks" } else { "ridge" };
+            if let Some(existing) = root_obj.get(target_key) {
+                let Some(obj) = existing.as_object() else {
+                    return Err(format!("Existing '{target_key}' hook group is not a JSON object"));
+                };
+                if obj.get("enabled").and_then(Value::as_bool) == Some(false)
+                    && antigravity_group_has_non_ridge_content(obj)
+                {
+                    return Err(format!("Existing '{target_key}' hook group is disabled"));
+                }
             } else {
-                root_obj.insert("ridge".into(), Value::Object(Map::new()));
+                root_obj.insert(target_key.into(), Value::Object(Map::new()));
             }
-            let ridge = root_obj.get_mut("ridge").and_then(Value::as_object_mut).unwrap();
-            if ridge.get("enabled").and_then(Value::as_bool) == Some(false) {
-                ridge.remove("enabled");
+            let target = root_obj.get_mut(target_key).and_then(Value::as_object_mut).unwrap();
+            if target.get("enabled").and_then(Value::as_bool) == Some(false) {
+                target.remove("enabled");
             }
-            strip_antigravity_ridge(ridge);
             for spec in &specs {
                 let entry = json!({
                     "type": "command",
@@ -651,7 +751,7 @@ pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approv
                 } else {
                     entry
                 };
-                let arr = ridge.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
+                let arr = target.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
                 if let Some(list) = arr.as_array_mut() {
                     list.push(item);
                 }
@@ -703,10 +803,14 @@ pub fn uninstall_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId) -> Result<
             }
         }
         AgentId::Antigravity => {
-            if let Some(ridge) = root_obj.get_mut("ridge").and_then(Value::as_object_mut) {
-                changed = strip_antigravity_ridge(ridge);
-                if ridge.is_empty() {
-                    root_obj.remove("ridge");
+            for key in ANTIGRAVITY_GROUPS {
+                if let Some(group) = root_obj.get_mut(key).and_then(Value::as_object_mut) {
+                    if strip_antigravity_ridge(group) {
+                        changed = true;
+                    }
+                    if group.is_empty() {
+                        root_obj.remove(key);
+                    }
                 }
             }
         }
@@ -741,6 +845,15 @@ pub fn sync_paths(fs: &dyn ConfigFs, exe: &Path, codex_approvals: bool) -> Vec<A
         .map(|&agent| {
             let st = status_for(fs, exe, agent, codex_approvals);
             if st.state == "needs_update" {
+                if agent == AgentId::Antigravity {
+                    if let Some(path) = agent.config_path(fs) {
+                        if let Ok((root, _, _)) = read_json_or_empty(fs, &path) {
+                            if antigravity_has_disabled_ridge_group(&root) {
+                                return st;
+                            }
+                        }
+                    }
+                }
                 install_agent(fs, exe, agent, codex_approvals).unwrap_or(st)
             } else {
                 st
@@ -1029,36 +1142,93 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_disabled_ridge_group_is_not_reported_installed_and_reenables_on_install() {
+    fn antigravity_preserves_user_disabled_ridge_group_across_sync_and_install() {
         let fs = FakeFs::new();
         let exe = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
         let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
 
-        // Case 1: Pre-existing disabled ridge group without Ridge hooks -> not_installed, install re-enables.
+        // Case 1: User has disabled "ridge" group with their own hook and no Ridge hooks.
+        // status_for -> not_installed; sync_paths leaves it alone; explicit install_agent preserves
+        // "ridge.enabled: false" + user hook and installs Ridge hooks in "ridge-hooks".
         fs.write_string(
             &ag_path,
-            r#"{ "ridge": { "enabled": false, "description": "custom" } }"#,
+            r#"{ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": "echo user-disabled" }] } }"#,
         )
         .unwrap();
         assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "not_installed");
+        sync_paths(&fs, exe, false);
+        let after_sync1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(after_sync1["ridge"]["enabled"], false);
+        assert!(after_sync1.get("ridge-hooks").is_none());
+
         let installed = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
         assert_eq!(installed.state, "installed");
-        let val: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert!(val["ridge"].get("enabled").is_none());
-        assert_eq!(val["ridge"]["description"], "custom");
+        let val1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(val1["ridge"]["enabled"], false);
+        assert_eq!(val1["ridge"]["Stop"][0]["command"], "echo user-disabled");
+        assert_eq!(val1["ridge"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(val1["ridge-hooks"]["SessionStart"][0]["command"].is_string());
 
-        // Case 2: Valid hooks present with ridge.enabled: false -> needs_update (never installed).
-        let mut obj = val.as_object().unwrap().clone();
-        obj.get_mut("ridge")
-            .and_then(Value::as_object_mut)
-            .unwrap()
-            .insert("enabled".into(), Value::Bool(false));
-        fs.write_string(&ag_path, &serde_json::to_string_pretty(&Value::Object(obj)).unwrap())
-            .unwrap();
+        uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
+        let after_uninst1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(after_uninst1["ridge"]["enabled"], false);
+        assert_eq!(after_uninst1["ridge"]["Stop"][0]["command"], "echo user-disabled");
+        assert!(after_uninst1.get("ridge-hooks").is_none());
+
+        // Case 2: Disabled "ridge" group contains both user hook and Ridge hook.
+        // status_for -> needs_update; sync_paths does NOT re-enable on startup; explicit install
+        // moves Ridge hooks into "ridge-hooks" without touching "ridge.enabled: false" or user hook.
+        let ridge_stop = command_for(exe, AgentId::Antigravity, "Stop");
+        fs.write_string(
+            &ag_path,
+            &serde_json::to_string_pretty(&json!({
+                "ridge": {
+                    "enabled": false,
+                    "Stop": [
+                        { "type": "command", "command": "echo user-disabled" },
+                        { "type": "command", "command": ridge_stop, "timeout": 10 }
+                    ]
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
-        let re_enabled = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        assert_eq!(re_enabled.state, "installed");
+        sync_paths(&fs, exe, false);
+        let after_sync2: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(after_sync2["ridge"]["enabled"], false);
+        assert!(after_sync2.get("ridge-hooks").is_none());
+
+        let installed2 = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
+        assert_eq!(installed2.state, "installed");
         let val2: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert!(val2["ridge"].get("enabled").is_none());
+        assert_eq!(val2["ridge"]["enabled"], false);
+        assert_eq!(val2["ridge"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(val2["ridge"]["Stop"][0]["command"], "echo user-disabled");
+        assert!(val2["ridge-hooks"]["Stop"][0]["command"].is_string());
+
+        // Case 3: Disabled "ridge" group contains ONLY Ridge hooks (no user content).
+        // sync_paths does NOT re-enable on startup; explicit install re-enables "ridge" in place.
+        let _ = uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
+        fs.write_string(
+            &ag_path,
+            &serde_json::to_string_pretty(&json!({
+                "ridge": {
+                    "enabled": false,
+                    "Stop": [{ "type": "command", "command": ridge_stop, "timeout": 10 }]
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
+        sync_paths(&fs, exe, false);
+        let after_sync3: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert_eq!(after_sync3["ridge"]["enabled"], false);
+
+        let installed3 = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
+        assert_eq!(installed3.state, "installed");
+        let val3: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert!(val3["ridge"].get("enabled").is_none());
     }
 }
