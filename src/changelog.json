@@ -1,5 +1,26 @@
 [
   {
+    "version": "1.5.0",
+    "date": "2026-12-19",
+    "items": [
+      {
+        "en": "Ukrainian, and Translate with DeepL and your own API key"
+      },
+      {
+        "en": "Music in the closed notch: only cover and lyrics while playing, what hides when paused, the original under a translated line, and lyrics that follow the lyrics button"
+      },
+      {
+        "en": "In full screen the notch can open after a hold or only with a click; with more monitors, window rules per screen and a choice of where FPS show"
+      },
+      {
+        "en": "Recordings play everywhere, Hardware graphs on the Material cards, Instant Replay stays on with the bar's previews, and tray icons open with one click"
+      },
+      {
+        "en": "Fixes for a notch left open after hovering, the lyrics switches, the line's shadow, memory with All monitors, Kraken prices and more"
+      }
+    ]
+  },
+  {
     "version": "1.4.4",
     "date": "2026-12-09",
     "items": [
