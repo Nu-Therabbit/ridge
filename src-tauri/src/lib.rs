@@ -116,11 +116,11 @@ pub(crate) fn net_error(e: reqwest::Error) -> String {
 /// Temp file, flushed to disk, then renamed: a crash or a power cut leaves the old file whole.
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&tmp)?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    file.as_file().sync_all()?;
+    file.persist(path).map(|_| ()).map_err(|err| err.error)
 }
 
 /// Ridge's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, where the

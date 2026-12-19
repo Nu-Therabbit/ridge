@@ -139,16 +139,14 @@ struct EventSpec {
     event: &'static str,
     matcher: Option<&'static str>,
     timeout: u64,
-    /// The agent need not wait for the hook (`"async": true`, Claude Code and Codex).
-    background: bool,
 }
 
 fn report(event: &'static str) -> EventSpec {
-    EventSpec { event, matcher: None, timeout: SHORT_TIMEOUT_SECS, background: true }
+    EventSpec { event, matcher: None, timeout: SHORT_TIMEOUT_SECS }
 }
 
 fn events_for(agent: AgentId, codex_approvals: bool) -> Vec<EventSpec> {
-    let waits = |event| EventSpec { event, matcher: None, timeout: LONG_TIMEOUT_SECS, background: false };
+    let waits = |event| EventSpec { event, matcher: None, timeout: LONG_TIMEOUT_SECS };
     match agent {
         AgentId::Claude => vec![
             report("SessionStart"),
@@ -167,7 +165,7 @@ fn events_for(agent: AgentId, codex_approvals: bool) -> Vec<EventSpec> {
                 report("PostToolUse"),
                 report("Stop"),
                 // Codex runs SessionEnd in place and warns about a hook that asks otherwise.
-                EventSpec { timeout: EXIT_TIMEOUT_SECS, background: false, ..report("SessionEnd") },
+                EventSpec { timeout: EXIT_TIMEOUT_SECS, ..report("SessionEnd") },
                 EventSpec { timeout: EXIT_TIMEOUT_SECS, ..report("Interrupt") },
                 EventSpec { matcher: Some("request_user_input"), ..report("PreToolUse") },
             ];
@@ -233,9 +231,7 @@ fn handler(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, spec: &EventSpec) -> V
         AgentId::Antigravity => json!({ "type": "command", "command": line(cmd_program(fs, exe)) }),
         AgentId::Cursor => json!({ "command": powershell() }),
     };
-    if spec.background && matches!(agent, AgentId::Claude | AgentId::Codex) {
-        entry["async"] = json!(true);
-    }
+    // State reports must finish in event order; a late tool report could otherwise undo Stop or SessionEnd.
     entry["timeout"] = json!(spec.timeout);
     entry
 }
@@ -842,7 +838,7 @@ mod tests {
         let stop = &claude["hooks"]["Stop"][0]["hooks"][0];
         assert_eq!(stop["command"], exe.display().to_string());
         assert_eq!(stop["args"], json!(["hook", "claude-code", "-e", "Stop"]));
-        assert_eq!(stop["async"], true);
+        assert!(stop.get("async").is_none());
         assert_eq!(claude["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
         assert!(claude["hooks"]["PermissionRequest"][0]["hooks"][0].get("async").is_none());
 
@@ -877,6 +873,43 @@ mod tests {
             uninstall_agent(&fs, exe, agent).unwrap();
             assert_eq!(status_for(&fs, exe, agent, false).state, HookState::NotInstalled, "{agent:?}");
         }
+    }
+
+    #[test]
+    fn state_hooks_are_synchronous_and_old_async_entries_are_updated() {
+        let fs = FakeFs::new();
+        let exe = Path::new(EXE);
+        for agent in [AgentId::Claude, AgentId::Codex] {
+            install_agent(&fs, exe, agent, true).unwrap();
+            let mut value = fs.json(agent);
+            for event in value["hooks"].as_object().unwrap().values() {
+                for group in event.as_array().unwrap() {
+                    for handler in group["hooks"].as_array().unwrap() {
+                        assert!(handler.get("async").is_none());
+                    }
+                }
+            }
+            value["hooks"]["PostToolUse"][0]["hooks"][0]["async"] = json!(true);
+            fs.put(agent, &value.to_string());
+            assert_eq!(status_for(&fs, exe, agent, true).state, HookState::NeedsUpdate);
+            sync_paths(&fs, exe, true);
+            assert_eq!(status_for(&fs, exe, agent, true).state, HookState::Installed);
+            assert!(fs.json(agent)["hooks"]["PostToolUse"][0]["hooks"][0].get("async").is_none());
+        }
+    }
+
+    #[test]
+    fn writing_a_config_preserves_an_existing_sibling_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("settings.json");
+        let sibling = dir.path().join("settings.tmp");
+        std::fs::write(&config, "{}").unwrap();
+        std::fs::write(&sibling, "user data").unwrap();
+
+        RealConfigFs.write_string(&config, r#"{"hooks":{}}"#).unwrap();
+
+        assert_eq!(std::fs::read_to_string(config).unwrap(), r#"{"hooks":{}}"#);
+        assert_eq!(std::fs::read_to_string(sibling).unwrap(), "user data");
     }
 
     #[test]
