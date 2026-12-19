@@ -19,6 +19,7 @@ import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../featu
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
 import { DOCK_DEFAULTS, dockBesideBar, normalizeDock, type Dock } from "../notch/edge";
 import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
+import { FULLSCREEN_HOLD_MS, normalizeFullscreenHoldMs, normalizeFullscreenOpen, type FullscreenOpen } from "../notch/focusRules";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
@@ -43,8 +44,10 @@ export interface Settings {
   /** Open on hover or only on click. */
   openMode: "hover" | "click";
   hoverDelay: "fast" | "normal" | "patient";
-  /** With Open on hover, a click opens the notch while a full-screen app is in front, such as a game (focusRules.ts openModeNow, #213). Windows only. */
-  fullscreenClick: boolean;
+  /** With Open on hover, how the notch opens while a full-screen app is in front: normal, hold, or click only (focusRules.ts, #213). Windows only. */
+  fullscreenOpen: FullscreenOpen;
+  /** How long (ms) to hold the pointer on the notch in full screen when `fullscreenOpen === "hold"` (500 to 3000, default 1500, #213). */
+  fullscreenHoldMs: number;
   /** Order = order in the tool bar. Installed plugins are tools `plugin:<id>` (src/features/plugins). */
   tools: { id: string; enabled: boolean }[];
   /** Portfolio: Trading 212 account, and the base currency ("" = not chosen yet, see features/trading/base.ts). */
@@ -228,7 +231,8 @@ export interface Settings {
 const defaults: Settings = {
   openMode: "hover",
   hoverDelay: "normal",
-  fullscreenClick: false,
+  fullscreenOpen: "normal",
+  fullscreenHoldMs: FULLSCREEN_HOLD_MS,
   tools: TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) })),
   trading: { env: "live", base: "" },
   usage: { claude: true, codex: true, gemini: true, cursor: false, openrouter: false, deepseek: false, zai: false },
@@ -361,7 +365,7 @@ function besideBar(s: Settings): Settings {
   return { ...s, dock: dockBesideBar(s.dock, barEdge(s)) };
 }
 
-function migrate({ language: _old, ...s }: Settings & { language?: unknown }): Settings {
+function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s }: Settings & { language?: unknown; fullscreenClick?: unknown }): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
@@ -376,7 +380,8 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     ...s,
     // The old `language` was forced to English, never a choice: those settings start from the system language.
     lang: s.lang === "system" || isLanguage(s.lang) ? s.lang : "system",
-    fullscreenClick: s.fullscreenClick === true,
+    fullscreenOpen: normalizeFullscreenOpen(s.fullscreenOpen, legacyFullscreenClick),
+    fullscreenHoldMs: normalizeFullscreenHoldMs(s.fullscreenHoldMs),
     tools,
     trading: { ...defaults.trading, ...s.trading },
     usage: { ...defaults.usage, ...s.usage },

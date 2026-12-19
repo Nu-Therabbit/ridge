@@ -5,7 +5,7 @@ import { setPinned } from "../platform/native";
 import { hoverDelayMs, settings } from "../settings/store";
 import { closeDelayMs } from "../features/window/model";
 import { fullscreen } from "../features/system/gaming";
-import { openModeNow } from "./focusRules";
+import { hoverDelayNow, isFullscreenHold, openModeNow } from "./focusRules";
 
 export type NotchStatus = "closed" | "peek" | "open";
 
@@ -83,13 +83,16 @@ export const notchOpen = createStore(false);
  */
 export function useNotchState() {
   const [status, setStatusState] = useState<NotchStatus>("closed");
+  const [hold, setHold] = useState<{ ms: number; run: number } | null>(null);
   const statusRef = useRef<NotchStatus>("closed");
   const hovering = useRef(false);
   const timer = useRef<number | undefined>(undefined);
+  const holdSeq = useRef(0);
 
   const setStatus = useCallback((s: NotchStatus) => {
     statusRef.current = s;
     setStatusState(s);
+    if (s !== "peek") setHold(null);
     if (notchOpen.get() !== (s === "open")) notchOpen.set(s === "open");
   }, []);
 
@@ -140,9 +143,16 @@ export function useNotchState() {
     window.clearTimeout(timer.current);
     if (statusRef.current === "closed") {
       setStatus("peek");
-      // "Click" mode, and hover over a full-screen app with its switch on (#213): only nudge, open on click.
+      // "Click" mode, or "click" in full screen (#213): only nudge, open on click; "hold" in full screen waits `fullscreenHoldMs`.
       const s = settings.get();
-      if (openModeNow(s.openMode, s.fullscreenClick, fullscreen.get()) === "hover") later(hoverDelayMs[s.hoverDelay], "open");
+      const fs = fullscreen.get();
+      if (openModeNow(s.openMode, s.fullscreenOpen, fs) === "hover") {
+        const delay = hoverDelayNow(hoverDelayMs[s.hoverDelay], s.fullscreenOpen, fs, s.fullscreenHoldMs);
+        setHold(isFullscreenHold(s.openMode, s.fullscreenOpen, fs) ? { ms: delay, run: ++holdSeq.current } : null);
+        later(delay, "open");
+      } else {
+        setHold(null);
+      }
     }
   }, [setStatus, later]);
 
@@ -170,7 +180,12 @@ export function useNotchState() {
     () =>
       noticeHover.subscribe(() => {
         const s = settings.get();
-        if (!noticeHover.get() && hovering.current && statusRef.current === "peek" && openModeNow(s.openMode, s.fullscreenClick, fullscreen.get()) === "hover") later(hoverDelayMs[s.hoverDelay], "open");
+        const fs = fullscreen.get();
+        if (!noticeHover.get() && hovering.current && statusRef.current === "peek" && openModeNow(s.openMode, s.fullscreenOpen, fs) === "hover") {
+          const delay = hoverDelayNow(hoverDelayMs[s.hoverDelay], s.fullscreenOpen, fs, s.fullscreenHoldMs);
+          setHold(isFullscreenHold(s.openMode, s.fullscreenOpen, fs) ? { ms: delay, run: ++holdSeq.current } : null);
+          later(delay, "open");
+        }
       }),
     [later],
   );
@@ -194,7 +209,7 @@ export function useNotchState() {
     };
   }, [close]);
 
-  return { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave };
+  return { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave };
 }
 
 function mayAutoClose(): boolean {

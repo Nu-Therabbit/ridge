@@ -106,10 +106,11 @@ import { checkForUpdate, installUpdate, update } from "../../lib/update";
 import { across } from "../../notch/edge";
 import { EdgeSettings } from "../../notch/EdgeSettings";
 import { SizeSettings } from "../../notch/SizeSettings";
+import { FULLSCREEN_HOLD_MAX, FULLSCREEN_HOLD_MIN, FULLSCREEN_HOLD_STEP } from "../../notch/focusRules";
 import { PortableNote } from "../portable/PortableNote";
 import { between, changelog, markSeen, useUnseen } from "../../lib/changelog";
 import { privacy, togglePresentation, usePresenting } from "../privacy/store";
-import { english, language, LANGUAGE_NAMES, LANGUAGES, t, tBackend, type LanguageSetting } from "../../i18n";
+import { english, language, LANGUAGE_NAMES, LANGUAGES, locale, t, tBackend, type LanguageSetting } from "../../i18n";
 import { ChangelogList } from "../whatsnew/ChangelogList";
 import { isMac, noWinApis, isLinux } from "../../platform/native";
 import { BRIGHTNESS_STEPS, normalizeBrightnessStep } from "../overview/brightness";
@@ -1123,9 +1124,33 @@ export function OpenRows() {
             </Row>
             {/* Only Windows tells when an app is full screen (display.rs). */}
             {!noWinApis && (
-              <Row icon="sports_esports" label={t("Im Vollbild nur mit Klick")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel, öffnet nur ein Klick die Notch; beim Darüberfahren zeigt sie sich nur")}>
-                <Switch label={t("Im Vollbild nur mit Klick")} checked={s.fullscreenClick} onChange={(fullscreenClick) => updateSettings({ fullscreenClick })} />
-              </Row>
+              <>
+                <Row icon="sports_esports" label={t("Im Vollbild öffnen")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel: normal, erst nach Halten oder nur per Klick öffnen")}>
+                  <Segmented
+                    id="fullscreen-open"
+                    label={t("Im Vollbild öffnen")}
+                    size="sm"
+                    value={s.fullscreenOpen}
+                    onChange={(fullscreenOpen) => updateSettings({ fullscreenOpen })}
+                    options={[
+                      { value: "normal", label: t("Normal") },
+                      { value: "hold", label: t("Halten") },
+                      { value: "click", label: t("Klick") },
+                    ]}
+                  />
+                </Row>
+                {s.fullscreenOpen === "hold" && (() => {
+                  const holdText = t("{n} s", { n: (s.fullscreenHoldMs / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+                  return (
+                    <Row icon="hourglass_top" label={t("Haltedauer im Vollbild")} hint={t("Wie lange der Mauszeiger auf der Notch bleiben muss, bevor sie sich im Vollbild öffnet")}>
+                      <div className="flex w-44 items-center gap-2">
+                        <Slider label={t("Haltedauer im Vollbild")} value={s.fullscreenHoldMs} min={FULLSCREEN_HOLD_MIN} max={FULLSCREEN_HOLD_MAX} step={FULLSCREEN_HOLD_STEP} valueText={holdText} onChange={(fullscreenHoldMs) => updateSettings({ fullscreenHoldMs })} />
+                        <span className="tabular w-10 text-end text-caption text-label-2">{holdText}</span>
+                      </div>
+                    </Row>
+                  );
+                })()}
+              </>
             )}
           </motion.div>
         )}
