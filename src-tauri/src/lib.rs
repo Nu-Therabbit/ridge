@@ -136,7 +136,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "set_passthrough_config", "tray_set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
     "hooks_sync_paths",
     "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
@@ -344,6 +344,8 @@ pub fn run() {
             hit_test::set_hit_rect,
             hit_test::set_pinned,
             hit_test::set_passthrough,
+            hit_test::set_passthrough_config,
+            tray_set_passthrough,
             hit_test::notch_pointer,
             idle::idle_seconds,
             media::media_get,
@@ -851,7 +853,10 @@ struct FocusState(Mutex<isize>);
 /// Closed → give focus back to the previous app, otherwise typing goes nowhere.
 #[cfg(windows)]
 #[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
+fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>, hit: State<'_, hit_test::HitState>) {
+    if focus && hit.blocks_keyboard() {
+        return;
+    }
     let Ok(own) = window.hwnd() else { return };
     let own = own.0 as isize;
     let foreground = unsafe { GetForegroundWindow() }.0 as isize;
@@ -1035,6 +1040,7 @@ struct TrayItems(Mutex<Option<Tray>>);
 
 struct Tray {
     settings: MenuItem<tauri::Wry>,
+    passthrough: CheckMenuItem<tauri::Wry>,
     autostart: CheckMenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
 }
@@ -1043,6 +1049,8 @@ struct Tray {
 struct TrayTexts {
     open: String,
     settings: String,
+    #[serde(default)]
+    passthrough: String,
     autostart: String,
     quit: String,
 }
@@ -1052,10 +1060,20 @@ struct TrayTexts {
 fn tray_texts(texts: TrayTexts, app: AppHandle, state: State<'_, TrayItems>) {
     if let Some(tray) = state.0.lock().unwrap().as_ref() {
         let _ = tray.settings.set_text(texts.settings);
+        if !texts.passthrough.is_empty() {
+            let _ = tray.passthrough.set_text(texts.passthrough);
+        }
         let _ = tray.autostart.set_text(texts.autostart);
         let _ = tray.quit.set_text(texts.quit);
     }
     shell::set_open_text(&app, texts.open);
+}
+
+#[tauri::command]
+fn tray_set_passthrough(on: bool, state: State<'_, TrayItems>) {
+    if let Some(tray) = state.0.lock().unwrap().as_ref() {
+        let _ = tray.passthrough.set_checked(on);
+    }
 }
 
 /// Dark tray menu to match the notch instead of the light default.
@@ -1089,16 +1107,18 @@ fn build_tray(app: &App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", shell::default_open_label(), true, None::<&str>)?;
     shell::set_tray_open(app, open.clone());
     let settings = MenuItem::with_id(app, "settings", "Settings …", true, None::<&str>)?;
+    let passthrough = CheckMenuItem::with_id(app, "passthrough", "Mouse pass-through", true, false, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, enabled, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Ridge", true, None::<&str>)?;
     *app.state::<TrayItems>().0.lock().unwrap() =
-        Some(Tray { settings: settings.clone(), autostart: autostart.clone(), quit: quit.clone() });
+        Some(Tray { settings: settings.clone(), passthrough: passthrough.clone(), autostart: autostart.clone(), quit: quit.clone() });
     let menu = Menu::with_items(
         app,
-        &[&open, &settings, &PredefinedMenuItem::separator(app)?, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&open, &settings, &PredefinedMenuItem::separator(app)?, &passthrough, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
 
     let autostart_item = autostart.clone();
+    let passthrough_item = passthrough.clone();
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("Ridge")
@@ -1113,6 +1133,11 @@ fn build_tray(app: &App) -> tauri::Result<()> {
             "open" => shell::open(app, None),
             "settings" => settings_window::open_settings(app, None),
             "quit" => app.exit(0),
+            "passthrough" => {
+                // The frontend owns the effective pass-through state (switch, rule, held key) and syncs the checkmark back.
+                let _ = passthrough_item.set_checked(!passthrough_item.is_checked().unwrap_or(false));
+                let _ = tauri::Emitter::emit_to(app, "notch", "notch://tray-passthrough", ());
+            }
             "autostart" => {
                 // The check item toggles itself on click; read the new state.
                 let on = autostart_item.is_checked().unwrap_or(false);

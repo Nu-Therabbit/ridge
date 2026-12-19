@@ -25,6 +25,7 @@ const clearCtx: HookVisibility = {
   windowHidden: false,
   screenHide: false,
   focusLine: false,
+  passthrough: false,
   fullscreen: false,
   presenting: false,
   screenSharing: false,
@@ -83,7 +84,7 @@ test("visibility and hand-back rules cover lock, screen sharing, fullscreen, hid
   assert.equal(canShowHookRequest(clearCtx), true);
   assert.equal(shouldDismissHookPop(clearCtx), false);
 
-  for (const key of ["windowHidden", "screenHide", "focusLine", "fullscreen", "presenting", "screenSharing", "locked"] as const) {
+  for (const key of ["windowHidden", "screenHide", "focusLine", "passthrough", "fullscreen", "presenting", "screenSharing", "locked"] as const) {
     assert.equal(canShowHookRequest({ ...clearCtx, [key]: true }), false, key);
     assert.equal(shouldDismissHookPop({ ...clearCtx, [key]: true }), true, key);
   }

@@ -14,6 +14,7 @@ pub enum Behavior {
     Normal,
     Line,
     Hide,
+    Passthrough,
 }
 
 impl Behavior {
@@ -22,6 +23,7 @@ impl Behavior {
             Behavior::Normal => "normal",
             Behavior::Line => "line",
             Behavior::Hide => "hide",
+            Behavior::Passthrough => "passthrough",
         }
     }
 }
@@ -186,10 +188,11 @@ pub fn decide(rules: &Rules, foreground: (Context, &str, &str), background: Opti
         (Context::Desktop, Some(bg)) if rules.background => bg,
         _ => foreground,
     };
-    if gaming && context.is_fullscreen() {
+    let behavior = resolve(rules, context, name, path);
+    if gaming && context.is_fullscreen() && matches!(behavior, Behavior::Line | Behavior::Hide) {
         return Behavior::Normal;
     }
-    resolve(rules, context, name, path)
+    behavior
 }
 
 #[cfg(test)]
@@ -336,5 +339,26 @@ mod tests {
         assert_eq!(decide(&r, (Context::Borderless, "game", ""), None, true), Behavior::Normal);
         assert_eq!(decide(&r, (Context::Exclusive, "game", ""), None, true), Behavior::Normal);
         assert_eq!(decide(&r, (Context::Maximized, "word", ""), None, true), Behavior::Line);
+    }
+
+    #[test]
+    fn passthrough_rule_parses_and_applies() {
+        let v = serde_json::json!({
+            "maximized": "passthrough",
+            "borderless": "hide",
+            "exclusive": "normal",
+            "background": true,
+            "apps": [{ "name": "game", "exclusive": "passthrough" }]
+        });
+        let r = Rules::from_value(&v);
+        assert_eq!(r.maximized, Behavior::Passthrough);
+        assert!(r.background_matters());
+        assert_eq!(Behavior::Passthrough.as_str(), "passthrough");
+        assert_eq!(decide(&r, (Context::Maximized, "notepad", ""), None, false), Behavior::Passthrough);
+        assert_eq!(decide(&r, (Context::Exclusive, "game", ""), None, false), Behavior::Passthrough);
+        assert_eq!(decide(&r, (Context::Desktop, "explorer", ""), Some((Context::Maximized, "word", "")), false), Behavior::Passthrough);
+        // Gaming mode keeps full screen visible (overrides Line/Hide) but preserves Passthrough.
+        assert_eq!(decide(&r, (Context::Borderless, "game", ""), None, true), Behavior::Normal);
+        assert_eq!(decide(&r, (Context::Exclusive, "game", ""), None, true), Behavior::Passthrough);
     }
 }

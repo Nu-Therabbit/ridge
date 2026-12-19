@@ -108,7 +108,7 @@ syncClipboardMode();
 settings.subscribe(syncClipboardMode);
 
 // The tray menu is Rust's; its texts come from here.
-setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), autostart: t("Mit Windows starten"), quit: t("Ridge beenden") });
+setTrayTexts({ open: t("Ridge öffnen"), settings: t("Einstellungen …"), passthrough: t("Mouse pass-through"), autostart: t("Mit Windows starten"), quit: t("Ridge beenden") });
 
 // The notch isn't a web page: no browser context menu (except in text fields for
 // cut/paste) and in the app no browser shortcuts like reload or print.
