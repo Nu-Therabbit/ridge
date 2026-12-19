@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLineUp, Plus, X } from "../../ui/iconset";
+import { holdKeyClashes, holdKeyLabel, isAllowedHoldKey } from "../../notch/passthrough";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { tabs, settingsTab, findTab } from "../../notch/tabs";
@@ -27,6 +28,7 @@ const behaviorOptions = (): { value: Behavior; label: string }[] => [
   { value: "normal", label: t("Behalten") },
   { value: "line", label: t("Linie") },
   { value: "hide", label: t("Ausblenden") },
+  { value: "passthrough", label: t("Pass-through") },
 ];
 
 /** Window rules, app rules, shortcuts, panel size and scale, mouse. */
@@ -195,6 +197,7 @@ const hotkeyLabel: Record<HotkeyKind, string> = {
   mic: "Mikrofon stummschalten",
   search: "Suche der Leiste öffnen",
   todoDone: "Nächstes To-do abhaken",
+  passthrough: "Mouse pass-through",
 };
 const hotkeyHint: Record<HotkeyKind, string> = {
   open: "Öffnet und schließt die Notch von überall",
@@ -204,6 +207,7 @@ const hotkeyHint: Record<HotkeyKind, string> = {
   mic: "Schaltet das Standard-Mikrofon stumm und wieder ein, von überall",
   search: "Öffnet die Suche von Ridges Leiste aus jeder App; ruht, solange eine App im Vollbild läuft",
   todoDone: "Hakt das nächste offene To-do im Widget „Nächstes To-do“ der Leiste als erledigt ab",
+  passthrough: "Toggles mouse pass-through for the notch",
 };
 const recordErrors: Record<RecordError, string> = {
   "need-modifier": "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
@@ -222,6 +226,7 @@ function Shortcuts() {
       <HotkeyRow kind="mic" icon="mic_off" />
       {<HotkeyRow kind="search" icon="search" />}
       {<HotkeyRow kind="todoDone" icon="check_circle" />}
+      <HotkeyRow kind="passthrough" icon="mouse" />
       <ToolHotkeys />
     </Group>
   );
@@ -504,10 +509,94 @@ function Panel() {
   );
 }
 
+function HoldKeyBox({ value, onChange }: { value: string; onChange: (code: string) => void }) {
+  const [recording, setRecording] = useState(false);
+  const [error, setError] = useState(false);
+  const box = useRef<HTMLButtonElement>(null);
+  const stop = () => {
+    setRecording(false);
+    pauseHotkeys(false);
+  };
+  useEffect(() => () => pauseHotkeys(false), []);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") return stop();
+    const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+    if (plain && (e.code === "Backspace" || e.code === "Delete")) {
+      onChange("");
+      setError(false);
+      return stop();
+    }
+    if (!isAllowedHoldKey(e.code)) {
+      setError(true);
+      return;
+    }
+    onChange(e.code);
+    setError(false);
+    stop();
+  };
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center gap-1.5">
+        <button
+          ref={box}
+          type="button"
+          onClick={() => {
+            setError(false);
+            setRecording(true);
+            pauseHotkeys(true);
+            box.current?.focus();
+          }}
+          onBlur={stop}
+          onKeyDown={onKeyDown}
+          className={`pressable h-7 min-w-[7rem] rounded-lg px-2.5 text-footnote transition-colors border ${
+            recording ? "border-accent bg-accent/10 text-label" : "border-white/10 bg-white/5 text-label-2 hover:bg-white/10"
+          }`}
+        >
+          {recording ? t("Press a key …") : value ? holdKeyLabel(value) : t("Nicht gesetzt")}
+        </button>
+        {value && !recording && (
+          <button aria-label={t("Remove key")} title={t("Remove key")} className="pressable p-1 text-label-3 hover:text-label-2" onClick={() => onChange("")}>
+            <X size={12} weight="bold" />
+          </button>
+        )}
+      </div>
+      {error && <span className="text-caption text-orange">{t("Unsupported key")}</span>}
+    </div>
+  );
+}
+
 function Mouse() {
   const b = settings.use().behavior;
+  const pt = b.passthrough;
+  const setPt = (patch: Partial<typeof pt>) => updateBehavior({ passthrough: { ...pt, ...patch } });
+  const holdClashes = holdKeyClashes(pt.holdKey, b.hotkeys, activeToolHotkeys());
   return (
     <Group title={t("Maus")}>
+      <Row icon="mouse" label={t("Mouse pass-through")} hint={t("Every click passes through the notch to the app below")}>
+        <Switch label={t("Mouse pass-through")} checked={pt.enabled} onChange={(enabled) => setPt({ enabled })} />
+      </Row>
+      <Row
+        icon="keyboard"
+        label={t("Hold key for pass-through")}
+        hint={
+          holdClashes.length > 0 ? (
+            <span className="text-orange">{t("Overlapping Ridge shortcuts are paused while this hold key is set")}</span>
+          ) : (
+            t("Watched without registering, so games still receive this key")
+          )
+        }
+      >
+        <HoldKeyBox value={pt.holdKey} onChange={(holdKey) => setPt({ holdKey })} />
+      </Row>
+      <Row icon="arrow_selector_tool" label={t("Shortcut-opened panel takes clicks")} hint={t("Clicks reach the notch when opened by a shortcut while pass-through is on")}>
+        <Switch label={t("Shortcut-opened panel takes clicks")} checked={pt.panelClicks} onChange={(panelClicks) => setPt({ panelClicks })} />
+      </Row>
+      <Row icon="keyboard" label={t("Shortcut-opened panel takes keyboard")} hint={t("Keyboard focus moves to the notch when opened by a shortcut while pass-through is on")}>
+        <Switch label={t("Shortcut-opened panel takes keyboard")} checked={pt.panelKeyboard} onChange={(panelKeyboard) => setPt({ panelKeyboard })} />
+      </Row>
       <Row icon="right_click" label={t("Rechtsklick öffnet die Einstellungen")}>
         <Switch label={t("Rechtsklick öffnet die Einstellungen")} checked={b.rightClickSettings} onChange={(rightClickSettings) => updateBehavior({ rightClickSettings })} />
       </Row>

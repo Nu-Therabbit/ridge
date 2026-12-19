@@ -9,6 +9,9 @@ import { Button, Empty, TextField } from "../../ui/controls";
 import type { HookAnswerItem } from "../../platform/services";
 import type { HookApproval, HookQuestion } from "./hooks";
 import { answerHook, hookRequests } from "./hooksStore";
+import { panelTakesKeyboard } from "../../notch/passthrough";
+import { passthroughActive } from "../../notch/passthroughStore";
+import { settings } from "../../settings/store";
 
 /** Open-notch interactive panel for approving, denying, or answering Claude Code hook requests. */
 export function HookRequestView() {
@@ -16,7 +19,9 @@ export function HookRequestView() {
   const req = queue[0] ?? null;
 
   useEffect(() => {
-    keyboardFocus(true);
+    if (panelTakesKeyboard(passthroughActive.get(), settings.get().behavior.passthrough.panelKeyboard)) {
+      keyboardFocus(true);
+    }
   }, []);
 
   if (!req) {

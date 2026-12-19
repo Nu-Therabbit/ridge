@@ -82,6 +82,7 @@ export interface HookVisibility {
   windowHidden: boolean;
   screenHide: boolean;
   focusLine: boolean;
+  passthrough: boolean;
   fullscreen: boolean;
   presenting: boolean;
   screenSharing: boolean;
@@ -288,7 +289,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
 
 /** Whether a newly arrived hook request can be shown on the notch right now. */
 export function canShowHookRequest(ctx: HookVisibility): boolean {
-  return ctx.hooksOn && !ctx.windowHidden && !ctx.screenHide && !ctx.focusLine && !ctx.fullscreen && !ctx.presenting && !ctx.screenSharing && !ctx.locked;
+  return ctx.hooksOn && !ctx.windowHidden && !ctx.screenHide && !ctx.focusLine && !ctx.passthrough && !ctx.fullscreen && !ctx.presenting && !ctx.screenSharing && !ctx.locked;
 }
 
 /** Whether an already-displayed hook request must be handed back to the agent at once. */
