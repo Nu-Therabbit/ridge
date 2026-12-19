@@ -27,9 +27,9 @@ export function BluetoothPage({ on, job }: { on: boolean | null; job: SwitchJob 
     );
   const view = btView(on, devices, failed);
 
-  // Read when the page opens and when its switch turns the radio on, then on each device the alerts hear: never at intervals.
+  // Read when the page opens (including when BT is off so 2.4 GHz/wired HID devices still show) and on BT/device changes.
   useEffect(() => {
-    if (on === true) read();
+    read();
   }, [on]);
   useEffect(() => taskbar.onBluetooth(read), []);
 

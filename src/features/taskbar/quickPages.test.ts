@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btRows, btShown, btView, wifiAction, wifiView, type BtDevice, type WifiNetwork } from "./quickPages.ts";
+import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btRows, btShown, btView, formatBatteryTime, wifiAction, wifiView, type BtDevice, type WifiNetwork } from "./quickPages.ts";
 
 const net = (p: Partial<WifiNetwork>): WifiNetwork => ({ ssid: "Home", bars: 3, kind: "personal", saved: false, connected: false, ...p });
 
@@ -70,6 +70,7 @@ const dev = (p: Partial<BtDevice>): BtDevice => ({ id: "1", name: "Buds", catego
 
 test("the Bluetooth page lists the paired devices once its radio is on and they are read", () => {
   assert.equal(btView(false, [dev({})], false), "off");
+  assert.equal(btView(false, [dev({ connected: true, battery: 80 })], false), "list"); // 2.4 GHz / wired HID devices still show when BT radio is off
   assert.equal(btView(true, null, false), "loading");
   assert.equal(btView(true, null, true), "failed"); // a failed first read is not "no paired devices"
   assert.equal(btView(true, [], false), "empty");
@@ -84,6 +85,15 @@ test("the Bluetooth page lists the paired devices once its radio is on and they 
 
 test("a connected device says so with its battery, a paired one says nothing", () => {
   assert.deepEqual(btLine(dev({ connected: true, battery: 80 })), ["Verbunden · {p} %", { p: 80 }]);
+  assert.deepEqual(btLine(dev({ connected: true, battery: 60, timeLeftMins: 135 })), [
+    "Connected · {p}% · ~{time} left",
+    { p: 60, time: "2h 15m" },
+  ]);
+  assert.deepEqual(btLine(dev({ connected: true, battery: 70, timeToFullMins: 40 })), [
+    "Connected · {p}% · ~{time} to full",
+    { p: 70, time: "40m" },
+  ]);
+  assert.equal(formatBatteryTime(1500), "1d 1h");
   assert.deepEqual(btLine(dev({ connected: true })), ["Verbunden"]);
   assert.equal(btLine(dev({})), null);
 });

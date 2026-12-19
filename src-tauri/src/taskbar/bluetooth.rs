@@ -5,14 +5,12 @@
 
 use serde::Serialize;
 use tauri::WebviewWindow;
-use windows::core::{GUID, HSTRING};
-use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
 
 use super::bar;
-use crate::sysevents;
 
 /// One row of the page.
 #[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct BtRow {
     id: String,
     name: String,
@@ -20,28 +18,27 @@ pub struct BtRow {
     categories: Vec<String>,
     connected: bool,
     battery: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    charging: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_left_mins: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_to_full_mins: Option<u32>,
 }
 
-/// One row per device, connected first, then by name. Windows may keep a device as two nodes (classic and LE) in one container:
-/// they make one row, the connected node's (else the first), connected if either is, with the battery the first one has.
-fn rows(list: Vec<(BtRow, Option<GUID>)>) -> Vec<BtRow> {
-    let mut merged: Vec<(BtRow, Option<GUID>)> = Vec::new();
-    for (row, container) in list {
-        match merged.iter_mut().find(|(_, c)| container.is_some() && *c == container) {
-            Some((kept, _)) => {
-                let (connected, battery) = (kept.connected || row.connected, kept.battery.or(row.battery));
-                if row.connected && !kept.connected {
-                    *kept = row;
-                }
-                kept.connected = connected;
-                kept.battery = battery;
-            }
-            None => merged.push((row, container)),
+impl BtRow {
+    fn from_reading(d: crate::batteries::DeviceReading) -> Self {
+        Self {
+            id: d.id,
+            name: d.name,
+            categories: d.categories,
+            connected: d.connected,
+            battery: d.battery,
+            charging: d.charging,
+            time_left_mins: d.time_left_mins,
+            time_to_full_mins: d.time_to_full_mins,
         }
     }
-    let mut rows: Vec<BtRow> = merged.into_iter().map(|(row, _)| row).collect();
-    rows.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
-    rows
 }
 
 /// The paired devices, read once from the device store (no watcher, no radio search); the battery only for connected ones.
@@ -52,20 +49,8 @@ pub async fn taskbar_bt_devices(window: WebviewWindow) -> Result<Vec<BtRow>, Str
         bar::from_bar(&window)?;
     }
     crate::quick::blocking(|| {
-        let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(&HSTRING::from(sysevents::BT_PAIRED), &sysevents::bt_props(), DeviceInformationKind::Device)
-            .and_then(|op| op.join())
-            .map_err(|_| "failed".to_string())?;
-        // A device whose read fails is left out.
-        let list = all
-            .into_iter()
-            .filter_map(|d| {
-                let id = d.Id().ok()?.to_string();
-                let (connected, dev) = sysevents::read_device(&d)?;
-                let battery = if connected { sysevents::battery(&dev.address, dev.container) } else { None };
-                Some((BtRow { id, name: dev.name, categories: dev.categories, connected, battery }, dev.container))
-            })
-            .collect();
-        Ok(rows(list))
+        let list = crate::batteries::read_all_paired()?;
+        Ok(list.into_iter().map(BtRow::from_reading).collect())
     })
     .await
     .map_err(|_| "failed".to_string())?
@@ -73,21 +58,58 @@ pub async fn taskbar_bt_devices(window: WebviewWindow) -> Result<Vec<BtRow>, Str
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::HashMap;
 
-    fn row(id: &str, name: &str, connected: bool, battery: Option<u8>) -> BtRow {
-        BtRow { id: id.into(), name: name.into(), categories: vec![], connected, battery }
+    use super::*;
+    use crate::batteries::ble::BleBatteryReport;
+    use crate::batteries::bluetooth::DevNodeBattery;
+    use crate::batteries::{merge_and_read, DeviceSeam, PairedNode};
+
+    struct Seam {
+        nodes: Vec<PairedNode>,
+        devnode: HashMap<String, DevNodeBattery>,
+    }
+
+    impl DeviceSeam for Seam {
+        fn list_paired(&self) -> Vec<PairedNode> {
+            self.nodes.clone()
+        }
+
+        fn read_devnode_battery(&self, address: &str, _container: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+            crate::batteries::bluetooth::normalize_mac(address).and_then(|m| self.devnode.get(&m).copied())
+        }
+
+        fn read_ble_gatt(&self, _id: &str, _address: &str) -> Option<BleBatteryReport> {
+            None
+        }
+    }
+
+    fn node(id: &str, name: &str, mac: &str, container: Option<u128>, connected: bool) -> PairedNode {
+        PairedNode {
+            id: id.into(),
+            name: name.into(),
+            categories: vec![],
+            address: mac.into(),
+            container: container.map(u128::to_be_bytes),
+            connected,
+            is_le: false,
+        }
     }
 
     #[test]
     fn paired_devices_are_one_row_each_connected_first() {
-        let buds = GUID::from_u128(1);
-        let list = rows(vec![
-            (row("a", "Mouse", false, None), None),
-            (row("b", "Buds", false, None), Some(buds)), // the classic node
-            (row("c", "Buds", true, Some(70)), Some(buds)), // the LE node of the same buds
-            (row("d", "keyboard", true, None), None),
-        ]);
+        let mut seam = Seam {
+            nodes: vec![
+                node("a", "Mouse", "aa:00:00:00:00:01", None, false),
+                node("b", "Buds", "bb:00:00:00:00:02", Some(1), false),
+                node("c", "Buds", "bb:00:00:00:00:02", Some(1), true),
+                node("d", "keyboard", "cc:00:00:00:00:03", None, true),
+            ],
+            devnode: HashMap::new(),
+        };
+        seam.devnode.insert("BB0000000002".into(), DevNodeBattery { level: 70, charging: None });
+
+        let list: Vec<BtRow> = merge_and_read(&seam).into_iter().map(BtRow::from_reading).collect();
         assert_eq!(
             list.iter().map(|r| (r.id.as_str(), r.connected, r.battery)).collect::<Vec<_>>(),
             [("c", true, Some(70)), ("d", true, None), ("a", false, None)]
@@ -96,8 +118,28 @@ mod tests {
 
     #[test]
     fn a_merged_device_keeps_the_battery_either_node_has() {
-        let g = GUID::from_u128(2);
-        let list = rows(vec![(row("x", "Pods", true, None), Some(g)), (row("y", "Pods", false, Some(40)), Some(g))]);
-        assert_eq!(list, [BtRow { id: "x".into(), name: "Pods".into(), categories: vec![], connected: true, battery: Some(40) }]);
+        let mut seam = Seam {
+            nodes: vec![
+                node("x", "Pods", "dd:00:00:00:00:04", Some(2), true),
+                node("y", "Pods", "dd:00:00:00:00:04", Some(2), false),
+            ],
+            devnode: HashMap::new(),
+        };
+        seam.devnode.insert("DD0000000004".into(), DevNodeBattery { level: 40, charging: None });
+
+        let list: Vec<BtRow> = merge_and_read(&seam).into_iter().map(BtRow::from_reading).collect();
+        assert_eq!(
+            list,
+            [BtRow {
+                id: "x".into(),
+                name: "Pods".into(),
+                categories: vec![],
+                connected: true,
+                battery: Some(40),
+                charging: None,
+                time_left_mins: None,
+                time_to_full_mins: None
+            }]
+        );
     }
 }
