@@ -1,10 +1,14 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
-//! src/BrimDeck.Core/DeviceProtocols.cs (`Hidpp`).
+//! src/BrimDeck.Core/DeviceProtocols.cs (`Hidpp`) and src/BrimDeck/Native/HidBatteries.cs (`LogitechReader`).
 //! Ported from device-battery-viewer by CharlesGool (MIT License).
 //! Copyright the BrimDeck authors; modified for Ridge.
+//!
+//! BrimDeck credits myfinder-device-battery's logitech.py and Solaar for the battery replies and the HID++ 1.0
+//! registers (protocol facts only).
 
-use super::hid::{hid_device_key, HidCollectionInfo, HidIo};
-use super::DeviceReading;
+use std::time::Duration;
+
+use super::hid::{hid_device_key, transact, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
 
 pub const VENDOR_ID: u16 = 0x046D;
 pub const SOFTWARE_ID: u8 = 0x0E;
@@ -12,22 +16,57 @@ pub const SHORT_REPORT: u8 = 0x10;
 pub const LONG_REPORT: u8 = 0x11;
 pub const LONG_LEN: usize = 20;
 
-pub const FEAT_UNIFIED_BATTERY: u16 = 0x1004;
+const DEVICE_INFO: u16 = 0x0003;
+const DEVICE_NAME: u16 = 0x0005;
+const BATTERY_STATUS: u16 = 0x1000;
+const BATTERY_VOLTAGE: u16 = 0x1001;
+const UNIFIED_BATTERY: u16 = 0x1004;
+const ADC_MEASUREMENT: u16 = 0x1F20;
+/// HID++ 1.0's error for a request it does not know.
+const INVALID_SUB_ID: u8 = 0x01;
+const G535: u16 = 0x0AC4;
+const REQUEST: Duration = Duration::from_millis(600);
+/// A dozing radio takes up to about half a second to answer its first request.
+const PING: Duration = Duration::from_secs(2);
+/// A device that sleeps between readings keeps its last level this long.
+const KEEP_ASLEEP: Duration = Duration::from_secs(10 * 60);
 
 pub fn headset_name(product_id: u16) -> Option<&'static str> {
-    match product_id {
-        0x0A66 => Some("Logitech G533"),
-        0x0AC4 => Some("Logitech G535"),
-        0x0A5C => Some("Logitech G633"),
-        0x0A89 => Some("Logitech G635"),
-        0x0A5B => Some("Logitech G933"),
-        0x0A87 => Some("Logitech G935"),
-        0x0AB5 | 0x0AFE | 0x0B1F => Some("Logitech G733"),
-        0x0AA7 => Some("Logitech G PRO"),
-        0x0AAA | 0x0ABA => Some("Logitech G PRO X"),
-        0x0AFB | 0x0AFC => Some("Logitech G PRO X 2"),
-        _ => None,
-    }
+    Some(match product_id {
+        0x0A66 => "Logitech G533",
+        0x0AC4 => "Logitech G535",
+        0x0A5C => "Logitech G633",
+        0x0A89 => "Logitech G635",
+        0x0A5B => "Logitech G933",
+        0x0A87 => "Logitech G935",
+        0x0AB5 | 0x0AFE | 0x0B1F => "Logitech G733",
+        0x0AA7 => "Logitech G PRO",
+        0x0AAA | 0x0ABA => "Logitech G PRO X",
+        0x0AFB | 0x0AFC => "Logitech G PRO X 2",
+        _ => return None,
+    })
+}
+
+/// A G headset's dongle carries HID++ on one collection: usage page 0xFF43 (either byte order) usage 0x0202,
+/// except on the G535, which puts it on its consumer collection.
+fn is_headset_collection(col: &HidCollectionInfo) -> bool {
+    let page = if col.product_id == G535 {
+        col.usage_page == 0x000C && col.usage == 0x0001
+    } else {
+        matches!(col.usage_page, 0xFF43 | 0x43FF) && col.usage == 0x0202
+    };
+    page && col.input_len >= LONG_LEN && col.output_ids.contains(&LONG_REPORT)
+}
+
+/// The collection requests go to: a receiver's or cabled device's long one, or a headset's.
+fn is_long_collection(col: &HidCollectionInfo) -> bool {
+    col.vendor_id == VENDOR_ID && if col.usage_page == 0xFF00 { col.usage == 0x0002 } else { is_headset_collection(col) }
+}
+
+/// A receiver holds devices 1 to 6; a device on a cable or its own dongle is 0xFF.
+fn is_receiver(col: &HidCollectionInfo) -> bool {
+    col.usage_page == 0xFF00
+        && ((0xC500..=0xC5FF).contains(&col.product_id) || col.product_name.to_ascii_lowercase().contains("receiver"))
 }
 
 pub fn build_long_request(device: u8, feature_idx: u8, function: u8, params: &[u8]) -> [u8; LONG_LEN] {
@@ -41,7 +80,9 @@ pub fn build_long_request(device: u8, feature_idx: u8, function: u8, params: &[u
     msg
 }
 
-pub fn match_reply<'a>(report: &'a [u8], device: u8, feature_idx: u8, function: u8) -> Result<&'a [u8], Option<u8>> {
+/// What a report says to a request: its parameters, an error code (HID++ 2.0's 0xFF or 1.0's 0x8F), or
+/// `Err(None)` for another report.
+pub fn match_reply(report: &[u8], device: u8, feature_idx: u8, function: u8) -> Result<&[u8], Option<u8>> {
     let fsw = ((function & 0x0F) << 4) | SOFTWARE_ID;
     if report.len() < 6 || (report[0] != SHORT_REPORT && report[0] != LONG_REPORT) || report[1] != device {
         return Err(None);
@@ -49,213 +90,381 @@ pub fn match_reply<'a>(report: &'a [u8], device: u8, feature_idx: u8, function: 
     if report[2] == feature_idx && report[3] == fsw {
         return Ok(&report[4..]);
     }
-    if report[0] == LONG_REPORT && report[2] == 0xFF && report[3] == feature_idx && report[4] == fsw {
-        return Err(Some(report[5]));
-    }
-    if report[0] == SHORT_REPORT && report[2] == 0x8F && report[3] == feature_idx && report[4] == fsw {
+    let error = (report[0] == LONG_REPORT && report[2] == 0xFF) || (report[0] == SHORT_REPORT && report[2] == 0x8F);
+    if error && report[3] == feature_idx && report[4] == fsw {
         return Err(Some(report[5]));
     }
     Err(None)
 }
 
-/// Parses `UnifiedBattery` (0x1004) function 1 response params `[soc, level_flags, status, ...]`.
-pub fn parse_unified_battery(params: &[u8]) -> Option<(u8, bool)> {
-    let soc = *params.first()?;
-    if soc > 100 {
-        return None;
-    }
-    let status = *params.get(2).unwrap_or(&0);
-    let charging = matches!(status, 1 | 2 | 3);
-    Some((soc, charging))
-}
+/// The voltage curve of the Lightspeed mice's 0x1001: millivolts to percent between its points.
+const CURVE: [(u32, u32); 13] = [
+    (4186, 100), (4067, 90), (3989, 80), (3922, 70), (3859, 60), (3811, 50), (3778, 40), (3751, 30), (3717, 20),
+    (3671, 10), (3646, 5), (3579, 2), (3500, 0),
+];
+/// The G535's own cell (measured by HeadsetControl on the headset).
+const G535_CURVE: [(u32, u32); 6] = [(4175, 100), (3817, 50), (3766, 30), (3730, 20), (3664, 5), (3310, 0)];
 
-/// Converts battery millivolts via Logitech's standard LiPo voltage curve into a percentage.
-#[cfg(test)]
-pub fn voltage_to_percent(mv: u16) -> u8 {
-    const CURVE: [(u16, u8); 11] = [
-        (4186, 100),
-        (4067, 90),
-        (3989, 80),
-        (3922, 70),
-        (3859, 60),
-        (3807, 50),
-        (3761, 40),
-        (3722, 30),
-        (3686, 20),
-        (3628, 10),
-        (3450, 0),
-    ];
-    if mv >= CURVE[0].0 {
-        return 100;
+fn curve_percent(curve: &[(u32, u32)], millivolts: u32) -> u8 {
+    if millivolts >= curve[0].0 {
+        return curve[0].1 as u8;
     }
-    if mv <= CURVE[CURVE.len() - 1].0 {
-        return 0;
-    }
-    for w in CURVE.windows(2) {
-        let (v_hi, p_hi) = w[0];
-        let (v_lo, p_lo) = w[1];
-        if mv <= v_hi && mv >= v_lo {
-            let span_v = (v_hi - v_lo) as f64;
-            let span_p = (p_hi - p_lo) as f64;
-            let frac = (mv - v_lo) as f64 / span_v;
-            return (p_lo as f64 + frac * span_p).round().clamp(0.0, 100.0) as u8;
+    for pair in curve.windows(2) {
+        let ((high, high_pct), (low, low_pct)) = (pair[0], pair[1]);
+        if millivolts >= low {
+            let between = f64::from(high_pct - low_pct) * f64::from(millivolts - low) / f64::from(high - low);
+            return (f64::from(low_pct) + between).round() as u8;
         }
     }
     0
 }
 
-pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Vec<DeviceReading> {
-    let is_g535 = col.product_id == 0x0AC4;
-    let is_headset = if is_g535 {
-        col.usage_page == 0x000C && col.usage == 0x0001
-    } else {
-        col.usage_page == 0xFF43 && col.usage == 0x0202
+/// A level and whether the device is on its charger.
+type Level = (u8, bool);
+
+/// A status of 1 to 4 (charging, almost full, full, charging slowly) is on the charger.
+fn on_charger(status: u8) -> bool {
+    (1..=4).contains(&status)
+}
+
+/// 0x1004: the state of charge; at 0, the level flags give an approximate step.
+fn unified(r: &[u8]) -> Option<Level> {
+    let percent = match (r[0], r[1]) {
+        (1..=100, _) => r[0],
+        (0, 8) => 90,
+        (0, 4) => 50,
+        (0, 2) => 20,
+        (0, 1) => 5,
+        _ => return None,
     };
-    let is_hidpp = (col.usage_page == 0xFF00 && (col.output_ids.contains(&LONG_REPORT) || col.output_ids.contains(&SHORT_REPORT)))
-        || (is_headset && col.output_ids.contains(&LONG_REPORT));
-    if !is_hidpp {
-        return Vec::new();
+    Some((percent, on_charger(r[2])))
+}
+
+/// 0x1000: at status 3 (charge complete) the device reports 0 and is full.
+fn level_status(r: &[u8]) -> Option<Level> {
+    if r[2] == 3 {
+        return Some((100, true));
+    }
+    (1..=100).contains(&r[0]).then(|| (r[0], on_charger(r[2])))
+}
+
+/// Millivolts big endian, then the flags. Below 2500 mV the figure is not a battery's voltage.
+fn voltage(r: &[u8], charging: bool, curve: &[(u32, u32)]) -> Option<Level> {
+    let millivolts = u32::from(r[0]) << 8 | u32::from(r[1]);
+    (millivolts >= 2500).then(|| (curve_percent(curve, millivolts), charging))
+}
+
+/// HID++ 1.0 register 0x0D: the percentage, and the charge state in byte 2's top nibble.
+fn mileage(r: &[u8]) -> Option<Level> {
+    (1..=100).contains(&r[0]).then(|| (r[0], matches!(r[2] & 0xF0, 0x50 | 0x90)))
+}
+
+/// HID++ 1.0 register 0x07: a level in steps, and the charging byte.
+fn status_register(r: &[u8]) -> Option<Level> {
+    let percent = match r[0] {
+        7 => 90,
+        5 | 6 => 50,
+        3 | 4 => 20,
+        1 | 2 => 5,
+        _ => return None,
+    };
+    Some((percent, matches!(r[1], 0x21 | 0x22 | 0x24 | 0x25 | 0x26)))
+}
+
+fn kind_of(device_type: u8) -> DeviceKind {
+    match device_type {
+        0 | 2 => DeviceKind::Keyboard,
+        3..=5 => DeviceKind::Mouse,
+        8 => DeviceKind::Headphones,
+        11 | 12 => DeviceKind::Controller,
+        _ => DeviceKind::Other,
+    }
+}
+
+enum Failure {
+    Timeout,
+    Error(u8),
+}
+
+/// One device slot behind an opened channel (the long collection first, then the short one).
+struct Slot<'a, 'c> {
+    channel: &'a mut (dyn HidChannel + 'c),
+    index: u8,
+}
+
+impl Slot<'_, '_> {
+    fn request(&mut self, feature_idx: u8, function: u8, params: &[u8], timeout: Duration) -> Result<Vec<u8>, Failure> {
+        let index = self.index;
+        let message = build_long_request(index, feature_idx, function, params);
+        transact(self.channel, &message, timeout, |report| match match_reply(report, index, feature_idx, function) {
+            Ok(params) => Some(Ok(params.to_vec())),
+            Err(Some(code)) => Some(Err(Failure::Error(code))),
+            Err(None) => None,
+        })
+        .unwrap_or(Err(Failure::Timeout))
     }
 
-    let is_receiver = (0xC500..=0xC5FF).contains(&col.product_id) || col.product_name.to_ascii_lowercase().contains("receiver");
-    let slots: &[u8] = if is_receiver { &[1, 2, 3, 4, 5, 6] } else { &[0xFF] };
-    let mut out = Vec::new();
-
-    for &slot in slots {
-        let req = build_long_request(slot, 0, 0, &[(FEAT_UNIFIED_BATTERY >> 8) as u8, FEAT_UNIFIED_BATTERY as u8]);
-        let Some(rep) = io.exchange_report(&col.path, &req, LONG_LEN, 600) else {
-            continue;
-        };
-        let Ok(params) = match_reply(&rep, slot, 0, 0) else {
-            continue;
-        };
-        let feat_idx = params.first().copied().unwrap_or(0);
-        if feat_idx == 0 {
-            continue;
+    /// A feature's function; `None` when the device lacks the feature.
+    fn call(&mut self, feature: u16, function: u8, params: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
+        let index = self.request(0x00, 0, &feature.to_be_bytes(), REQUEST)?[0];
+        if index == 0 {
+            return Ok(None);
         }
-        let bat_req = build_long_request(slot, feat_idx, 1, &[]);
-        let Some(bat_rep) = io.exchange_report(&col.path, &bat_req, LONG_LEN, 600) else {
-            continue;
+        let reply = self.request(index, function, params, REQUEST)?;
+        Ok((reply.len() >= 3).then_some(reply))
+    }
+
+    fn name(&mut self) -> Result<String, Failure> {
+        let Some(count) = self.call(DEVICE_NAME, 0, &[])? else { return Ok(String::new()) };
+        let total = usize::from(count[0]);
+        let mut name = Vec::new();
+        while name.len() < total {
+            let Some(chunk) = self.call(DEVICE_NAME, 1, &[name.len() as u8])? else { break };
+            let part: Vec<u8> = chunk.into_iter().take(total - name.len()).take_while(|&b| b != 0).collect();
+            if part.is_empty() {
+                break;
+            }
+            name.extend(part);
+        }
+        Ok(String::from_utf8_lossy(&name).trim().to_owned())
+    }
+
+    /// The first battery feature the device has that gives a level.
+    fn battery(&mut self, product_id: u16) -> Result<Option<Level>, Failure> {
+        if let Some(level) = self.call(UNIFIED_BATTERY, 1, &[])?.and_then(|r| unified(&r)) {
+            return Ok(Some(level));
+        }
+        if let Some(level) = self.call(BATTERY_STATUS, 0, &[])?.and_then(|r| level_status(&r)) {
+            return Ok(Some(level));
+        }
+        if let Some(level) = self.call(BATTERY_VOLTAGE, 0, &[])?.and_then(|r| voltage(&r, r[2] & 0x80 != 0, &CURVE)) {
+            return Ok(Some(level));
+        }
+        // Flag bit 0: the headset is connected (without it there is no reading), bit 1: charging.
+        let curve: &[(u32, u32)] = if product_id == G535 { &G535_CURVE } else { &CURVE };
+        Ok(self
+            .call(ADC_MEASUREMENT, 0, &[])?
+            .filter(|r| r[2] & 0x01 != 0)
+            .and_then(|r| voltage(&r, r[2] & 0x02 != 0, curve)))
+    }
+
+    /// A HID++ 1.0 register, read with a short report on the short collection.
+    fn register(&mut self, register: u8) -> Option<Vec<u8>> {
+        let index = self.index;
+        self.channel.flush();
+        if !self.channel.write(1, &[SHORT_REPORT, index, 0x81, register, 0, 0, 0]) {
+            return None;
+        }
+        super::hid::receive(self.channel, REQUEST, |r| {
+            if r.len() < 6 || r[1] != index {
+                return None;
+            }
+            if r[2] == 0x81 && r[3] == register {
+                return Some(Some(r[4..].to_vec()));
+            }
+            (r[2] == 0x8F && r[3] == 0x81 && r[4] == register).then_some(None)
+        })
+        .flatten()
+    }
+
+    /// A HID++ 1.0 device, read through its registers.
+    fn legacy(&mut self, col: &HidCollectionInfo) -> Option<Found> {
+        let (percent, charging) =
+            self.register(0x0D).and_then(|r| mileage(&r)).or_else(|| self.register(0x07).and_then(|r| status_register(&r)))?;
+        let name = match self.index {
+            0xFF if !col.product_name.is_empty() => col.product_name.clone(),
+            index => format!("Logitech #{index}"),
         };
-        let Ok(bat_params) = match_reply(&bat_rep, slot, feat_idx, 1) else {
-            continue;
+        Some(Found {
+            key: hid_device_key(VENDOR_ID, col.product_id, &format!("{}:{}", col.device_id(), self.index)),
+            kind: DeviceKind::named(&name),
+            name,
+            percent: Some(percent),
+            charging: Some(charging),
+        })
+    }
+
+    /// A HID++ 2.0 device that answered its ping; `None` when it gives no level.
+    fn read(&mut self, col: &HidCollectionInfo) -> Result<Option<Found>, Failure> {
+        let Some((percent, charging)) = self.battery(col.product_id)? else { return Ok(None) };
+        let unit: String = self
+            .call(DEVICE_INFO, 0, &[])?
+            .filter(|r| r.len() >= 5)
+            .map(|r| r[1..5].iter().map(|b| format!("{b:02X}")).collect())
+            .unwrap_or_default();
+        // The unit id follows the device from receiver to cable.
+        let key = if !unit.is_empty() && unit != "00000000" && col.product_id != G535 {
+            hid_device_key(VENDOR_ID, 0, &unit)
+        } else {
+            hid_device_key(VENDOR_ID, col.product_id, &format!("{}:{}", col.device_id(), self.index))
         };
-        if let Some((level, charging)) = parse_unified_battery(bat_params) {
-            let name = headset_name(col.product_id)
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    if col.product_name.is_empty() {
-                        format!("Logitech {:04X}", col.product_id)
-                    } else {
-                        col.product_name.clone()
-                    }
-                });
-            let categories = if is_headset {
-                vec!["Audio.Headphone".into()]
+        let mut name = self.name()?;
+        if name.is_empty() {
+            name = if self.index == 0xFF && !col.product_name.is_empty() {
+                col.product_name.clone()
             } else {
-                vec!["Input.Mouse".into()]
+                headset_name(col.product_id).map_or_else(|| format!("Logitech #{}", self.index), str::to_owned)
             };
-            let recv = if !col.serial.is_empty() { col.serial.clone() } else { col.group_key() };
-            out.push(DeviceReading {
-                key: hid_device_key(VENDOR_ID, col.product_id, &format!("{recv}:slot:{slot}")),
-                id: format!("{}#{slot}", col.path),
-                name,
-                categories,
-                container: if is_receiver { None } else { col.container },
-                connected: true,
-                battery: Some(level),
-                charging: Some(charging),
-                ..Default::default()
-            });
+        }
+        let mut kind = match self.call(DEVICE_NAME, 2, &[])? {
+            Some(r) => kind_of(r[0]),
+            None => DeviceKind::Other,
+        };
+        if kind == DeviceKind::Other {
+            kind = if headset_name(col.product_id).is_some() { DeviceKind::Headphones } else { DeviceKind::named(&name) };
+        }
+        Ok(Some(Found { key, name, kind, percent: Some(percent), charging: Some(charging) }))
+    }
+}
+
+pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
+    for long in collections.iter().filter(|c| is_long_collection(c)) {
+        let device_id = long.device_id();
+        let short = collections
+            .iter()
+            .find(|c| c.vendor_id == VENDOR_ID && c.usage_page == 0xFF00 && c.usage == 0x0001 && c.device_id() == device_id);
+        let opened: Vec<&HidCollectionInfo> = std::iter::once(long).chain(short).collect();
+        let mut channel = io.open(&opened, true);
+        let indices: &[u8] = if is_receiver(long) { &[1, 2, 3, 4, 5, 6] } else { &[0xFF] };
+        for &index in indices {
+            let source = format!("logitech:{device_id}:{index}");
+            let Some(channel) = channel.as_deref_mut() else {
+                pass.silent(source, long, Some(KEEP_ASLEEP));
+                continue;
+            };
+            let mut slot = Slot { channel, index };
+            // The root feature's protocol version is the ping. A slot that was silent is pinged with the short wait.
+            let wait = if pass.was_silent(&source) { REQUEST } else { PING };
+            let found = match slot.request(0x00, 1, &[0, 0, 0x5A], wait) {
+                Ok(version) if version[0] < 2 => continue,
+                Ok(_) => slot.read(long).ok().flatten(),
+                Err(Failure::Error(INVALID_SUB_ID)) => slot.legacy(long),
+                // Asleep, switched off, or nothing paired: what was there keeps its last reading a while.
+                Err(_) => None,
+            };
+            match found {
+                Some(found) => pass.answered(source, long, found),
+                None => pass.silent(source, long, Some(KEEP_ASLEEP)),
+            }
         }
     }
-    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::batteries::hid::fake::{collection, FakeHid, Sent};
 
-    #[test]
-    fn hidpp_builds_requests_matches_replies_and_parses_battery() {
-        let req = build_long_request(1, 0x05, 1, &[0x10, 0x04]);
-        assert_eq!(req[0], LONG_REPORT);
-        assert_eq!(req[1], 1);
-        assert_eq!(req[2], 0x05);
-        assert_eq!(req[3], 0x10 | SOFTWARE_ID);
+    fn long_reply(device: u8, feature: u8, fsw: u8, params: &[u8]) -> Vec<u8> {
+        let mut r = vec![0u8; LONG_LEN];
+        r[..4].copy_from_slice(&[LONG_REPORT, device, feature, fsw]);
+        r[4..4 + params.len()].copy_from_slice(params);
+        r
+    }
 
-        let mut reply = [0u8; 20];
-        reply[0] = LONG_REPORT;
-        reply[1] = 1;
-        reply[2] = 0x05;
-        reply[3] = 0x10 | SOFTWARE_ID;
-        reply[4] = 72;
-        reply[5] = 0;
-        reply[6] = 1; // charging
-        let params = match_reply(&reply, 1, 0x05, 1).unwrap();
-        assert_eq!(parse_unified_battery(params), Some((72, true)));
+    fn receiver() -> Vec<HidCollectionInfo> {
+        vec![collection(VENDOR_ID, 0xC547, 2, 0xFF00, 0x0002, 1), collection(VENDOR_ID, 0xC547, 2, 0xFF00, 0x0001, 1)]
+    }
 
-        assert_eq!(voltage_to_percent(4200), 100);
-        assert_eq!(voltage_to_percent(3807), 50);
-        assert_eq!(voltage_to_percent(3300), 0);
+    /// A receiver with one device in slot 1, whose feature table is `features` (id, reply to its functions).
+    fn device(features: Vec<(u16, Vec<u8>)>) -> FakeHid {
+        FakeHid::new(receiver(), move |_, sent| {
+            let Sent::Write(m) = sent else { return Vec::new() };
+            let (index, feature_idx, fsw) = (m[1], m[2], m[3]);
+            if index != 1 {
+                return vec![vec![SHORT_REPORT, index, 0x8F, feature_idx, fsw, 0x08, 0]];
+            }
+            let function = fsw >> 4;
+            let params: Vec<u8> = match (feature_idx, function) {
+                (0, 1) => vec![4, 2, 0x5A],
+                (0, 0) => {
+                    let id = u16::from_be_bytes([m[4], m[5]]);
+                    let at = features.iter().position(|(f, _)| *f == id);
+                    vec![match id {
+                        DEVICE_INFO => 20,
+                        DEVICE_NAME => 21,
+                        _ => at.map_or(0, |i| i as u8 + 1),
+                    }]
+                }
+                (20, _) => vec![0, 0xA1, 0xB2, 0xC3, 0xD4],
+                (21, 0) => vec![8],
+                (21, 1) => b"G502 X  "[usize::from(m[4])..].to_vec(),
+                (21, 2) => vec![3],
+                (i, _) => features[usize::from(i) - 1].1.clone(),
+            };
+            vec![long_reply(index, feature_idx, fsw, &params)]
+        })
+    }
+
+    fn read_one(features: Vec<(u16, Vec<u8>)>) -> (u8, bool) {
+        let list = device(features).read();
+        assert_eq!(list.len(), 1, "{list:?}");
+        (list[0].battery.unwrap(), list[0].charging.unwrap())
     }
 
     #[test]
-    fn receiver_slots_omit_dongle_container_while_direct_devices_keep_it() {
-        struct FakeLogiIo;
-        impl HidIo for FakeLogiIo {
-            fn list_collections(&self) -> Vec<HidCollectionInfo> {
-                Vec::new()
-            }
-            fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
-                None
-            }
-            fn exchange_report(&self, _path: &str, request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-                let slot = request[1];
-                if slot != 1 && slot != 0xFF {
-                    return None;
-                }
-                let mut rep = vec![0u8; LONG_LEN];
-                rep[0] = LONG_REPORT;
-                rep[1] = slot;
-                if request[2] == 0 {
-                    rep[2] = 0;
-                    rep[3] = SOFTWARE_ID;
-                    rep[4] = 5;
-                } else {
-                    rep[2] = 5;
-                    rep[3] = 0x10 | SOFTWARE_ID;
-                    rep[4] = 80;
-                    rep[6] = 0;
-                }
-                Some(rep)
-            }
-        }
+    fn reads_a_device_behind_a_receiver_with_its_name_and_kind() {
+        let list = device(vec![(UNIFIED_BATTERY, vec![73, 8, 0])]).read();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "G502 X");
+        assert_eq!(list[0].categories, vec!["Input.Mouse".to_string()]);
+        assert_eq!(list[0].key, "hid:046d:0000:A1B2C3D4");
+        assert_eq!((list[0].battery, list[0].charging), (Some(73), Some(false)));
+    }
 
-        let mut recv_col = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_046d&pid_c547#7&1&0&0000#{4d1e55b2}".into(),
-            vendor_id: VENDOR_ID,
-            product_id: 0xC547,
-            usage_page: 0xFF00,
-            container: Some(99u128.to_be_bytes()),
-            ..Default::default()
-        };
-        recv_col.output_ids.insert(LONG_REPORT);
-        let recv_readings = read_collection(&recv_col, &FakeLogiIo);
-        assert_eq!(recv_readings.len(), 1);
-        assert_eq!(recv_readings[0].container, None);
+    #[test]
+    fn each_battery_feature_gives_its_level() {
+        assert_eq!(read_one(vec![(UNIFIED_BATTERY, vec![0, 4, 2])]), (50, true));
+        assert_eq!(read_one(vec![(BATTERY_STATUS, vec![55, 0, 0])]), (55, false));
+        assert_eq!(read_one(vec![(BATTERY_STATUS, vec![0, 0, 3])]), (100, true));
+        assert_eq!(read_one(vec![(BATTERY_STATUS, vec![40, 0, 4])]), (40, true));
+        // 3811 mV is the curve's 50 %; bit 7 of the flags is charging.
+        assert_eq!(read_one(vec![(BATTERY_VOLTAGE, vec![0x0E, 0xE3, 0x80])]), (50, true));
+        assert_eq!(read_one(vec![(ADC_MEASUREMENT, vec![0x0E, 0xE3, 0x01])]), (50, false));
+        // A level that is none moves on to the next feature.
+        assert_eq!(read_one(vec![(UNIFIED_BATTERY, vec![0, 0, 0]), (BATTERY_STATUS, vec![30, 0, 0])]), (30, false));
+    }
 
-        let mut direct_col = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_046d&pid_c094#7&2&0&0000#{4d1e55b2}".into(),
-            vendor_id: VENDOR_ID,
-            product_id: 0xC094,
-            usage_page: 0xFF00,
-            container: Some(99u128.to_be_bytes()),
-            ..Default::default()
-        };
-        direct_col.output_ids.insert(LONG_REPORT);
-        let direct_readings = read_collection(&direct_col, &FakeLogiIo);
-        assert_eq!(direct_readings.len(), 1);
-        assert_eq!(direct_readings[0].container, Some(99u128.to_be_bytes()));
+    #[test]
+    fn voltage_curves_interpolate_between_their_points() {
+        assert_eq!(curve_percent(&CURVE, 4200), 100);
+        assert_eq!(curve_percent(&CURVE, 3400), 0);
+        assert_eq!(curve_percent(&CURVE, 3795), 45);
+        assert_eq!(curve_percent(&G535_CURVE, 3817), 50);
+        assert_eq!(voltage(&[0x09, 0x00, 0], false, &CURVE), None);
+    }
+
+    #[test]
+    fn a_hidpp_1_device_is_read_through_its_registers() {
+        let io = FakeHid::new(receiver(), |path, sent| {
+            let Sent::Write(m) = sent else { return Vec::new() };
+            let index = m[1];
+            if index != 2 {
+                return Vec::new();
+            }
+            if m[0] == LONG_REPORT {
+                return vec![vec![SHORT_REPORT, index, 0x8F, 0x00, m[3], INVALID_SUB_ID, 0]];
+            }
+            // Registers are asked on the short collection only; 0x0D is refused, 0x07 answers.
+            assert!(path.contains("ff000001"));
+            match m[3] {
+                0x0D => vec![vec![SHORT_REPORT, index, 0x8F, 0x81, 0x0D, 0x02, 0]],
+                0x07 => vec![vec![SHORT_REPORT, index, 0x81, 0x07, 5, 0x21, 0]],
+                _ => Vec::new(),
+            }
+        });
+        let list = io.read();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].name.as_str(), list[0].battery, list[0].charging), ("Logitech #2", Some(50), Some(true)));
+    }
+
+    #[test]
+    fn a_g_headset_is_asked_on_its_one_collection_as_device_ff() {
+        let mut col = collection(VENDOR_ID, 0x0AB5, 3, 0xFF43, 0x0202, 1);
+        col.output_ids.insert(LONG_REPORT);
+        let io = FakeHid::new(vec![col], |_, _| Vec::new());
+        assert!(io.read().is_empty());
+        assert_eq!(io.writes().len(), 1);
+        assert_eq!(&io.writes()[0][..4], &[LONG_REPORT, 0xFF, 0x00, 0x1E]);
     }
 }

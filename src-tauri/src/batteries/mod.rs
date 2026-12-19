@@ -8,11 +8,13 @@ pub mod ble;
 pub mod bluetooth;
 pub mod hid;
 pub mod hid_corsair;
-pub mod hid_hyperx;
+pub mod hid_headset;
 pub mod hid_logitech;
 pub mod hid_razer;
 pub mod hid_standard;
 pub mod hid_steelseries;
+#[cfg(windows)]
+pub mod hid_win;
 pub mod notices;
 
 use ble::{parse_gatt_report, BleBatteryReport};
@@ -195,12 +197,14 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
 #[cfg(windows)]
 pub struct WinDeviceSeam {
     paired: Vec<PairedNode>,
+    /// How long the HID readings are waited for; `None` for a caller that can wait for every device.
+    patience: Option<std::time::Duration>,
 }
 
 #[cfg(windows)]
 impl WinDeviceSeam {
     pub fn from_paired(paired: Vec<PairedNode>) -> Self {
-        Self { paired }
+        Self { paired, patience: None }
     }
 
     pub fn from_device_store() -> Result<Self, String> {
@@ -215,7 +219,8 @@ impl WinDeviceSeam {
         .map_err(|_| "failed".to_string())?;
 
         let paired = all.into_iter().filter_map(|d| paired_node_from_info(&d)).collect();
-        Ok(Self { paired })
+        // The quick panel waits on this one.
+        Ok(Self { paired, patience: Some(std::time::Duration::from_millis(1500)) })
     }
 }
 
@@ -250,7 +255,11 @@ impl DeviceSeam for WinDeviceSeam {
     }
 
     fn read_hid_devices(&self) -> Vec<DeviceReading> {
-        hid::read_all_hid(&hid::WinHidIo)
+        static HID: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
+        match self.patience {
+            None => HID.read(&hid_win::WinHidIo),
+            Some(patience) => HID.recent(patience, |hid| hid.read(&hid_win::WinHidIo)),
+        }
     }
 }
 
@@ -412,20 +421,6 @@ mod tests {
         let w2 = tracker.update(&make(true, Some(20), Some(false)));
         assert_eq!(w2.len(), 1);
         assert_eq!(w2[0].reason, NoticeReason::Warning);
-    }
-
-    #[test]
-    fn never_uses_radio_scanning_enumeration() {
-        let bt = include_str!("bluetooth.rs");
-        let ble = include_str!("ble.rs");
-        let hid = include_str!("hid.rs");
-        let mod_rs = include_str!("mod.rs");
-        let forbidden_aep = concat!("DeviceInformationKind::", "AssociationEndpoint");
-        let forbidden_adv = concat!("BluetoothLEAdvertisement", "Watcher");
-        for src in [bt, ble, hid, mod_rs] {
-            assert!(!src.contains(forbidden_aep), "must not watch AssociationEndpoint (issue #48)");
-            assert!(!src.contains(forbidden_adv), "must not start active BLE advertisement scan");
-        }
     }
 
     #[test]

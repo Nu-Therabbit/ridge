@@ -2,15 +2,16 @@
 //! src/BrimDeck/Native/Hid.cs and src/BrimDeck/Native/HidBatteries.cs.
 //! Ported from device-battery-viewer by CharlesGool (MIT License).
 //! Copyright the BrimDeck authors; modified for Ridge.
+//!
+//! The shared half of the HID battery readers: the edge the brands talk through (`HidIo`, `HidChannel`),
+//! the flush-send-wait exchange, and the pass that keeps a sleeping device's last reading.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use super::hid_corsair;
-use super::hid_hyperx;
-use super::hid_logitech;
-use super::hid_razer;
-use super::hid_standard;
-use super::hid_steelseries;
+use super::{hid_corsair, hid_headset, hid_logitech, hid_razer, hid_standard, hid_steelseries};
 use super::DeviceReading;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub enum BatteryReportType {
     Feature,
 }
 
+/// A battery or charging usage a collection declares in one of its reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HidBatteryField {
     pub report_type: BatteryReportType,
@@ -27,7 +29,8 @@ pub struct HidBatteryField {
     pub usage: u16,
     pub logical_min: i32,
     pub logical_max: i32,
-    pub byte_offset: usize,
+    /// Declared as a button (on/off) rather than a value.
+    pub button: bool,
 }
 
 impl HidBatteryField {
@@ -60,8 +63,33 @@ impl HidCollectionInfo {
         is_bluetooth_path(&self.path)
     }
 
-    pub fn group_key(&self) -> String {
-        group_key_from_path(&self.path)
+    /// The physical device the collection belongs to: its container, else what its path says.
+    pub fn device_id(&self) -> String {
+        match self.container {
+            Some(c) => c.iter().map(|b| format!("{b:02x}")).collect(),
+            None => group_key_from_path(&self.path),
+        }
+    }
+
+    /// The USB interface number (`mi_XX`), when the path names one.
+    pub fn interface(&self) -> Option<u8> {
+        let lower = self.path.to_ascii_lowercase();
+        let at = lower.find("&mi_")? + 4;
+        u8::from_str_radix(lower.get(at..at + 2)?, 16).ok()
+    }
+
+    /// The device's notice key: its serial where it has one, else its physical device.
+    pub fn key(&self) -> String {
+        let slot = if self.serial.is_empty() { self.device_id() } else { self.serial.clone() };
+        hid_device_key(self.vendor_id, self.product_id, &slot)
+    }
+
+    pub fn name_or(&self, fallback: &str) -> String {
+        if self.product_name.is_empty() {
+            fallback.to_owned()
+        } else {
+            self.product_name.clone()
+        }
     }
 }
 
@@ -102,751 +130,509 @@ pub fn group_key_from_path(path: &str) -> String {
     }
 }
 
+const HID_KEY_PREFIX: &str = "hid:";
+
 pub fn hid_device_key(vendor_id: u16, product_id: u16, slot_or_serial: &str) -> String {
-    format!("hid:{vendor_id:04x}:{product_id:04x}:{slot_or_serial}")
+    format!("{HID_KEY_PREFIX}{vendor_id:04x}:{product_id:04x}:{slot_or_serial}")
+}
+
+/// Whether a notice key names a HID device (as opposed to a paired Bluetooth one).
+pub fn is_hid_key(key: &str) -> bool {
+    key.starts_with(HID_KEY_PREFIX)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DeviceKind {
+    Mouse,
+    Keyboard,
+    Headphones,
+    Controller,
+    #[default]
+    Other,
+}
+
+impl DeviceKind {
+    /// Windows' category name, which the frontend picks the icon by.
+    pub fn category(self) -> &'static str {
+        match self {
+            Self::Mouse => "Input.Mouse",
+            Self::Keyboard => "Input.Keyboard",
+            Self::Headphones => "Audio.Headphone",
+            Self::Controller => "Input.Gamepad",
+            Self::Other => "Input",
+        }
+    }
+
+    /// The kind a product name gives away.
+    pub fn named(name: &str) -> Self {
+        let name = name.to_lowercase();
+        if name.contains("keyboard") {
+            Self::Keyboard
+        } else if name.contains("mouse") {
+            Self::Mouse
+        } else if name.contains("headset") || name.contains("headphone") {
+            Self::Headphones
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// Collections opened together. Writes go to one of them; an input report from any of them is read.
+pub trait HidChannel {
+    /// Drops the input reports still queued.
+    fn flush(&mut self);
+    /// Writes an output report (`data[0]` its id) to the `index`-th collection, padded to its length.
+    fn write(&mut self, index: usize, data: &[u8]) -> bool;
+    /// The next input report, or `None` after the timeout.
+    fn read(&mut self, timeout: Duration) -> Option<Vec<u8>>;
+    // The feature and input report calls go to the first collection.
+    fn get_feature(&mut self, report_id: u8, len: usize) -> Option<Vec<u8>>;
+    fn set_feature(&mut self, data: &[u8]) -> bool;
+    /// An input report got on request (answers even while the device is idle).
+    fn get_input(&mut self, report_id: u8, len: usize) -> Option<Vec<u8>>;
+    /// The value of `field`'s usage in `report`; a button is 1 when set, else 0.
+    fn usage_value(&mut self, field: &HidBatteryField, report: &[u8]) -> Option<i32>;
 }
 
 /// Edge seam for HID collection enumeration and report I/O.
 pub trait HidIo {
     fn list_collections(&self) -> Vec<HidCollectionInfo>;
-    fn read_feature(&self, path: &str, report_id: u8, len: usize) -> Option<Vec<u8>>;
-    fn read_input(&self, _path: &str, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-        None
+    /// Opens the collections together; `None` when the first cannot be opened. `read_write` is needed
+    /// to write output reports and to read input reports as they arrive.
+    fn open<'a>(&'a self, collections: &[&HidCollectionInfo], read_write: bool) -> Option<Box<dyn HidChannel + 'a>>;
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
     }
-    /// Actively queries an Input Report by Report ID (works even when the device is idle).
-    fn read_input_report(&self, _path: &str, _report_id: u8, _len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-        None
-    }
-    fn read_input_for_report(&self, path: &str, len: usize, report_id: u8, timeout_ms: u32) -> Option<Vec<u8>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(timeout_ms));
-        loop {
-            let now = std::time::Instant::now();
-            if now >= deadline {
-                return None;
-            }
-            let remaining = (deadline - now).as_millis().max(1) as u32;
-            let bytes = self.read_input(path, len, remaining)?;
-            if report_id == 0 || bytes.first().copied().unwrap_or(0) == report_id {
-                return Some(bytes);
-            }
-        }
-    }
-    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, _delay_ms: u32) -> Option<Vec<u8>> {
-        let report_id = *request.first().unwrap_or(&0);
-        self.read_feature(path, report_id, reply_len)
-    }
-    fn extract_usage_value(&self, _path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
-        let off = field.byte_offset.max(1);
-        report.get(off).map(|&b| i32::from(b))
-    }
-    fn exchange_report(&self, path: &str, request: &[u8], expected_len: usize, timeout_ms: u32) -> Option<Vec<u8>>;
 }
 
-fn insert_reading(by_key: &mut HashMap<String, DeviceReading>, reading: DeviceReading) {
-    by_key
-        .entry(reading.key.clone())
-        .and_modify(|existing| {
-            if existing.battery.is_none() {
-                existing.battery = reading.battery;
+/// Reads until `parse` accepts a report or the time runs out. Reports it passes over (movement, another
+/// program's reply) are dropped.
+pub fn receive<T>(channel: &mut dyn HidChannel, timeout: Duration, mut parse: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        if let Some(found) = parse(&channel.read(left)?) {
+            return Some(found);
+        }
+    }
+}
+
+/// Flushes, writes `request` to the first collection, and waits for the reply `parse` accepts.
+pub fn transact<T>(
+    channel: &mut dyn HidChannel,
+    request: &[u8],
+    timeout: Duration,
+    parse: impl FnMut(&[u8]) -> Option<T>,
+) -> Option<T> {
+    channel.flush();
+    if !channel.write(0, request) {
+        return None;
+    }
+    receive(channel, timeout, parse)
+}
+
+/// An unnumbered input report arrives from Windows with a leading zero in place of its id.
+pub fn strip_zero(report: &[u8]) -> &[u8] {
+    match report.split_first() {
+        Some((0, rest)) => rest,
+        _ => report,
+    }
+}
+
+/// The collections `wanted` takes, by physical device.
+pub fn by_device<'a>(
+    collections: &'a [HidCollectionInfo],
+    wanted: impl Fn(&HidCollectionInfo) -> bool,
+) -> BTreeMap<String, Vec<&'a HidCollectionInfo>> {
+    let mut devices: BTreeMap<String, Vec<&HidCollectionInfo>> = BTreeMap::new();
+    for col in collections.iter().filter(|c| wanted(c)) {
+        devices.entry(col.device_id()).or_default().push(col);
+    }
+    devices
+}
+
+/// What a device answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub key: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    /// `None` while the device reports only that it charges.
+    pub percent: Option<u8>,
+    pub charging: Option<bool>,
+}
+
+struct Remembered {
+    reading: Option<DeviceReading>,
+    device_id: String,
+    answered_at: Instant,
+    /// The last pass got no answer here.
+    silent: bool,
+}
+
+/// What each place asked (a receiver's slot, a headset's dongle) last answered, kept between passes.
+#[derive(Default)]
+pub struct HidMemory {
+    sources: HashMap<String, Remembered>,
+}
+
+impl HidMemory {
+    fn readings(&self) -> Vec<DeviceReading> {
+        merge(self.sources.values().filter_map(|r| r.reading.clone()).map(|r| (false, r)).collect())
+    }
+}
+
+/// One pass over the collections. A source that is neither `answered` nor `silent` in it is forgotten.
+pub struct Pass<'m> {
+    memory: &'m mut HidMemory,
+    seen: HashMap<String, Remembered>,
+    /// Readings, each with whether the device answered this pass.
+    out: Vec<(bool, DeviceReading)>,
+}
+
+impl Pass<'_> {
+    pub fn answered(&mut self, source: String, col: &HidCollectionInfo, found: Found) {
+        let percent = found.percent.or_else(|| self.memory.sources.get(&source).and_then(|r| r.reading.as_ref()?.battery));
+        let reading = DeviceReading {
+            key: found.key,
+            id: col.path.clone(),
+            name: found.name,
+            categories: vec![found.kind.category().into()],
+            container: col.container,
+            connected: true,
+            battery: percent,
+            charging: found.charging,
+            ..Default::default()
+        };
+        self.out.push((true, reading.clone()));
+        let answered = Remembered { reading: Some(reading), device_id: col.device_id(), answered_at: Instant::now(), silent: false };
+        self.seen.insert(source, answered);
+    }
+
+    /// The device did not answer (asleep or off): it stays listed with its last level, not charging,
+    /// for `keep` after it last answered (`None`: as long as its collections are there).
+    pub fn silent(&mut self, source: String, col: &HidCollectionInfo, keep: Option<Duration>) {
+        let before = self.memory.sources.remove(&source);
+        let mut entry =
+            before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: Instant::now(), silent: true });
+        entry.silent = true;
+        if keep.is_some_and(|keep| entry.answered_at.elapsed() >= keep) {
+            entry.reading = None;
+        }
+        if let Some(reading) = &entry.reading {
+            self.out.push((false, DeviceReading { charging: Some(false), ..reading.clone() }));
+        }
+        self.seen.insert(source, entry);
+    }
+
+    /// Whether the last pass got no answer here, so this one can wait less.
+    pub fn was_silent(&self, source: &str) -> bool {
+        self.memory.sources.get(source).is_some_and(|r| r.silent)
+    }
+
+    /// Whether a brand reader already lists a reading of this physical device.
+    pub fn claimed(&self, device_id: &str) -> bool {
+        self.seen.values().any(|r| r.reading.is_some() && r.device_id == device_id)
+    }
+}
+
+/// One reading a key: a device that answered beats one kept from before, and a charging one beats one that
+/// is not (a headset heard on its cable and its receiver).
+fn merge(mut readings: Vec<(bool, DeviceReading)>) -> Vec<DeviceReading> {
+    readings.sort_by_key(|(fresh, r)| (!fresh, r.charging != Some(true)));
+    let mut merged: Vec<DeviceReading> = Vec::new();
+    for (_, reading) in readings {
+        match merged.iter_mut().find(|m| m.key == reading.key) {
+            Some(kept) => {
+                kept.battery = kept.battery.or(reading.battery);
+                kept.charging = kept.charging.or(reading.charging);
+                kept.container = kept.container.or(reading.container);
             }
-            if existing.charging.is_none() {
-                existing.charging = reading.charging;
-            }
-            if existing.container.is_none() {
-                existing.container = reading.container;
-            }
-        })
-        .or_insert(reading);
+            None => merged.push(reading),
+        }
+    }
+    merged.sort_by_key(|r| (r.name.to_lowercase(), r.key.clone()));
+    merged
 }
 
 /// Reads battery status across all supported HID / 2.4 GHz collections via `io`.
-pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
-    let collections = io.list_collections();
-    let mut by_key: HashMap<String, DeviceReading> = HashMap::new();
-
-    for col in &collections {
-        if col.is_bluetooth() {
-            continue;
-        }
-        match col.vendor_id {
-            hid_logitech::VENDOR_ID => {
-                for r in hid_logitech::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-            hid_razer::VENDOR_ID => {
-                if let Some(r) = hid_razer::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-            hid_corsair::VENDOR_ID => {
-                if let Some(r) = hid_corsair::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-            hid_steelseries::VENDOR_ID => {
-                if let Some(r) = hid_steelseries::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-            hid_hyperx::VENDOR_ID_KINGSTON | hid_hyperx::VENDOR_ID_HP => {
-                if let Some(r) = hid_hyperx::read_collection(col, io) {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-            _ => {}
-        }
-        if !col.battery_fields.is_empty() && col.usage_page != 0x84 && col.usage_page != 0x85 {
-            if let Some(r) = hid_standard::read_collection(col, io) {
-                let already_same_instance = by_key.contains_key(&r.key)
-                    || by_key.values().any(|e| group_key_from_path(&e.id) == col.group_key());
-                if !already_same_instance {
-                    insert_reading(&mut by_key, r);
-                }
-            }
-        }
+pub fn read_all_hid(io: &dyn HidIo, memory: &mut HidMemory) -> Vec<DeviceReading> {
+    let mut collections = io.list_collections();
+    // A machine always has some HID collection: none at all is a listing that failed.
+    if collections.is_empty() {
+        return memory.readings();
     }
+    collections.retain(|c| !c.is_bluetooth());
 
-    let mut out: Vec<DeviceReading> = by_key.into_values().collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    out
+    let mut pass = Pass { memory, seen: HashMap::new(), out: Vec::new() };
+    hid_logitech::poll(&collections, io, &mut pass);
+    hid_razer::poll(&collections, io, &mut pass);
+    hid_corsair::poll(&collections, io, &mut pass);
+    hid_steelseries::poll(&collections, io, &mut pass);
+    hid_headset::poll(&collections, io, &mut pass);
+    // Last: the standard usages only speak for devices no brand reader listed.
+    hid_standard::poll(&collections, io, &mut pass);
+
+    let Pass { memory, seen, out } = pass;
+    memory.sources = seen;
+    merge(out)
 }
 
-#[cfg(windows)]
-const IOCTL_HID_SET_FEATURE: u32 = 0x000B_0191;
-#[cfg(windows)]
-const IOCTL_HID_GET_FEATURE: u32 = 0x000B_0192;
-#[cfg(windows)]
-const IOCTL_HID_GET_INPUT_REPORT: u32 = 0x000B_01A2;
+/// The passes of a running app, one at a time: two would take each other's replies.
+#[derive(Default)]
+pub struct HidReadings {
+    memory: Mutex<HidMemory>,
+    last: Mutex<Vec<DeviceReading>>,
+    refreshing: AtomicBool,
+}
 
-#[cfg(windows)]
-pub struct WinHidIo;
-
-#[cfg(windows)]
-impl WinHidIo {
-    fn open_handle(path: &str, access: u32) -> Option<windows::Win32::Foundation::HANDLE> {
-        Self::open_handle_flags(path, access, windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0))
+impl HidReadings {
+    /// A pass, for a caller that can wait for every device (a Corsair receiver takes seconds).
+    pub fn read(&self, io: &dyn HidIo) -> Vec<DeviceReading> {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        let readings = read_all_hid(io, &mut memory);
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = readings.clone();
+        readings
     }
 
-    fn open_handle_flags(
-        path: &str,
-        access: u32,
-        flags: windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
-    ) -> Option<windows::Win32::Foundation::HANDLE> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::core::PCWSTR;
-        use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
-
-        let wide: Vec<u16> = std::ffi::OsStr::new(path).encode_wide().chain(Some(0)).collect();
-        let h = unsafe {
-            CreateFileW(
-                PCWSTR(wide.as_ptr()),
-                access,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                None,
-                OPEN_EXISTING,
-                flags,
-                None,
-            )
-        }
-        .ok()?;
-        (!h.is_invalid()).then_some(h)
-    }
-
-    fn read_overlapped(handle: windows::Win32::Foundation::HANDLE, buf: &mut [u8], timeout_ms: u32) -> Option<usize> {
-        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
-        use windows::Win32::Storage::FileSystem::ReadFile;
-        use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-
-        let event = unsafe { CreateEventW(None, true, false, None) }.ok()?;
-        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
-        let mut transferred = 0u32;
-        let res = unsafe { ReadFile(handle, Some(buf), Some(&mut transferred), Some(&mut ov)) };
-        let ok = if res.is_ok() {
-            true
-        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
-            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
-            if wait == WAIT_OBJECT_0 {
-                unsafe { GetOverlappedResult(handle, &ov, &mut transferred, false) }.is_ok()
-            } else {
-                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
-                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut transferred, true) };
-                false
+    /// For a caller someone is waiting on: `pass` runs on its own thread, and its readings are returned if
+    /// it is done within `patience`; else those of the last pass.
+    pub fn recent(
+        &'static self,
+        patience: Duration,
+        pass: impl FnOnce(&Self) -> Vec<DeviceReading> + Send + 'static,
+    ) -> Vec<DeviceReading> {
+        struct Done(&'static AtomicBool);
+        impl Drop for Done {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::SeqCst);
             }
-        } else {
-            false
-        };
-        unsafe {
-            let _ = CloseHandle(event);
         }
-        (ok && transferred > 0).then_some(transferred as usize)
-    }
 
-    fn write_overlapped(handle: windows::Win32::Foundation::HANDLE, data: &[u8], timeout_ms: u32) -> bool {
-        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
-        use windows::Win32::Storage::FileSystem::WriteFile;
-        use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-
-        let Ok(event) = (unsafe { CreateEventW(None, true, false, None) }) else {
-            return false;
-        };
-        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
-        let mut transferred = 0u32;
-        let res = unsafe { WriteFile(handle, Some(data), Some(&mut transferred), Some(&mut ov)) };
-        let ok = if res.is_ok() {
-            true
-        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
-            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
-            if wait == WAIT_OBJECT_0 {
-                unsafe { GetOverlappedResult(handle, &ov, &mut transferred, false) }.is_ok()
-            } else {
-                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
-                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut transferred, true) };
-                false
+        if !self.refreshing.swap(true, Ordering::SeqCst) {
+            let (send, receive) = std::sync::mpsc::channel();
+            let done = Done(&self.refreshing);
+            std::thread::spawn(move || {
+                let readings = pass(self);
+                drop(done);
+                let _ = send.send(readings);
+            });
+            if let Ok(readings) = receive.recv_timeout(patience) {
+                return readings;
             }
-        } else {
-            false
-        };
-        unsafe {
-            let _ = CloseHandle(event);
         }
-        ok
-    }
-
-    fn ioctl_overlapped(
-        handle: windows::Win32::Foundation::HANDLE,
-        code: u32,
-        in_buf: Option<&[u8]>,
-        mut out_buf: Option<&mut [u8]>,
-        timeout_ms: u32,
-    ) -> Option<usize> {
-        use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, WAIT_OBJECT_0};
-        use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
-        use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-
-        let event = unsafe { CreateEventW(None, true, false, None) }.ok()?;
-        let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
-        let mut returned = 0u32;
-        let in_ptr = in_buf.map(|b| b.as_ptr() as *const std::ffi::c_void);
-        let in_len = in_buf.map_or(0, |b| b.len() as u32);
-        let out_ptr = out_buf.as_mut().map(|b| b.as_mut_ptr() as *mut std::ffi::c_void);
-        let out_len = out_buf.as_ref().map_or(0, |b| b.len() as u32);
-        let res = unsafe {
-            DeviceIoControl(
-                handle,
-                code,
-                in_ptr,
-                in_len,
-                out_ptr,
-                out_len,
-                Some(&mut returned),
-                Some(&mut ov),
-            )
-        };
-        let ok = if res.is_ok() {
-            true
-        } else if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_IO_PENDING {
-            let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
-            if wait == WAIT_OBJECT_0 {
-                unsafe { GetOverlappedResult(handle, &ov, &mut returned, false) }.is_ok()
-            } else {
-                let _ = unsafe { CancelIoEx(handle, Some(&ov)) };
-                let _ = unsafe { GetOverlappedResult(handle, &ov, &mut returned, true) };
-                false
-            }
-        } else {
-            false
-        };
-        unsafe {
-            let _ = CloseHandle(event);
-        }
-        ok.then_some(returned as usize)
-    }
-
-    fn utf16_string(buf: &[u16]) -> String {
-        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        String::from_utf16_lossy(&buf[..len]).trim().to_owned()
+        self.last.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
-#[cfg(windows)]
-impl HidIo for WinHidIo {
-    fn list_collections(&self) -> Vec<HidCollectionInfo> {
-        use windows::core::GUID;
-        use windows::Win32::Devices::DeviceAndDriverInstallation::{
-            CM_Get_DevNode_PropertyW, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
-            SetupDiGetDeviceInterfaceDetailW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
-            SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
-        };
-        use windows::Win32::Devices::HumanInterfaceDevice::{
-            HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData, HidD_GetProductString,
-            HidD_GetSerialNumberString, HidP_GetCaps, HidP_GetValueCaps, HidP_Feature, HidP_Input, HidP_Output, HIDD_ATTRIBUTES,
-            HIDP_CAPS, HIDP_VALUE_CAPS,
-        };
-        use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_GUID};
-        use windows::Win32::Foundation::CloseHandle;
+/// A HID edge for tests: the collections are given, and `respond` answers what is sent with input or
+/// feature reports.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
 
-        let mut out = Vec::new();
-        unsafe {
-            let guid = HidD_GetHidGuid();
-            let Ok(set) = SetupDiGetClassDevsW(Some(&guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
-                return out;
-            };
-            if set.is_invalid() {
-                return out;
-            }
-            for i in 0u32.. {
-                let mut data = SP_DEVICE_INTERFACE_DATA {
-                    cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
-                    ..Default::default()
-                };
-                if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut data).is_err() {
-                    break;
-                }
-                let mut needed = 0u32;
-                let _ = SetupDiGetDeviceInterfaceDetailW(set, &data, None, 0, Some(&mut needed), None);
-                if needed == 0 {
-                    continue;
-                }
-                let mut buf = vec![0u8; needed as usize];
-                let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-                #[cfg(target_pointer_width = "64")]
-                {
-                    (*detail).cbSize = 8;
-                }
-                #[cfg(target_pointer_width = "32")]
-                {
-                    (*detail).cbSize = 6;
-                }
-                let mut dev_info = SP_DEVINFO_DATA {
-                    cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
-                    ..Default::default()
-                };
-                if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, Some(&mut dev_info)).is_err() {
-                    continue;
-                }
-                let path_ptr = (*detail).DevicePath.as_ptr();
-                let mut len = 0usize;
-                while *path_ptr.add(len) != 0 {
-                    len += 1;
-                }
-                let path = String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, len));
-                if is_bluetooth_path(&path) {
-                    continue;
-                }
-                let Some(handle) = Self::open_handle(&path, 0) else {
-                    continue;
-                };
-                let mut attrs = HIDD_ATTRIBUTES {
-                    Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32,
-                    ..Default::default()
-                };
-                let ok = HidD_GetAttributes(handle, &mut attrs);
-                if !ok {
-                    let _ = CloseHandle(handle);
-                    continue;
-                }
-                let mut info = HidCollectionInfo {
-                    path,
-                    vendor_id: attrs.VendorID,
-                    product_id: attrs.ProductID,
-                    ..Default::default()
-                };
-                let mut container_guid = GUID::zeroed();
-                let mut prop_type = DEVPROPTYPE(0);
-                let mut prop_size = std::mem::size_of::<GUID>() as u32;
-                if CM_Get_DevNode_PropertyW(
-                    dev_info.DevInst,
-                    &DEVPKEY_Device_ContainerId,
-                    &mut prop_type,
-                    Some(&mut container_guid as *mut GUID as *mut u8),
-                    &mut prop_size,
-                    0,
-                ) == CR_SUCCESS
-                    && prop_type == DEVPROP_TYPE_GUID
-                    && prop_size as usize == std::mem::size_of::<GUID>()
-                    && container_guid != GUID::zeroed()
-                {
-                    info.container = Some(super::bluetooth::guid_to_bytes(container_guid));
-                }
-                let mut preparsed = Default::default();
-                if HidD_GetPreparsedData(handle, &mut preparsed) {
-                    let mut caps = HIDP_CAPS::default();
-                    if HidP_GetCaps(preparsed, &mut caps).is_ok() {
-                        info.usage_page = caps.UsagePage;
-                        info.usage = caps.Usage;
-                        info.input_len = caps.InputReportByteLength as usize;
-                        info.output_len = caps.OutputReportByteLength as usize;
-                        info.feature_len = caps.FeatureReportByteLength as usize;
-
-                        for (kind, count, ids_set) in [
-                            (HidP_Input, caps.NumberInputValueCaps, &mut info.input_ids),
-                            (HidP_Output, caps.NumberOutputValueCaps, &mut info.output_ids),
-                            (HidP_Feature, caps.NumberFeatureValueCaps, &mut info.feature_ids),
-                        ] {
-                            if count > 0 {
-                                let mut n = count;
-                                let mut vcaps = vec![HIDP_VALUE_CAPS::default(); count as usize];
-                                if HidP_GetValueCaps(kind, vcaps.as_mut_ptr(), &mut n, preparsed).is_ok() {
-                                    for vc in &vcaps[..n as usize] {
-                                        ids_set.insert(vc.ReportID);
-                                        if kind != HidP_Output && !vc.IsRange {
-                                            let up = vc.UsagePage;
-                                            let u = vc.Anonymous.NotRange.Usage;
-                                            if hid_standard::is_battery_usage(up, u) || (up == 0x85 && u == 0x44) {
-                                                info.battery_fields.push(HidBatteryField {
-                                                    report_type: if kind == HidP_Feature {
-                                                        BatteryReportType::Feature
-                                                    } else {
-                                                        BatteryReportType::Input
-                                                    },
-                                                    report_id: vc.ReportID,
-                                                    usage_page: up,
-                                                    usage: u,
-                                                    logical_min: vc.LogicalMin,
-                                                    logical_max: vc.LogicalMax,
-                                                    byte_offset: 1,
-                                                });
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let _ = HidD_FreePreparsedData(preparsed);
-                }
-                let mut name_buf = [0u16; 128];
-                if HidD_GetProductString(handle, name_buf.as_mut_ptr() as *mut _, (name_buf.len() * 2) as u32) {
-                    info.product_name = Self::utf16_string(&name_buf);
-                }
-                let mut serial_buf = [0u16; 128];
-                if HidD_GetSerialNumberString(handle, serial_buf.as_mut_ptr() as *mut _, (serial_buf.len() * 2) as u32) {
-                    info.serial = Self::utf16_string(&serial_buf);
-                }
-                let _ = CloseHandle(handle);
-                out.push(info);
-            }
-            let _ = SetupDiDestroyDeviceInfoList(set);
-        }
-        out
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum Sent {
+        Write(Vec<u8>),
+        SetFeature(Vec<u8>),
+        /// A feature report asked for, with the last one set on the collection.
+        GetFeature { id: u8, after: Vec<u8> },
+        GetInput(u8),
     }
 
-    fn read_feature(&self, path: &str, report_id: u8, len: usize) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+    type Respond = Box<dyn FnMut(&str, &Sent) -> Vec<Vec<u8>>>;
 
-        if len == 0 {
-            return None;
-        }
-        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
-        let mut buf = vec![0u8; len];
-        buf[0] = report_id;
-        let ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_FEATURE, None, Some(&mut buf), 500).is_some();
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        ok.then_some(buf)
+    pub struct FakeHid {
+        pub collections: Vec<HidCollectionInfo>,
+        respond: RefCell<Respond>,
+        pub sent: RefCell<Vec<(String, Sent)>>,
+        /// Where each usage's value sits in its report.
+        pub usage_offsets: HashMap<u16, usize>,
     }
 
-    fn read_input(&self, path: &str, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+    impl FakeHid {
+        pub fn new(collections: Vec<HidCollectionInfo>, respond: impl FnMut(&str, &Sent) -> Vec<Vec<u8>> + 'static) -> Self {
+            Self { collections, respond: RefCell::new(Box::new(respond)), sent: RefCell::default(), usage_offsets: HashMap::new() }
+        }
 
-        if len == 0 {
-            return None;
+        pub fn read(&self) -> Vec<DeviceReading> {
+            read_all_hid(self, &mut HidMemory::default())
         }
-        let handle = Self::open_handle_flags(path, GENERIC_READ.0, FILE_FLAG_OVERLAPPED)?;
-        let mut buf = vec![0u8; len.max(64)];
-        let read = Self::read_overlapped(handle, &mut buf, timeout_ms);
-        unsafe {
-            let _ = CloseHandle(handle);
+
+        pub fn writes(&self) -> Vec<Vec<u8>> {
+            self.sent
+                .borrow()
+                .iter()
+                .filter_map(|(_, s)| match s {
+                    Sent::Write(data) | Sent::SetFeature(data) => Some(data.clone()),
+                    _ => None,
+                })
+                .collect()
         }
-        read.map(|n| {
-            buf.truncate(n);
-            buf
-        })
+
+        fn send(&self, path: &str, sent: Sent) -> Vec<Vec<u8>> {
+            let replies = (self.respond.borrow_mut())(path, &sent);
+            self.sent.borrow_mut().push((path.to_owned(), sent));
+            replies
+        }
     }
 
-    fn read_input_report(&self, path: &str, report_id: u8, len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
-
-        if len == 0 {
-            return None;
-        }
-        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
-        let mut buf = vec![0u8; len];
-        buf[0] = report_id;
-        let ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_INPUT_REPORT, None, Some(&mut buf), timeout_ms).is_some();
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        ok.then_some(buf)
+    struct FakeChannel<'a> {
+        io: &'a FakeHid,
+        paths: Vec<String>,
+        queue: VecDeque<Vec<u8>>,
+        last_set: Vec<u8>,
     }
 
-    fn exchange_feature(&self, path: &str, request: &[u8], reply_len: usize, delay_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
-
-        if request.is_empty() || reply_len == 0 {
-            return None;
+    impl HidChannel for FakeChannel<'_> {
+        fn flush(&mut self) {
+            self.queue.clear();
         }
-        let handle = Self::open_handle_flags(path, 0, FILE_FLAG_OVERLAPPED)?;
-        let set_ok = Self::ioctl_overlapped(handle, IOCTL_HID_SET_FEATURE, Some(request), None, 500).is_some();
-        if !set_ok {
-            unsafe {
-                let _ = CloseHandle(handle);
-            }
-            return None;
+        fn write(&mut self, index: usize, data: &[u8]) -> bool {
+            let Some(path) = self.paths.get(index) else { return false };
+            let replies = self.io.send(path, Sent::Write(data.to_vec()));
+            self.queue.extend(replies);
+            true
         }
-        if delay_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(u64::from(delay_ms)));
+        fn read(&mut self, _timeout: Duration) -> Option<Vec<u8>> {
+            self.queue.pop_front()
         }
-        let mut buf = vec![0u8; reply_len];
-        buf[0] = request[0];
-        let get_ok = Self::ioctl_overlapped(handle, IOCTL_HID_GET_FEATURE, None, Some(&mut buf), 500).is_some();
-        unsafe {
-            let _ = CloseHandle(handle);
+        fn get_feature(&mut self, report_id: u8, _len: usize) -> Option<Vec<u8>> {
+            let sent = Sent::GetFeature { id: report_id, after: self.last_set.clone() };
+            self.io.send(&self.paths[0], sent).into_iter().next()
         }
-        get_ok.then_some(buf)
+        fn set_feature(&mut self, data: &[u8]) -> bool {
+            self.last_set = data.to_vec();
+            self.io.send(&self.paths[0], Sent::SetFeature(data.to_vec()));
+            true
+        }
+        fn get_input(&mut self, report_id: u8, _len: usize) -> Option<Vec<u8>> {
+            self.io.send(&self.paths[0], Sent::GetInput(report_id)).into_iter().next()
+        }
+        fn usage_value(&mut self, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
+            report.get(*self.io.usage_offsets.get(&field.usage)?).map(|&b| i32::from(b))
+        }
     }
 
-    fn extract_usage_value(&self, path: &str, field: &HidBatteryField, report: &[u8]) -> Option<i32> {
-        use windows::Win32::Devices::HumanInterfaceDevice::{
-            HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_Feature, HidP_GetUsageValue, HidP_Input,
-        };
-        use windows::Win32::Foundation::CloseHandle;
-
-        let handle = Self::open_handle(path, 0)?;
-        let mut preparsed = Default::default();
-        let mut out = None;
-        if unsafe { HidD_GetPreparsedData(handle, &mut preparsed) } {
-            let rtype = match field.report_type {
-                BatteryReportType::Feature => HidP_Feature,
-                BatteryReportType::Input => HidP_Input,
-            };
-            let mut val = 0u32;
-            if unsafe { HidP_GetUsageValue(rtype, field.usage_page, None, field.usage, &mut val, preparsed, report) }.is_ok() {
-                out = Some(val as i32);
-            }
-            let _ = unsafe { HidD_FreePreparsedData(preparsed) };
+    impl HidIo for FakeHid {
+        fn list_collections(&self) -> Vec<HidCollectionInfo> {
+            self.collections.clone()
         }
-        unsafe {
-            let _ = CloseHandle(handle);
+        fn open<'a>(&'a self, collections: &[&HidCollectionInfo], _read_write: bool) -> Option<Box<dyn HidChannel + 'a>> {
+            let paths = collections.iter().map(|c| c.path.clone()).collect();
+            Some(Box::new(FakeChannel { io: self, paths, queue: VecDeque::new(), last_set: Vec::new() }))
         }
-        out
+        fn sleep(&self, _duration: Duration) {}
     }
 
-    fn exchange_report(&self, path: &str, request: &[u8], expected_len: usize, timeout_ms: u32) -> Option<Vec<u8>> {
-        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
-
-        let access = GENERIC_READ.0 | GENERIC_WRITE.0;
-        let handle = Self::open_handle_flags(path, access, FILE_FLAG_OVERLAPPED)?;
-        if !Self::write_overlapped(handle, request, timeout_ms.max(50)) {
-            unsafe {
-                let _ = CloseHandle(handle);
-            }
-            return None;
+    /// A USB collection of `vendor:product` on interface `mi`, one physical device per `instance`.
+    pub fn collection(vendor_id: u16, product_id: u16, mi: u8, usage_page: u16, usage: u16, instance: u8) -> HidCollectionInfo {
+        HidCollectionInfo {
+            path: format!(
+                "\\\\?\\hid#vid_{vendor_id:04x}&pid_{product_id:04x}&mi_{mi:02x}#7&{instance}{instance}&0&{usage_page:04x}{usage:04x}#{{4d1e55b2}}"
+            ),
+            vendor_id,
+            product_id,
+            usage_page,
+            usage,
+            input_len: 64,
+            output_len: 64,
+            feature_len: 91,
+            container: Some([instance; 16]),
+            ..Default::default()
         }
-        let mut buf = vec![0u8; expected_len.max(64)];
-        let read = Self::read_overlapped(handle, &mut buf, timeout_ms.max(50));
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        read.map(|n| {
-            buf.truncate(n);
-            buf
-        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::fake::{collection, FakeHid, Sent};
     use super::*;
 
-    struct FakeHidIo {
-        cols: Vec<HidCollectionInfo>,
-        features: HashMap<(String, u8), Vec<u8>>,
-        replies: HashMap<String, Vec<u8>>,
-        sent_features: std::cell::RefCell<Vec<(String, Vec<u8>)>>,
-    }
-
-    impl HidIo for FakeHidIo {
-        fn list_collections(&self) -> Vec<HidCollectionInfo> {
-            self.cols.clone()
-        }
-
-        fn read_feature(&self, path: &str, report_id: u8, _len: usize) -> Option<Vec<u8>> {
-            self.features.get(&(path.to_owned(), report_id)).cloned()
-        }
-
-        fn exchange_feature(&self, path: &str, request: &[u8], _reply_len: usize, _delay_ms: u32) -> Option<Vec<u8>> {
-            self.sent_features.borrow_mut().push((path.to_owned(), request.to_vec()));
-            self.features.get(&(path.to_owned(), *request.first().unwrap_or(&0))).cloned()
-        }
-
-        fn exchange_report(&self, path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-            self.replies.get(path).cloned()
-        }
+    /// A SteelSeries Aerox 3 receiver whose mouse gives `reply` to the battery command.
+    fn aerox(reply: Option<Vec<u8>>) -> FakeHid {
+        let mut col = collection(0x1038, 0x1838, 3, 0xFFC0, 1, 1);
+        col.output_len = 65;
+        FakeHid::new(vec![col], move |_, sent| match sent {
+            Sent::Write(_) => reply.clone().into_iter().collect(),
+            _ => Vec::new(),
+        })
     }
 
     #[test]
-    fn read_all_hid_dispatches_across_brands_and_skips_bluetooth_paths() {
-        let mut razer_col = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&1234&0&0000#{4d1e55b2}".into(),
-            vendor_id: 0x1532,
-            product_id: 0x00B9,
-            feature_len: 90,
-            product_name: "Razer Viper V3 Pro".into(),
-            container: Some(77u128.to_be_bytes()),
-            ..Default::default()
-        };
-        razer_col.feature_ids.insert(0);
+    fn a_silent_device_keeps_its_last_level_without_charging() {
+        let mut memory = HidMemory::default();
+        let first = read_all_hid(&aerox(Some(vec![0, 0xD2, 0x80 | 60])), &mut memory);
+        assert_eq!((first[0].battery, first[0].charging), (Some(60), Some(true)));
 
-        let bt_col = HidCollectionInfo {
-            path: "\\\\?\\hid#{00001812-0000-1000-8000-00805f9b34fb}&vid_1532&pid_00b9".into(),
-            vendor_id: 0x1532,
-            product_id: 0x00B9,
-            feature_len: 90,
-            ..Default::default()
-        };
+        let asleep = read_all_hid(&aerox(None), &mut memory);
+        assert_eq!(asleep.len(), 1);
+        assert_eq!((asleep[0].battery, asleep[0].charging, asleep[0].connected), (Some(60), Some(false), true));
+        assert_eq!(asleep[0].key, first[0].key);
 
-        let mut feature = vec![0u8; 90];
-        feature[0] = hid_razer::SUCCESS;
-        feature[6] = 0x07;
-        feature[7] = 0x80;
-        feature[9] = 128; // ~50%
-        feature[88] = hid_razer::checksum(&feature);
-
-        let mut features = HashMap::new();
-        features.insert((razer_col.path.clone(), 0), feature);
-
-        let io = FakeHidIo {
-            cols: vec![razer_col.clone(), bt_col],
-            features,
-            replies: HashMap::new(),
-            sent_features: std::cell::RefCell::new(Vec::new()),
-        };
-
-        let list = read_all_hid(&io);
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].name, "Razer Viper V3 Pro");
-        assert_eq!(list[0].battery, Some(50));
-        assert_eq!(list[0].container, Some(77u128.to_be_bytes()));
-        assert!(list[0].connected);
-        assert_eq!(io.sent_features.borrow().len(), 2);
-        assert_eq!(io.sent_features.borrow()[0].1[1], 0x1F);
-        assert_eq!(io.sent_features.borrow()[0].1[6], 0x07);
-        assert_eq!(io.sent_features.borrow()[0].1[7], 0x80);
-        assert_eq!(io.sent_features.borrow()[1].1[7], 0x84);
+        let woken = read_all_hid(&aerox(Some(vec![0, 0xD2, 5])), &mut memory);
+        assert_eq!(woken[0].battery, Some(20));
     }
 
     #[test]
-    fn two_physical_devices_with_same_vid_pid_stay_distinct() {
-        let mut dev1 = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&1111&0&0000#{4d1e55b2}".into(),
-            vendor_id: 0x1532,
-            product_id: 0x00B9,
-            feature_len: 90,
-            product_name: "Razer 1".into(),
-            ..Default::default()
+    fn someone_waiting_gets_the_last_readings_while_a_pass_is_slow() {
+        let readings: &'static HidReadings = Box::leak(Box::default());
+        let first = readings.recent(Duration::from_secs(5), |r| r.read(&aerox(Some(vec![0, 0xD2, 50]))));
+        assert_eq!(first[0].battery, Some(50));
+
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let slow = move |r: &HidReadings| {
+            let _ = held.recv();
+            r.read(&aerox(Some(vec![0, 0xD2, 80])))
         };
-        dev1.feature_ids.insert(0);
-
-        let mut dev2 = HidCollectionInfo {
-            path: "\\\\?\\hid#vid_1532&pid_00b9&mi_00#7&2222&0&0000#{4d1e55b2}".into(),
-            vendor_id: 0x1532,
-            product_id: 0x00B9,
-            feature_len: 90,
-            product_name: "Razer 2".into(),
-            ..Default::default()
-        };
-        dev2.feature_ids.insert(0);
-
-        let make_feature = |raw: u8| {
-            let mut f = vec![0u8; 90];
-            f[0] = hid_razer::SUCCESS;
-            f[6] = 0x07;
-            f[7] = 0x80;
-            f[9] = raw;
-            f[88] = hid_razer::checksum(&f);
-            f
-        };
-
-        let mut features = HashMap::new();
-        features.insert((dev1.path.clone(), 0), make_feature(255));
-        features.insert((dev2.path.clone(), 0), make_feature(102));
-
-        let io = FakeHidIo {
-            cols: vec![dev1, dev2],
-            features,
-            replies: HashMap::new(),
-            sent_features: std::cell::RefCell::new(Vec::new()),
-        };
-
-        let list = read_all_hid(&io);
-        assert_eq!(list.len(), 2);
-        assert_ne!(list[0].key, list[1].key);
+        assert_eq!(readings.recent(Duration::from_millis(10), slow)[0].battery, Some(50));
+        // While that pass runs no second one starts.
+        let second = readings.recent(Duration::from_secs(5), |_| unreachable!());
+        assert_eq!(second[0].battery, Some(50));
+        release.send(()).unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
-    fn overlapped_read_times_out_and_cancels_cleanly() {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::core::PCWSTR;
-        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
-        use windows::Win32::Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
-        };
-        use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT};
+    fn a_device_never_heard_from_is_not_listed() {
+        assert!(aerox(None).read().is_empty());
+    }
 
-        let pipe_name = format!(
-            r"\\.\pipe\ridge-hid-overlapped-test-{}",
-            std::process::id()
+    #[test]
+    fn an_unplugged_receiver_is_forgotten_but_a_failed_listing_keeps_readings() {
+        let mut memory = HidMemory::default();
+        read_all_hid(&aerox(Some(vec![0, 0xD2, 50])), &mut memory);
+
+        let failed = FakeHid::new(Vec::new(), |_, _| Vec::new());
+        assert_eq!(read_all_hid(&failed, &mut memory).len(), 1);
+
+        let unplugged = FakeHid::new(vec![collection(0x1234, 1, 0, 1, 2, 9)], |_, _| Vec::new());
+        assert!(read_all_hid(&unplugged, &mut memory).is_empty());
+        assert!(read_all_hid(&aerox(None), &mut memory).is_empty());
+    }
+
+    #[test]
+    fn bluetooth_collections_are_not_asked() {
+        let mut col = collection(0x1038, 0x1838, 3, 0xFFC0, 1, 1);
+        col.path = "\\\\?\\hid#{00001812-0000-1000-8000-00805f9b34fb}&vid_1038&pid_1838".into();
+        let io = FakeHid::new(vec![col], |_, _| Vec::new());
+        assert!(io.read().is_empty());
+        assert!(io.sent.borrow().is_empty());
+    }
+
+    #[test]
+    fn collection_paths_give_their_interface_and_group() {
+        let col = collection(0x1532, 0x00B9, 3, 1, 2, 1);
+        assert_eq!(col.interface(), Some(3));
+        assert!(is_hid_key(&col.key()));
+        assert_eq!(
+            group_key_from_path("\\\\?\\HID#VID_046D&PID_C547&MI_02&Col01#7&abc&0&0000#{x}"),
+            group_key_from_path("\\\\?\\hid#vid_046d&pid_c547&mi_02&col02#7&abc&0&0001#{x}"),
         );
-        let wide: Vec<u16> = std::ffi::OsStr::new(&pipe_name).encode_wide().chain(Some(0)).collect();
-        let server = unsafe {
-            CreateNamedPipeW(
-                PCWSTR(wide.as_ptr()),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
-                1,
-                64,
-                64,
-                0,
-                None,
-            )
-        };
-        assert!(!server.is_invalid());
-
-        let client = unsafe {
-            CreateFileW(
-                PCWSTR(wide.as_ptr()),
-                GENERIC_READ.0 | GENERIC_WRITE.0,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                None,
-                OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
-                None,
-            )
-        }
-        .unwrap();
-
-        let mut buf = [0u8; 32];
-        let start = std::time::Instant::now();
-        let res = WinHidIo::read_overlapped(client, &mut buf, 40);
-        let elapsed = start.elapsed();
-
-        unsafe {
-            let _ = CloseHandle(client);
-            let _ = CloseHandle(server);
-        }
-
-        assert_eq!(res, None);
-        assert!(elapsed < std::time::Duration::from_millis(500), "overlapped timeout took {elapsed:?}");
     }
 }

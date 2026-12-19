@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use super::bluetooth::normalize_mac;
+use super::hid::is_hid_key;
 use super::DeviceReading;
 
 pub const WARNING_LEVEL: u8 = 20;
@@ -58,7 +59,7 @@ impl TrackedDevice {
         if self.key == d.key {
             return true;
         }
-        if self.key.starts_with("hid:") && d.key.starts_with("hid:") {
+        if is_hid_key(&self.key) && is_hid_key(&d.key) {
             return false;
         }
         if self.container.is_some() && self.container == d.container {

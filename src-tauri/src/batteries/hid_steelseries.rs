@@ -1,271 +1,188 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
-//! src/BrimDeck.Core/DeviceProtocols.cs (`SteelSeriesMice`, `Headsets`).
-//! Copyright the BrimDeck authors; modified for Ridge.
+//! src/BrimDeck.Core/DeviceProtocols.cs (`SteelSeriesMice`) and src/BrimDeck/Native/HidBatteries.cs
+//! (`SteelSeriesMouse`). Copyright the BrimDeck authors; modified for Ridge.
+//!
+//! The headsets are in `hid_headset`.
 
-use super::hid::{hid_device_key, HidCollectionInfo, HidIo};
-use super::DeviceReading;
+use std::time::Duration;
+
+use super::hid::{by_device, hid_device_key, transact, DeviceKind, Found, HidCollectionInfo, HidIo, Pass};
 
 pub const VENDOR_ID: u16 = 0x1038;
+const WAIT: Duration = Duration::from_millis(600);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SteelSeriesProtocol {
-    /// Aerox 3/5/9 & Prime Wireless: `[0x00, cmd]` where `cmd` is `0xD2` (dongle) or `0x92` (wired).
-    /// Reply has `[cmd, val]` (optionally prefixed with `0x00` report ID): bit 7 = charging,
-    /// lower 7 bits = 1..21 mapped as `((raw - 1) * 5).min(100)`, 0 = asleep/offline.
-    MousePacked { cmd: u8 },
-    /// Rival 3 Wireless (`0x1830`): `[0x00, 0xAA, 0x01]`, reply `[pct, _, charging]` (optional `0x00` prefix).
-    Rival3Wireless,
-    /// Arctis / Arctis Nova headsets: `[0x06, 0xBB]`, reply `[0x06, 0xBB, pct, charging]`.
-    Headset,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Exchange {
+    AeroxReceiver,
+    AeroxCable,
+    Rival,
 }
 
-pub fn known_model(product_id: u16) -> Option<(&'static str, &'static str, SteelSeriesProtocol)> {
-    match product_id {
-        0x1260 | 0x12AD => Some(("SteelSeries Arctis 7", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x12AA | 0x1294 | 0x1290 => Some(("SteelSeries Arctis Pro Wireless", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x12C2 => Some(("SteelSeries Arctis 9", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x220E | 0x2212 | 0x2216 | 0x223A => Some(("SteelSeries Arctis 7+", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x2202 | 0x2206 => Some(("SteelSeries Arctis Nova Pro Wireless", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x220A | 0x221A | 0x2258 => Some(("SteelSeries Arctis Nova 7", "Audio.Headphone", SteelSeriesProtocol::Headset)),
-        0x1838 => Some(("SteelSeries Aerox 3 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0xD2 })),
-        0x183A => Some(("SteelSeries Aerox 3 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0x92 })),
-        0x1840 => Some(("SteelSeries Prime Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0xD2 })),
-        0x1842 => Some(("SteelSeries Prime Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0x92 })),
-        0x1848 => Some(("SteelSeries Prime Mini Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0xD2 })),
-        0x184A => Some(("SteelSeries Prime Mini Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0x92 })),
-        0x1852 => Some(("SteelSeries Aerox 5 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0xD2 })),
-        0x1854 => Some(("SteelSeries Aerox 5 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0x92 })),
-        0x1858 => Some(("SteelSeries Aerox 9 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0xD2 })),
-        0x185A => Some(("SteelSeries Aerox 9 Wireless", "Input.Mouse", SteelSeriesProtocol::MousePacked { cmd: 0x92 })),
-        0x1830 => Some(("SteelSeries Rival 3 Wireless", "Input.Mouse", SteelSeriesProtocol::Rival3Wireless)),
-        _ => None,
-    }
+struct Model {
+    product: u16,
+    name: &'static str,
+    interface: u8,
+    exchange: Exchange,
 }
 
-pub fn parse_mouse_packed_battery(report: &[u8], expected_cmd: u8) -> Option<(u8, bool)> {
-    let payload = if report.first() == Some(&0x00) && report.get(1) == Some(&expected_cmd) {
-        &report[1..]
-    } else {
-        report
+/// A mouse on its cable and its receiver is one device, known by the receiver.
+fn key(model: &Model, col: &HidCollectionInfo) -> String {
+    let receiver = match model.exchange {
+        Exchange::Rival => return col.key(),
+        Exchange::AeroxReceiver => model.product,
+        // Each cable's receiver is the catalog entry before it.
+        Exchange::AeroxCable => CATALOG
+            .iter()
+            .position(|m| m.product == model.product)
+            .map_or(model.product, |at| CATALOG[at - 1].product),
     };
-    if payload.len() < 2 || payload[0] != expected_cmd {
-        return None;
-    }
-    let val = payload[1];
-    let charging = (val & 0x80) != 0;
-    let raw = val & 0x7F;
-    if raw == 0 {
-        return None;
-    }
-    let level = ((raw - 1).saturating_mul(5)).min(100);
-    Some((level, charging))
+    hid_device_key(VENDOR_ID, receiver, "mouse")
 }
 
-pub fn parse_rival3_battery(report: &[u8]) -> Option<(u8, bool)> {
-    let payload = if report.len() >= 4 && report[0] == 0x00 {
-        &report[1..]
-    } else {
-        report
-    };
-    if payload.len() < 3 || payload[0] > 100 || (payload[0] == 0 && payload[1] == 0 && payload[2] == 0) {
-        return None;
-    }
-    Some((payload[0], payload[2] != 0))
+const fn receiver(product: u16, name: &'static str) -> Model {
+    Model { product, name, interface: 3, exchange: Exchange::AeroxReceiver }
 }
 
-pub fn parse_headset_battery(report: &[u8]) -> Option<(u8, bool)> {
-    let payload = if report.first() == Some(&0x00) && report.get(1) == Some(&0x06) {
-        &report[1..]
-    } else {
-        report
-    };
-    if payload.len() < 4 || payload[0] != 0x06 || payload[1] != 0xBB || payload[2] > 100 {
-        return None;
-    }
-    Some((payload[2], payload[3] == 1))
+const fn cable(product: u16, name: &'static str) -> Model {
+    Model { product, name, interface: 3, exchange: Exchange::AeroxCable }
 }
 
-pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Option<DeviceReading> {
-    let (default_name, default_cat, protocol) = known_model(col.product_id)?;
-    if col.usage_page < 0xFF00 || col.output_len == 0 || col.input_len == 0 {
-        return None;
+const fn rival(product: u16, name: &'static str, interface: u8) -> Model {
+    Model { product, name, interface, exchange: Exchange::Rival }
+}
+
+const CATALOG: &[Model] = &[
+    receiver(0x1838, "SteelSeries Aerox 3 Wireless"),
+    cable(0x183A, "SteelSeries Aerox 3 Wireless"),
+    receiver(0x1878, "SteelSeries Aerox 3 Wireless"),
+    cable(0x187A, "SteelSeries Aerox 3 Wireless"),
+    receiver(0x1852, "SteelSeries Aerox 5 Wireless"),
+    cable(0x1854, "SteelSeries Aerox 5 Wireless"),
+    receiver(0x185C, "SteelSeries Aerox 5 Wireless"),
+    cable(0x185E, "SteelSeries Aerox 5 Wireless"),
+    receiver(0x1860, "SteelSeries Aerox 5 Wireless"),
+    cable(0x1862, "SteelSeries Aerox 5 Wireless"),
+    receiver(0x1858, "SteelSeries Aerox 9 Wireless"),
+    cable(0x185A, "SteelSeries Aerox 9 Wireless"),
+    receiver(0x1874, "SteelSeries Aerox 9 Wireless"),
+    cable(0x1876, "SteelSeries Aerox 9 Wireless"),
+    receiver(0x1840, "SteelSeries Prime Wireless"),
+    cable(0x1842, "SteelSeries Prime Wireless"),
+    receiver(0x1848, "SteelSeries Prime Mini Wireless"),
+    cable(0x184A, "SteelSeries Prime Mini Wireless"),
+    rival(0x1830, "SteelSeries Rival 3 Wireless", 3),
+    rival(0x1872, "SteelSeries Rival 3 Wireless Gen 2", 3),
+    rival(0x1726, "SteelSeries Rival 650 Wireless", 0),
+    rival(0x172B, "SteelSeries Rival 650 Wireless", 0),
+];
+
+/// Report id 0, then the command.
+fn request(exchange: Exchange) -> &'static [u8] {
+    match exchange {
+        Exchange::AeroxReceiver => &[0x00, 0xD2],
+        Exchange::AeroxCable => &[0x00, 0x92],
+        Exchange::Rival => &[0x00, 0xAA, 0x01],
     }
-    let out_len = col.output_len.max(32);
-    let in_len = col.input_len.max(32);
-    let (battery, charging) = match protocol {
-        SteelSeriesProtocol::MousePacked { cmd } => {
-            let mut req = vec![0u8; out_len];
-            req[0] = 0x00;
-            req[1] = cmd;
-            let rep = io.exchange_report(&col.path, &req, in_len, 400)?;
-            parse_mouse_packed_battery(&rep, cmd)?
+}
+
+/// The level and charging state in a reply; `Some(None)` for a mouse that is off.
+fn parse(exchange: Exchange, r: &[u8]) -> Option<Option<(u8, bool)>> {
+    let m = usize::from(r.len() > 1 && r[0] == 0x00);
+    if exchange == Exchange::Rival {
+        if r.len() >= m + 4 && r[m] == 0xAA {
+            return (r[m + 1] <= 100).then(|| Some((r[m + 1], r[m + 3] != 0)));
         }
-        SteelSeriesProtocol::Rival3Wireless => {
-            let mut req = vec![0u8; out_len];
-            req[0] = 0x00;
-            req[1] = 0xAA;
-            req[2] = 0x01;
-            let rep = io.exchange_report(&col.path, &req, in_len, 400)?;
-            parse_rival3_battery(&rep)?
+        return (r.len() >= m + 3 && r[m] <= 100 && r[m + 2] <= 1).then(|| Some((r[m], r[m + 2] == 1)));
+    }
+    let echo = request(exchange)[1];
+    if r.len() < m + 2 || r[m] != echo {
+        return None;
+    }
+    let value = r[m + 1] & 0x7F;
+    if value == 0 {
+        return Some(None);
+    }
+    // Up to 21 the value counts steps of five.
+    let percent = if value > 21 { value.min(100) } else { (value - 1) * 5 };
+    Some(Some((percent, r[m + 1] & 0x80 != 0)))
+}
+
+pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
+    for (device_id, device) in by_device(collections, |c| c.vendor_id == VENDOR_ID) {
+        let Some(model) = CATALOG.iter().find(|m| m.product == device[0].product_id) else { continue };
+        // The mouse's own collections are not written to.
+        let Some(col) = device
+            .iter()
+            .find(|c| c.interface() == Some(model.interface) && c.usage_page >= 0xFF00 && c.output_len > 0)
+        else {
+            continue;
+        };
+        let read = io.open(&[col], true).and_then(|mut channel| {
+            transact(channel.as_mut(), request(model.exchange), WAIT, |r| parse(model.exchange, r))
+        });
+        let source = format!("steelseries:{device_id}");
+        match read.flatten() {
+            Some((percent, charging)) => pass.answered(
+                source,
+                col,
+                Found {
+                    key: key(model, col),
+                    name: model.name.to_owned(),
+                    kind: DeviceKind::Mouse,
+                    percent: Some(percent),
+                    charging: Some(charging),
+                },
+            ),
+            None => pass.silent(source, col, None),
         }
-        SteelSeriesProtocol::Headset => {
-            let mut req = vec![0u8; out_len];
-            req[0] = 0x06;
-            req[1] = 0xBB;
-            let rep = io.exchange_report(&col.path, &req, in_len, 400)?;
-            parse_headset_battery(&rep)?
-        }
-    };
-    let name = if col.product_name.is_empty() {
-        default_name.to_owned()
-    } else {
-        col.product_name.clone()
-    };
-    let slot = if col.serial.is_empty() { col.group_key() } else { col.serial.clone() };
-    Some(DeviceReading {
-        key: hid_device_key(VENDOR_ID, col.product_id, &slot),
-        id: col.path.clone(),
-        name,
-        categories: vec![default_cat.into()],
-        container: col.container,
-        connected: true,
-        battery: Some(battery),
-        charging: Some(charging),
-        ..Default::default()
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::batteries::hid::fake::{collection, FakeHid, Sent};
 
     #[test]
-    fn steelseries_parses_packed_mouse_rival3_and_headset_reports() {
-        // Aerox/Prime packed: ((raw - 1) * 5), bit 7 = charging, 0 = asleep
-        assert_eq!(parse_mouse_packed_battery(&[0xD2, 0x15, 0, 0], 0xD2), Some((100, false)));
-        assert_eq!(parse_mouse_packed_battery(&[0x00, 0xD2, 0x8F, 0], 0xD2), Some((70, true)));
-        assert_eq!(parse_mouse_packed_battery(&[0x92, 0x85, 0, 0], 0x92), Some((20, true)));
-        assert_eq!(parse_mouse_packed_battery(&[0xD2, 0x00, 0, 0], 0xD2), None);
-        assert_eq!(parse_mouse_packed_battery(&[0x92, 0x15, 0, 0], 0xD2), None);
-
-        // Rival 3 Wireless: raw percentage in byte 0, charging in byte 2
-        assert_eq!(parse_rival3_battery(&[65, 0, 0]), Some((65, false)));
-        assert_eq!(parse_rival3_battery(&[0x00, 80, 0, 1]), Some((80, true)));
-        assert_eq!(parse_rival3_battery(&[0, 0, 0]), None);
-
-        // Headsets
-        assert_eq!(parse_headset_battery(&[0x06, 0xBB, 88, 0]), Some((88, false)));
-        assert_eq!(parse_headset_battery(&[0x00, 0x06, 0xBB, 42, 1]), Some((42, true)));
-        assert_eq!(parse_headset_battery(&[0x01, 0x02, 50, 0]), None);
-    }
-
-    struct CaptureSteelSeriesIo {
-        reply: Vec<u8>,
-        sent: std::cell::RefCell<Vec<Vec<u8>>>,
-    }
-
-    impl HidIo for CaptureSteelSeriesIo {
-        fn list_collections(&self) -> Vec<HidCollectionInfo> {
-            Vec::new()
-        }
-        fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
-            None
-        }
-        fn exchange_report(&self, _path: &str, request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-            self.sent.borrow_mut().push(request.to_vec());
-            Some(self.reply.clone())
-        }
+    fn each_exchange_reads_its_replies() {
+        assert_eq!(parse(Exchange::AeroxReceiver, &[0, 0xD2, 0x80 | 75]), Some(Some((75, true))));
+        assert_eq!(parse(Exchange::AeroxCable, &[0, 0x92, 11]), Some(Some((50, false))));
+        assert_eq!(parse(Exchange::AeroxReceiver, &[0, 0xD2, 0]), Some(None));
+        assert_eq!(parse(Exchange::AeroxReceiver, &[0, 0x92, 50]), None);
+        assert_eq!(parse(Exchange::Rival, &[0, 0xAA, 64, 0, 1]), Some(Some((64, true))));
+        assert_eq!(parse(Exchange::Rival, &[0, 30, 0, 0]), Some(Some((30, false))));
+        assert_eq!(parse(Exchange::Rival, &[0, 101, 0, 0]), None);
     }
 
     #[test]
-    fn steelseries_mice_send_exact_protocol_commands_per_model() {
-        let make_col = |pid: u16| HidCollectionInfo {
-            path: format!("\\\\?\\hid#vid_1038&pid_{pid:04x}#7&1&0&0000#{{4d1e55b2}}"),
-            vendor_id: VENDOR_ID,
-            product_id: pid,
-            usage_page: 0xFFC0,
-            input_len: 65,
-            output_len: 65,
-            ..Default::default()
-        };
-
-        // Aerox 3 dongle -> 0xD2
-        let io_dongle = CaptureSteelSeriesIo {
-            reply: vec![0xD2, 0x0D, 0, 0], // (13 - 1) * 5 = 60%, not charging
-            sent: Default::default(),
-        };
-        let r1 = read_collection(&make_col(0x1838), &io_dongle).unwrap();
-        assert_eq!(io_dongle.sent.borrow()[0][..2], [0x00, 0xD2]);
-        assert_eq!(r1.battery, Some(60));
-        assert_eq!(r1.charging, Some(false));
-
-        // Aerox 3 wired / Prime wired / Aerox 5 wired / Aerox 9 wired -> 0x92
-        for pid in [0x183A, 0x1842, 0x1854, 0x185A] {
-            let io_wired = CaptureSteelSeriesIo {
-                reply: vec![0x92, 0x89, 0, 0], // (9 - 1) * 5 = 40%, charging
-                sent: Default::default(),
-            };
-            let r = read_collection(&make_col(pid), &io_wired).unwrap();
-            assert_eq!(io_wired.sent.borrow()[0][..2], [0x00, 0x92]);
-            assert_eq!(r.battery, Some(40));
-            assert_eq!(r.charging, Some(true));
-        }
-
-        // Prime dongle / Aerox 5 dongle / Aerox 9 dongle -> 0xD2
-        for pid in [0x1840, 0x1852, 0x1858] {
-            let io_w = CaptureSteelSeriesIo {
-                reply: vec![0xD2, 0x13, 0, 0], // (19 - 1) * 5 = 90%
-                sent: Default::default(),
-            };
-            let r = read_collection(&make_col(pid), &io_w).unwrap();
-            assert_eq!(io_w.sent.borrow()[0][..2], [0x00, 0xD2]);
-            assert_eq!(r.battery, Some(90));
-        }
-
-        // Rival 3 Wireless (0x1830) -> [0x00, 0xAA, 0x01]
-        let io_r3 = CaptureSteelSeriesIo {
-            reply: vec![75, 0, 0],
-            sent: Default::default(),
-        };
-        let r3 = read_collection(&make_col(0x1830), &io_r3).unwrap();
-        assert_eq!(io_r3.sent.borrow()[0][..3], [0x00, 0xAA, 0x01]);
-        assert_eq!(r3.battery, Some(75));
-        assert_eq!(r3.charging, Some(false));
-    }
-
-    struct RejectIo;
-    impl HidIo for RejectIo {
-        fn list_collections(&self) -> Vec<HidCollectionInfo> {
-            Vec::new()
-        }
-        fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
-            None
-        }
-        fn exchange_report(&self, _path: &str, _request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
-            panic!("must not send HID report to unknown PID or non-vendor interface");
-        }
+    fn a_mouse_on_its_cable_and_receiver_is_one_entry_charging() {
+        let cols = vec![
+            collection(VENDOR_ID, 0x1852, 3, 0xFFC0, 0x01, 1),
+            collection(VENDOR_ID, 0x1854, 3, 0xFFC0, 0x01, 2),
+        ];
+        let io = FakeHid::new(cols, |_, sent| match sent {
+            Sent::Write(m) if m[1] == 0xD2 => vec![vec![0, 0xD2, 40]],
+            Sent::Write(_) => vec![vec![0, 0x92, 0x80 | 45]],
+            _ => Vec::new(),
+        });
+        let list = io.read();
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_eq!((list[0].battery, list[0].charging), (Some(45), Some(true)));
     }
 
     #[test]
-    fn rejects_unknown_steelseries_pid_and_non_vendor_interface() {
-        let unknown = HidCollectionInfo {
-            vendor_id: VENDOR_ID,
-            product_id: 0x9999,
-            usage_page: 0xFF00,
-            input_len: 32,
-            output_len: 32,
-            ..Default::default()
-        };
-        assert!(read_collection(&unknown, &RejectIo).is_none());
-
-        let non_vendor = HidCollectionInfo {
-            vendor_id: VENDOR_ID,
-            product_id: 0x220A,
-            usage_page: 0x0001,
-            input_len: 32,
-            output_len: 32,
-            ..Default::default()
-        };
-        assert!(read_collection(&non_vendor, &RejectIo).is_none());
+    fn a_mouse_is_asked_on_its_vendor_collection_past_other_reports() {
+        let cols = vec![
+            collection(VENDOR_ID, 0x1852, 3, 0x0001, 0x02, 1),
+            collection(VENDOR_ID, 0x1852, 3, 0xFFC0, 0x01, 1),
+        ];
+        let vendor = cols[1].path.clone();
+        let io = FakeHid::new(cols, |_, sent| match sent {
+            Sent::Write(_) => vec![vec![0x01, 1, 2], vec![0, 0xD2, 90]],
+            _ => Vec::new(),
+        });
+        let list = io.read();
+        assert_eq!((list[0].name.as_str(), list[0].battery), ("SteelSeries Aerox 5 Wireless", Some(90)));
+        assert_eq!(*io.sent.borrow(), vec![(vendor, Sent::Write(vec![0x00, 0xD2]))]);
     }
 }
