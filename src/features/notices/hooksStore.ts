@@ -3,7 +3,7 @@ import { focusMode } from "../../notch/focus";
 import { onSessionState } from "../../platform/native";
 import { t } from "../../i18n";
 import { noticeSource, windowShell, hooksInstaller, type HookAnswer, type HookIn, type HookRestorePrompt } from "../../platform/services";
-import { settings } from "../../settings/store";
+import { settings, updateSettings } from "../../settings/store";
 import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
@@ -206,7 +206,10 @@ export function agentLabel(agent: string): string {
 export async function answerHookRestore(restore: boolean): Promise<void> {
   hookRestorePrompt.set(null);
   try {
-    await hooksInstaller.answerRestore(restore, settings.get().notices.codexApprovals);
+    const res = await hooksInstaller.answerRestore(restore, settings.get().notices.codexApprovals);
+    if (restore && res.codexApprovals && !settings.get().notices.codexApprovals) {
+      updateSettings((cur) => ({ notices: { ...cur.notices, codexApprovals: true } }));
+    }
   } catch {
     // Best-effort; lifecycle record is cleared on answer.
   }
@@ -215,10 +218,16 @@ export async function answerHookRestore(restore: boolean): Promise<void> {
 export function startHookWatch() {
   if (started) return;
   started = true;
+  hooksInstaller.onRestorePrompt((prompt) => {
+    hookRestorePrompt.set(prompt ?? null);
+  });
   void hooksInstaller
     .syncPaths(settings.get().notices.codexApprovals)
     .then((res) => {
       hookRestorePrompt.set(res.prompt ?? null);
+      if (res.codexApprovals && !settings.get().notices.codexApprovals) {
+        updateSettings((cur) => ({ notices: { ...cur.notices, codexApprovals: true } }));
+      }
     })
     .catch(() => {});
   noticeSource.onHook(receiveHook);

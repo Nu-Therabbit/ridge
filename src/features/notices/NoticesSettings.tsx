@@ -5,6 +5,7 @@ import { hooksInstaller, type AgentHookStatus, type HookError, type HookErrorCod
 import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
+import { agentLabel } from "./hooksStore";
 import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
 import { coexistencePaused } from "../coexistence/store";
 
@@ -229,9 +230,12 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
     setBusy("__restore__");
     setOpError(null);
     try {
-      const updated = await hooksInstaller.answerRestore(restore, n.codexApprovals);
-      setAgents(updated);
+      const res = await hooksInstaller.answerRestore(restore, n.codexApprovals);
+      setAgents(res.statuses);
       setRestorePrompt(null);
+      if (restore && res.codexApprovals && !n.codexApprovals) {
+        patch(() => ({ codexApprovals: true }));
+      }
     } catch (e) {
       setOpError(hookErrorText(e));
     } finally {
@@ -243,7 +247,14 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
     load(n.codexApprovals);
     const onFocus = () => load(n.codexApprovals);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    const offPrompt = hooksInstaller.onRestorePrompt((prompt) => {
+      setRestorePrompt(prompt ?? null);
+      void hooksInstaller.status(settings.get().notices.codexApprovals).then(setAgents).catch(() => {});
+    });
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      offPrompt();
+    };
   }, [n.codexApprovals]);
 
   const install = async (agent: string) => {
@@ -315,7 +326,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
         <Row
           icon="extension"
           label={t("Restore previous agent hooks?")}
-          hint={restorePrompt.agents.join(", ")}
+          hint={restorePrompt.agents.map(agentLabel).join(", ")}
         >
           <div className="flex items-center gap-1.5">
             <Button disabled={busy === "__restore__"} onClick={() => void answerRestore(true)}>

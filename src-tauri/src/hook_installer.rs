@@ -10,6 +10,7 @@ use jsonc_parser::cst::{CstArray, CstInputValue, CstNode, CstObject, CstRootNode
 use jsonc_parser::ParseOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tauri::Emitter;
 
 use crate::hook_agent::AgentId;
 
@@ -729,8 +730,20 @@ pub fn hooks_installer_status(codex_approvals: bool) -> Vec<AgentHookStatus> {
 }
 
 #[tauri::command]
-pub fn hooks_install(agent: String, codex_approvals: bool) -> Result<AgentHookStatus, HookError> {
-    install_agent(&RealConfigFs, &current_notify_exe(), parse_agent(&agent)?, codex_approvals)
+pub fn hooks_install(app: tauri::AppHandle, agent: String, codex_approvals: bool) -> Result<AgentHookStatus, HookError> {
+    let exe = current_notify_exe();
+    let res = install_agent(&RealConfigFs, &exe, parse_agent(&agent)?, codex_approvals)?;
+    if let Some(dir) = resolve_app_data_dir(&app) {
+        let prompt = pending_restore_prompt(&RealConfigFs, &exe, &dir);
+        if prompt.is_none()
+            && read_lifecycle_record(&RealConfigFs, &dir)
+                .is_some_and(|r| r.state == HookLifecycleState::Uninstalled)
+        {
+            clear_lifecycle_record(&RealConfigFs, &dir);
+        }
+        let _ = app.emit(RESTORE_PROMPT_EVENT, &prompt);
+    }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -740,6 +753,7 @@ pub fn hooks_uninstall(agent: String) -> Result<AgentHookStatus, HookError> {
 
 pub const LIFECYCLE_RECORD: &str = "hook-lifecycle.json";
 pub const LIFECYCLE_DONE: &str = "hook-lifecycle.done";
+pub const RESTORE_PROMPT_EVENT: &str = "hooks://restore-prompt";
 const BUNDLE_ID: &str = "io.github.nu-therabbit.ridge";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -770,7 +784,15 @@ pub struct HookRestorePrompt {
 pub struct HookStartupResult {
     pub statuses: Vec<AgentHookStatus>,
     pub restored: Vec<String>,
+    pub codex_approvals: bool,
     pub prompt: Option<HookRestorePrompt>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HookRestoreAnswerResult {
+    pub statuses: Vec<AgentHookStatus>,
+    pub codex_approvals: bool,
 }
 
 pub fn installed_app_data_dir(fs: &dyn ConfigFs) -> Option<PathBuf> {
@@ -781,26 +803,28 @@ fn detect_installed_agents(fs: &dyn ConfigFs, exe: &Path) -> (Vec<AgentId>, bool
     let mut agents = Vec::new();
     let mut codex_approvals = false;
     for &agent in &AgentId::ALL {
-        let st = status_for(fs, exe, agent, false);
-        if matches!(st.state, HookState::Installed | HookState::NeedsUpdate) {
+        let Ok(path) = config_of(fs, agent) else { continue };
+        let Ok(insp) = inspect_file(fs, exe, agent, false, &path) else { continue };
+        if insp.disabled {
+            continue;
+        }
+        if matches!(insp.state, HookState::Installed | HookState::NeedsUpdate) {
             agents.push(agent);
             if agent == AgentId::Codex {
-                if let Ok(path) = config_of(fs, AgentId::Codex) {
-                    if let Ok(cfg) = ConfigText::read(fs, &path) {
-                        if let Some(hooks) = cfg.value().get("hooks").and_then(Value::as_object) {
-                            if hooks
-                                .get("PermissionRequest")
-                                .and_then(Value::as_array)
-                                .is_some_and(|arr| {
-                                    arr.iter().any(|g| {
-                                        g.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
-                                            inner.iter().any(|h| is_ours(h, AgentId::Codex))
-                                        })
+                if let Ok(cfg) = ConfigText::read(fs, &path) {
+                    if let Some(hooks) = cfg.value().get("hooks").and_then(Value::as_object) {
+                        if hooks
+                            .get("PermissionRequest")
+                            .and_then(Value::as_array)
+                            .is_some_and(|arr| {
+                                arr.iter().any(|g| {
+                                    g.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
+                                        inner.iter().any(|h| is_ours(h, AgentId::Codex))
                                     })
                                 })
-                            {
-                                codex_approvals = true;
-                            }
+                            })
+                        {
+                            codex_approvals = true;
                         }
                     }
                 }
@@ -874,17 +898,23 @@ pub fn uninstall_for_installer(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path) {
 pub fn startup_lifecycle(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path, codex_approvals: bool) -> HookStartupResult {
     match read_lifecycle_record(fs, data_dir) {
         Some(rec) if rec.state == HookLifecycleState::Pending => {
+            let effective_codex = rec.codex_approvals || codex_approvals;
             let mut restored = Vec::new();
             for id_str in &rec.agents {
                 if let Some(agent) = AgentId::parse(id_str) {
-                    if install_agent(fs, exe, agent, rec.codex_approvals || codex_approvals).is_ok() {
+                    if install_agent(fs, exe, agent, effective_codex).is_ok() {
                         restored.push(agent.id().to_owned());
                     }
                 }
             }
             clear_lifecycle_record(fs, data_dir);
-            let statuses = sync_paths(fs, exe, codex_approvals);
-            HookStartupResult { statuses, restored, prompt: None }
+            let statuses = sync_paths(fs, exe, effective_codex);
+            HookStartupResult {
+                statuses,
+                restored,
+                codex_approvals: effective_codex,
+                prompt: None,
+            }
         }
         Some(rec) => {
             let statuses = sync_paths(fs, exe, codex_approvals);
@@ -897,16 +927,27 @@ pub fn startup_lifecycle(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path, codex_a
                 .collect();
             if remaining.is_empty() {
                 clear_lifecycle_record(fs, data_dir);
-                HookStartupResult { statuses, restored: Vec::new(), prompt: None }
+                HookStartupResult {
+                    statuses,
+                    restored: Vec::new(),
+                    codex_approvals,
+                    prompt: None,
+                }
             } else {
                 HookStartupResult {
                     statuses,
                     restored: Vec::new(),
+                    codex_approvals,
                     prompt: Some(HookRestorePrompt { agents: remaining, codex_approvals: rec.codex_approvals }),
                 }
             }
         }
-        None => HookStartupResult { statuses: sync_paths(fs, exe, codex_approvals), restored: Vec::new(), prompt: None },
+        None => HookStartupResult {
+            statuses: sync_paths(fs, exe, codex_approvals),
+            restored: Vec::new(),
+            codex_approvals,
+            prompt: None,
+        },
     }
 }
 
@@ -923,18 +964,29 @@ pub fn pending_restore_prompt(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path) ->
     (!remaining.is_empty()).then_some(HookRestorePrompt { agents: remaining, codex_approvals: rec.codex_approvals })
 }
 
-pub fn answer_restore_prompt(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path, restore: bool, codex_approvals: bool) -> Vec<AgentHookStatus> {
+pub fn answer_restore_prompt(
+    fs: &dyn ConfigFs,
+    exe: &Path,
+    data_dir: &Path,
+    restore: bool,
+    codex_approvals: bool,
+) -> HookRestoreAnswerResult {
+    let mut effective_codex = codex_approvals;
     if restore {
         if let Some(rec) = read_lifecycle_record(fs, data_dir) {
+            effective_codex = rec.codex_approvals || codex_approvals;
             for id_str in &rec.agents {
                 if let Some(agent) = AgentId::parse(id_str) {
-                    let _ = install_agent(fs, exe, agent, rec.codex_approvals || codex_approvals);
+                    let _ = install_agent(fs, exe, agent, effective_codex);
                 }
             }
         }
     }
     clear_lifecycle_record(fs, data_dir);
-    status_all(fs, exe, codex_approvals)
+    HookRestoreAnswerResult {
+        statuses: status_all(fs, exe, effective_codex),
+        codex_approvals: effective_codex,
+    }
 }
 
 #[cfg(windows)]
@@ -956,10 +1008,17 @@ fn resolve_app_data_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 pub fn hooks_sync_paths(app: tauri::AppHandle, codex_approvals: bool) -> HookStartupResult {
     let exe = current_notify_exe();
-    match resolve_app_data_dir(&app) {
+    let res = match resolve_app_data_dir(&app) {
         Some(dir) => startup_lifecycle(&RealConfigFs, &exe, &dir, codex_approvals),
-        None => HookStartupResult { statuses: sync_paths(&RealConfigFs, &exe, codex_approvals), restored: Vec::new(), prompt: None },
-    }
+        None => HookStartupResult {
+            statuses: sync_paths(&RealConfigFs, &exe, codex_approvals),
+            restored: Vec::new(),
+            codex_approvals,
+            prompt: None,
+        },
+    };
+    let _ = app.emit(RESTORE_PROMPT_EVENT, &res.prompt);
+    res
 }
 
 #[tauri::command]
@@ -969,13 +1028,18 @@ pub fn hooks_restore_prompt(app: tauri::AppHandle) -> Option<HookRestorePrompt> 
 }
 
 #[tauri::command]
-pub fn hooks_restore_answer(app: tauri::AppHandle, restore: bool, codex_approvals: bool) -> Vec<AgentHookStatus> {
+pub fn hooks_restore_answer(app: tauri::AppHandle, restore: bool, codex_approvals: bool) -> HookRestoreAnswerResult {
     let exe = current_notify_exe();
-    if let Some(dir) = resolve_app_data_dir(&app) {
+    let res = if let Some(dir) = resolve_app_data_dir(&app) {
         answer_restore_prompt(&RealConfigFs, &exe, &dir, restore, codex_approvals)
     } else {
-        status_all(&RealConfigFs, &exe, codex_approvals)
-    }
+        HookRestoreAnswerResult {
+            statuses: status_all(&RealConfigFs, &exe, codex_approvals),
+            codex_approvals,
+        }
+    };
+    let _ = app.emit(RESTORE_PROMPT_EVENT, Option::<HookRestorePrompt>::None);
+    res
 }
 
 #[cfg(test)]
@@ -1265,8 +1329,9 @@ mod tests {
         assert!(prompt.codex_approvals);
         assert!(pending_restore_prompt(&fs, exe_v2, &data_dir).is_some());
         let after_yes = answer_restore_prompt(&fs, exe_v2, &data_dir, true, false);
-        assert_eq!(after_yes.iter().find(|s| s.agent == "claude").unwrap().state, HookState::Installed);
-        assert_eq!(status_for(&fs, exe_v2, AgentId::Codex, true).state, HookState::Installed);
+        assert!(after_yes.codex_approvals);
+        assert_eq!(after_yes.statuses.iter().find(|s| s.agent == "claude").unwrap().state, HookState::Installed);
+        assert_eq!(after_yes.statuses.iter().find(|s| s.agent == "codex").unwrap().state, HookState::Installed);
         assert!(fs.json(AgentId::Codex)["hooks"].get("PermissionRequest").is_some());
         assert!(read_lifecycle_record(&fs, &data_dir).is_none());
 
@@ -1275,7 +1340,7 @@ mod tests {
         mark_uninstall_finished(&fs, &data_dir);
         assert!(startup_lifecycle(&fs, exe_v2, &data_dir, false).prompt.is_some());
         let after_no = answer_restore_prompt(&fs, exe_v2, &data_dir, false, false);
-        assert!(after_no.iter().all(|s| s.state == HookState::NotInstalled));
+        assert!(after_no.statuses.iter().all(|s| s.state == HookState::NotInstalled));
         assert!(read_lifecycle_record(&fs, &data_dir).is_none());
         assert!(startup_lifecycle(&fs, exe_v2, &data_dir, false).prompt.is_none());
 
@@ -1290,16 +1355,27 @@ mod tests {
         mark_uninstall_finished(&fs, &data_dir);
         assert!(read_lifecycle_record(&fs, &data_dir).is_none());
 
-        // Case 5 & 7 (pending): Cancelled uninstall / failed upgrade before removal finished -> auto-restores at start.
+        // Case 5 & 7 (pending): Cancelled uninstall / failed upgrade before removal finished -> auto-restores at start,
+        // preserving Codex PermissionRequest even when called with codex_approvals = false, and skipping disabled Antigravity groups.
         let fs = FakeFs::new();
         install_agent(&fs, exe_v1, AgentId::Claude, false).unwrap();
+        install_agent(&fs, exe_v1, AgentId::Codex, true).unwrap();
         install_agent(&fs, exe_v1, AgentId::Cursor, false).unwrap();
+        let ridge_ag_stop = format!("\"{}\" hook antigravity -e Stop", exe_v1.display());
+        fs.put(
+            AgentId::Antigravity,
+            &json!({ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": ridge_ag_stop }] } }).to_string(),
+        );
         uninstall_for_installer(&fs, exe_v1, &data_dir);
         let res5 = startup_lifecycle(&fs, exe_v1, &data_dir, false);
-        assert_eq!(res5.restored, vec!["claude", "cursor"]);
+        assert_eq!(res5.restored, vec!["claude", "codex", "cursor"]);
+        assert!(res5.codex_approvals);
         assert!(res5.prompt.is_none());
         assert_eq!(status_for(&fs, exe_v1, AgentId::Claude, false).state, HookState::Installed);
+        assert_eq!(status_for(&fs, exe_v1, AgentId::Codex, true).state, HookState::Installed);
+        assert!(fs.json(AgentId::Codex)["hooks"].get("PermissionRequest").is_some());
         assert_eq!(status_for(&fs, exe_v1, AgentId::Cursor, false).state, HookState::Installed);
+        assert_eq!(status_for(&fs, exe_v1, AgentId::Antigravity, false).state, HookState::NotInstalled);
         assert!(read_lifecycle_record(&fs, &data_dir).is_none());
 
         // Case 6: Cancelled uninstall followed by second uninstall before Ridge starts -> merges, never overwrites with empty.

@@ -7,6 +7,7 @@ import { STATUS_ICON } from "./statusIcons";
 import { pauseRecording, recording, saved, stopRecording, type Saved } from "../../features/capture/store";
 import { elapsedAt, formatElapsed } from "../../features/capture/clock";
 import { openFile } from "../../platform/services";
+import { focusMode } from "../focus";
 import { openOn } from "../nav";
 import { card as cardIn, content, fade, pulse, springs } from "../../design/motion";
 import { hueVar } from "../../features/themes/hues";
@@ -142,6 +143,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const hook = hookRequests.use()[0];
   const hookNoticePop = hookPop.use();
   const restorePrompt = hookRestorePrompt.use();
+  const focused = focusMode.use();
   const due = dueTasks.use();
   const brk = breakShown.use();
   const meeting = calendarDue.use();
@@ -162,7 +164,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     saved: !urgentOnly && !!shot && !presenting,
     status: !!status,
     hookPop: !!hookNoticePop,
-    hookRestore: !urgentOnly && !!restorePrompt,
+    hookRestore: !focused && !!restorePrompt,
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
     track: !urgentOnly && !!track,

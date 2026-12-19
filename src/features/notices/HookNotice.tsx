@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowRight, Robot, X } from "../../ui/iconset";
 import { BrandLogo, brandColor } from "../../ui/brands";
 import { t } from "../../i18n";
-import { openOn } from "../../notch/nav";
+import { navigate, openOn } from "../../notch/nav";
 import { measureText } from "../../notch/row/measure";
 import { NOTICE_BUTTON as BUTTON, NOTICE_BUTTON_PAD as PAD, NoticeButton } from "../../notch/row/NoticeButton";
 import { noticeCard } from "../../notch/row/NoticeCard";
@@ -146,7 +146,7 @@ export function hookRestoreNotice(prompt: HookRestorePrompt, max: number) {
       title: t("Restore agent hooks?"),
       text: agentsText,
       read: true,
-      onOpen: () => openOn("agents"),
+      onOpen: () => navigate("settings", "settings-hooks"),
       actionsWidth: buttons,
       actions: (
         <span className="flex" style={{ gap: BUTTON_GAP }}>

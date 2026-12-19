@@ -1869,7 +1869,13 @@ export interface HookRestorePrompt {
 export interface HookStartupResult {
   statuses: AgentHookStatus[];
   restored: string[];
+  codexApprovals: boolean;
   prompt: HookRestorePrompt | null;
+}
+
+export interface HookRestoreAnswerResult {
+  statuses: AgentHookStatus[];
+  codexApprovals: boolean;
 }
 
 export const hooksInstaller = {
@@ -1886,11 +1892,18 @@ export const hooksInstaller = {
   syncPaths: (codexApprovals: boolean): Promise<HookStartupResult> =>
     isNative
       ? invoke<HookStartupResult>("hooks_sync_paths", { codexApprovals })
-      : Promise.resolve({ statuses: demoHooks, restored: [], prompt: null }),
+      : Promise.resolve({ statuses: demoHooks, restored: [], codexApprovals, prompt: null }),
   restorePrompt: (): Promise<HookRestorePrompt | null> =>
     isNative ? invoke<HookRestorePrompt | null>("hooks_restore_prompt") : Promise.resolve(null),
-  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<AgentHookStatus[]> =>
-    isNative ? invoke<AgentHookStatus[]>("hooks_restore_answer", { restore, codexApprovals }) : Promise.resolve(demoHooks),
+  answerRestore: (restore: boolean, codexApprovals: boolean): Promise<HookRestoreAnswerResult> =>
+    isNative
+      ? invoke<HookRestoreAnswerResult>("hooks_restore_answer", { restore, codexApprovals })
+      : Promise.resolve({ statuses: demoHooks, codexApprovals }),
+  onRestorePrompt: (handler: (prompt: HookRestorePrompt | null) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<HookRestorePrompt | null>("hooks://restore-prompt", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
 };
 
 const mockAskHandlers = new Set<(a: Ask) => void>();
