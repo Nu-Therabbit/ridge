@@ -94,11 +94,13 @@ export function startStatusWatch() {
       show(alert, settings.get().closed.statusAlerts.net);
     },
     bt: (e) => {
+      const isConnect = !e.reason || e.reason === "connect";
+      const isDisconnect = !e.connected || e.reason === "disconnect";
       const known = devices.has(e.name);
-      if (e.connected) devices.add(e.name);
-      else devices.delete(e.name);
-      if (e.connected && known) return;
-      if (e.connected) joined = { name: e.name.trim().toLowerCase(), at: Date.now() };
+      if (isDisconnect) devices.delete(e.name);
+      else devices.add(e.name);
+      if (isConnect && known) return;
+      if (isConnect) joined = { name: e.name.trim().toLowerCase(), at: Date.now() };
       show(btAlert(e, t), settings.get().closed.statusAlerts.bt);
     },
     level: (e) => show(levelAlert(e, t), settings.get().closed.statusAlerts[e.kind]),

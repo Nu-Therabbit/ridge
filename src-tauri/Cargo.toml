@@ -61,6 +61,7 @@ windows-collections = "0.3"
 # Also in the tree through `windows`, which does not re-export IAsyncOperation: Wi-Fi's Cancel keeps the connect under way (wifi.rs).
 windows-future = "0.3"
 windows = { version = "0.62", features = [
+  "Win32_Devices_HumanInterfaceDevice",
   "Foundation",
   "Foundation_Collections",
   "Security_Credentials",
@@ -113,6 +114,8 @@ windows = { version = "0.62", features = [
   # Overview quick controls (quick.rs).
   "Win32_System_Shutdown",
   "Devices_Radios",
+  "Devices_Bluetooth",
+  "Devices_Bluetooth_GenericAttributeProfile",
   # The quick panel's Wi-Fi page (taskbar/wifi.rs).
   "Devices_WiFi",
   # Stato follows the Wi-Fi signal (sysevents.rs watch_signal): types only, wlanapi.dll's calls are looked up at run time.
