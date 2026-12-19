@@ -134,6 +134,14 @@ pub struct Status {
     counts: Option<BTreeMap<String, usize>>,
 }
 
+impl Status {
+    /// Which of the two the running channel serves.
+    fn serving(&mut self, cli: bool, hooks: bool) {
+        self.pipe_cli = self.pipe && cli;
+        self.pipe_hooks = self.pipe && hooks;
+    }
+}
+
 impl Default for Status {
     fn default() -> Self {
         Status { access: "unspecified".into(), mode: "off".into(), pipe: false, pipe_cli: false, pipe_hooks: false, pipe_failed: false, counts: None }
@@ -380,8 +388,7 @@ pub fn notices_configure(windows: bool, pipe: bool, hooks: bool, app: AppHandle,
 pub fn notices_status(app: AppHandle, state: State<'_, NoticesState>) -> Status {
     let on = state.on.lock().unwrap().clone();
     let mut status = state.status.lock().unwrap().clone();
-    status.pipe_cli = status.pipe && on.cli;
-    status.pipe_hooks = status.pipe && on.hooks;
+    status.serving(on.cli, on.hooks);
     status.access = access().into();
     if status.access == "allowed" && state.awaiting_access.swap(false, Ordering::SeqCst) {
         start_if_on(&app);
@@ -441,8 +448,7 @@ fn set_status(app: &AppHandle, change: impl FnOnce(&mut Status)) {
     let state = app.state::<NoticesState>();
     let mut status = state.status.lock().unwrap();
     change(&mut status);
-    status.pipe_cli = status.pipe && state.cli_on.load(Ordering::SeqCst);
-    status.pipe_hooks = status.pipe && state.hooks_on.load(Ordering::SeqCst);
+    status.serving(state.cli_on.load(Ordering::SeqCst), state.hooks_on.load(Ordering::SeqCst));
     status.access = access().into();
     let _ = app.emit("notices://status", status.clone());
 }

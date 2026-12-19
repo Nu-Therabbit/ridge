@@ -12,6 +12,9 @@
 //! or exits 4 when no choice was made (timed out, closed, Ridge quit).
 
 #[cfg(windows)]
+#[path = "../hook_agent.rs"]
+mod hook_agent;
+#[cfg(windows)]
 #[path = "../hook_claude.rs"]
 mod hook_claude;
 #[cfg(windows)]
@@ -339,8 +342,8 @@ fn run_hook_with(
     if !hook_claude::is_supported_agent(agent) {
         return None;
     }
-    let quiet_empty = hook_claude::canonical_agent(agent) == Some("antigravity");
-    let finish = |out: Option<String>| out.or_else(|| quiet_empty.then(|| "{}".into()));
+    let quiet = hook_claude::quiet_reply(agent, event);
+    let finish = |out: Option<String>| out.or_else(|| quiet.map(str::to_owned));
 
     let prepared = match read_hook_stdin_from(reader, limit) {
         StdinRead::Ok(raw) => match hook_claude::prepare_for_agent(agent, &raw, event, timeout) {
@@ -825,6 +828,15 @@ mod tests {
         let h = sent.expect("fallback notice_only should be sent").hook.unwrap();
         assert!(h.notify_only);
         assert_eq!(h.event["kind"], "notice_only");
+    }
+
+    #[test]
+    fn antigravity_outputs_what_it_can_read_when_ridge_is_closed() {
+        for (event, expected) in [("Stop", Some(r#"{"decision":"stop"}"#)), ("PreToolUse", None), ("PreInvocation", Some("{}"))] {
+            let mut stdin = std::io::Cursor::new(br#"{"toolCall":{"name":"run_command"}}"#.to_vec());
+            let out = run_hook_with("antigravity", Some(event), 10, &mut stdin, 4096, |_, _| Err(3));
+            assert_eq!(out.as_deref(), expected, "{event}");
+        }
     }
 
     #[test]

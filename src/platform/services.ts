@@ -1838,12 +1838,20 @@ export const noticeSource = {
 
 export type HookInstallState = "not_installed" | "installed" | "needs_update" | "error";
 
+export type HookErrorCode = "unknown_agent" | "no_home" | "read" | "invalid_json" | "unexpected_shape" | "disabled_group" | "write";
+
+/** Why an agent's config could not be read or changed. */
+export interface HookError {
+  code: HookErrorCode;
+  detail: string;
+}
+
 export interface AgentHookStatus {
   agent: string;
   name: string;
   configPath: string;
   state: HookInstallState;
-  error: string | null;
+  error: HookError | null;
 }
 
 const demoHooks: AgentHookStatus[] = [

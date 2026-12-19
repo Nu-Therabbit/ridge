@@ -7,25 +7,9 @@ import { measureText } from "../../notch/row/measure";
 import { NOTICE_BUTTON as BUTTON, NOTICE_BUTTON_PAD as PAD, NoticeButton } from "../../notch/row/NoticeButton";
 import { noticeCard } from "../../notch/row/NoticeCard";
 import type { HookNoticeItem, HookRequest } from "./hooks";
-import { answerHook, dismissHookPop } from "./hooksStore";
+import { agentLabel, answerHook, dismissHookPop } from "./hooksStore";
 
 const ICON = 16, BUTTON_GAP = 4, LABEL_MAX = 110;
-
-function agentLabel(agent: string): string {
-  switch (agent) {
-    case "claude-code":
-    case "claude":
-      return "Claude Code";
-    case "codex":
-      return "Codex";
-    case "antigravity":
-      return "Antigravity";
-    case "cursor":
-      return "Cursor";
-    default:
-      return agent || "Agent";
-  }
-}
 
 function summary(req: HookRequest): string {
   if (req.kind === "question") {
@@ -34,7 +18,7 @@ function summary(req: HookRequest): string {
   return [req.command, req.paths.join(", "), req.preview].filter(Boolean).join(" · ") || req.tool;
 }
 
-/** A pending Claude Code approval or question in the closed notch: opens the interactive view or hands back to the agent. */
+/** A pending agent approval or question in the closed notch: opens the interactive view or hands back to the agent. */
 export function hookNotice(req: HookRequest, max: number) {
   const actionLabel = req.kind === "question" ? t("Answer") : t("Review");
   const buttons = Math.min(LABEL_MAX, measureText(actionLabel)) + 2 * PAD + BUTTON_GAP + BUTTON;

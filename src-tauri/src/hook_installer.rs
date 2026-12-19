@@ -1,84 +1,71 @@
-// Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/AgentHarnesses.cs (v1.4.2, commit 8a7ba429).
-//! Installs, updates, and removes Ridge's hooks in Claude Code, Codex, Antigravity, and Cursor configs
-//! without disturbing user entries or other settings.
+// Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/Agents/AgentHarnesses.cs (v1.4.2, commit 8a7ba429).
+// Copyright the BrimDeck authors; modified for Ridge.
+//! Installs, updates, and removes Ridge's hooks in Claude Code, Codex, Antigravity, and Cursor configs.
+//! The files are edited in place: what Ridge does not own keeps its text, comments included.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jsonc_parser::cst::{CstArray, CstInputValue, CstNode, CstObject, CstRootNode};
+use jsonc_parser::ParseOptions;
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+
+use crate::hook_agent::AgentId;
 
 const LONG_TIMEOUT_SECS: u64 = 1800;
 const SHORT_TIMEOUT_SECS: u64 = 10;
+/// Codex gives SessionEnd and Interrupt at most 3 seconds.
 const EXIT_TIMEOUT_SECS: u64 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AgentId {
-    Claude,
-    Codex,
-    Antigravity,
-    Cursor,
-}
-
 impl AgentId {
-    pub const ALL: [AgentId; 4] = [AgentId::Claude, AgentId::Codex, AgentId::Antigravity, AgentId::Cursor];
-
-    pub fn parse(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "claude" | "claude-code" => Some(Self::Claude),
-            "codex" => Some(Self::Codex),
-            "antigravity" => Some(Self::Antigravity),
-            "cursor" => Some(Self::Cursor),
-            _ => None,
-        }
-    }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Antigravity => "antigravity",
-            Self::Cursor => "cursor",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Antigravity => "Antigravity",
-            Self::Cursor => "Cursor",
-        }
-    }
-
-    pub fn cli_agent(self) -> &'static str {
-        match self {
-            Self::Claude => "claude-code",
-            Self::Codex => "codex",
-            Self::Antigravity => "antigravity",
-            Self::Cursor => "cursor",
-        }
-    }
-
     pub fn config_path(self, fs: &dyn ConfigFs) -> Option<PathBuf> {
+        let under = |variable: &str, folder: &str| {
+            fs.env_var(variable)
+                .map(PathBuf::from)
+                .or_else(|| Some(fs.home_dir()?.join(folder)))
+        };
         match self {
-            Self::Claude => {
-                let base = fs
-                    .env_var("CLAUDE_CONFIG_DIR")
-                    .map(PathBuf::from)
-                    .or_else(|| Some(fs.home_dir()?.join(".claude")))?;
-                Some(base.join("settings.json"))
-            }
-            Self::Codex => {
-                let base = fs
-                    .env_var("CODEX_HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| Some(fs.home_dir()?.join(".codex")))?;
-                Some(base.join("hooks.json"))
-            }
+            Self::Claude => Some(under("CLAUDE_CONFIG_DIR", ".claude")?.join("settings.json")),
+            Self::Codex => Some(under("CODEX_HOME", ".codex")?.join("hooks.json")),
             Self::Antigravity => Some(fs.home_dir()?.join(".gemini").join("config").join("hooks.json")),
             Self::Cursor => Some(fs.home_dir()?.join(".cursor").join("hooks.json")),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HookState {
+    NotInstalled,
+    Installed,
+    NeedsUpdate,
+    Error,
+}
+
+/// Why a config could not be read or changed; the settings page words it.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HookErrorCode {
+    UnknownAgent,
+    NoHome,
+    Read,
+    InvalidJson,
+    /// Something Ridge would have to overwrite to add its hooks; `detail` names it.
+    UnexpectedShape,
+    DisabledGroup,
+    Write,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct HookError {
+    pub code: HookErrorCode,
+    pub detail: String,
+}
+
+impl HookError {
+    fn new(code: HookErrorCode, detail: impl Into<String>) -> Self {
+        Self { code, detail: detail.into() }
     }
 }
 
@@ -88,9 +75,8 @@ pub struct AgentHookStatus {
     pub agent: String,
     pub name: String,
     pub config_path: String,
-    /// "not_installed" | "installed" | "needs_update" | "error"
-    pub state: String,
-    pub error: Option<String>,
+    pub state: HookState,
+    pub error: Option<HookError>,
 }
 
 /// Outer-edge filesystem and environment seam so tests run on fake config files without touching real installs.
@@ -100,6 +86,10 @@ pub trait ConfigFs {
     fn exists(&self, path: &Path) -> bool;
     fn env_var(&self, name: &str) -> Option<String>;
     fn home_dir(&self) -> Option<PathBuf>;
+    /// The folder's 8.3 form, where the volume has one.
+    fn short_path(&self, _dir: &Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 pub struct RealConfigFs;
@@ -110,10 +100,12 @@ impl ConfigFs for RealConfigFs {
     }
 
     fn write_string(&self, path: &Path, content: &str) -> io::Result<()> {
-        if let Some(parent) = path.parent() {
+        // A linked config (dotfiles) is written through: renaming over the link would replace it with a file.
+        let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, content)
+        crate::write_atomic(&target, content.as_bytes())
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -129,705 +121,551 @@ impl ConfigFs for RealConfigFs {
             .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from)
     }
+
+    #[cfg(windows)]
+    fn short_path(&self, dir: &Path) -> Option<PathBuf> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut buf = [0u16; 1024];
+        let len = unsafe { GetShortPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf)) } as usize;
+        (len > 0 && len < buf.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+    }
 }
 
 struct EventSpec {
     event: &'static str,
     matcher: Option<&'static str>,
     timeout: u64,
+    /// The agent need not wait for the hook (`"async": true`, Claude Code and Codex).
+    background: bool,
+}
+
+fn report(event: &'static str) -> EventSpec {
+    EventSpec { event, matcher: None, timeout: SHORT_TIMEOUT_SECS, background: true }
 }
 
 fn events_for(agent: AgentId, codex_approvals: bool) -> Vec<EventSpec> {
+    let waits = |event| EventSpec { event, matcher: None, timeout: LONG_TIMEOUT_SECS, background: false };
     match agent {
         AgentId::Claude => vec![
-            EventSpec { event: "SessionStart", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "UserPromptSubmit", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "PostToolUse", matcher: Some("*"), timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "Stop", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "StopFailure", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "Notification", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "SessionEnd", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "PermissionRequest", matcher: Some("*"), timeout: LONG_TIMEOUT_SECS },
+            report("SessionStart"),
+            report("UserPromptSubmit"),
+            EventSpec { matcher: Some("*"), ..report("PostToolUse") },
+            report("Stop"),
+            report("StopFailure"),
+            report("Notification"),
+            report("SessionEnd"),
+            EventSpec { matcher: Some("*"), ..waits("PermissionRequest") },
         ],
         AgentId::Codex => {
             let mut list = vec![
-                EventSpec { event: "SessionStart", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-                EventSpec { event: "UserPromptSubmit", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-                EventSpec { event: "PostToolUse", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-                EventSpec { event: "Stop", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-                EventSpec { event: "SessionEnd", matcher: None, timeout: EXIT_TIMEOUT_SECS },
-                EventSpec { event: "Interrupt", matcher: None, timeout: EXIT_TIMEOUT_SECS },
-                EventSpec { event: "PreToolUse", matcher: Some("request_user_input"), timeout: SHORT_TIMEOUT_SECS },
+                report("SessionStart"),
+                report("UserPromptSubmit"),
+                report("PostToolUse"),
+                report("Stop"),
+                // Codex runs SessionEnd in place and warns about a hook that asks otherwise.
+                EventSpec { timeout: EXIT_TIMEOUT_SECS, background: false, ..report("SessionEnd") },
+                EventSpec { timeout: EXIT_TIMEOUT_SECS, ..report("Interrupt") },
+                EventSpec { matcher: Some("request_user_input"), ..report("PreToolUse") },
             ];
             if codex_approvals {
-                list.push(EventSpec { event: "PermissionRequest", matcher: None, timeout: LONG_TIMEOUT_SECS });
+                list.push(waits("PermissionRequest"));
             }
             list
         }
         AgentId::Antigravity => vec![
-            EventSpec { event: "SessionStart", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "PreInvocation", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "PreToolUse", matcher: Some("ask_question"), timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "Stop", matcher: None, timeout: SHORT_TIMEOUT_SECS },
+            report("SessionStart"),
+            report("PreInvocation"),
+            EventSpec { matcher: Some("ask_question"), ..report("PreToolUse") },
+            report("Stop"),
         ],
         AgentId::Cursor => vec![
-            EventSpec { event: "sessionStart", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "beforeSubmitPrompt", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "postToolUse", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "stop", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "sessionEnd", matcher: None, timeout: SHORT_TIMEOUT_SECS },
+            report("sessionStart"),
+            report("beforeSubmitPrompt"),
+            report("postToolUse"),
+            report("stop"),
+            report("sessionEnd"),
         ],
     }
 }
 
-fn command_for(exe: &Path, agent: AgentId, event: &str) -> String {
+/// Whether PowerShell or cmd would read the path as something other than one program name.
+fn needs_quoting(path: &str) -> bool {
+    path.chars().any(|c| c.is_whitespace() || "&()^%!'`;,{}$@=|<>".contains(c))
+}
+
+/// Antigravity runs its command through `cmd`, which may be handed the quotes escaped: a folder with spaces is given in
+/// its short form where there is one. Only the folder is shortened, so the program keeps the name that marks it as Ridge's.
+fn cmd_program(fs: &dyn ConfigFs, exe: &Path) -> String {
+    let full = exe.display().to_string();
+    if !needs_quoting(&full) {
+        return full;
+    }
+    let short = exe
+        .parent()
+        .and_then(|dir| fs.short_path(dir))
+        .zip(exe.file_name())
+        .map(|(dir, file)| dir.join(file).display().to_string())
+        .filter(|path| !needs_quoting(path));
+    short.unwrap_or_else(|| format!("\"{full}\""))
+}
+
+/// The hook entry Ridge writes for one event.
+fn handler(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, spec: &EventSpec) -> Value {
+    let full = exe.display().to_string();
+    let words = ["hook", agent.cli_agent(), "-e", spec.event];
+    let line = |program: String| format!("{program} {}", words.join(" "));
+    let powershell = || {
+        if needs_quoting(&full) {
+            // PowerShell takes a quoted path as a string, not a program, without the call operator.
+            line(format!("& '{}'", full.replace('\'', "''")))
+        } else {
+            line(full.clone())
+        }
+    };
+    let mut entry = match agent {
+        // Run without a shell: which one Claude Code would use depends on the machine.
+        AgentId::Claude => json!({ "type": "command", "command": full, "args": words }),
+        AgentId::Codex => json!({ "type": "command", "command": powershell() }),
+        AgentId::Antigravity => json!({ "type": "command", "command": line(cmd_program(fs, exe)) }),
+        AgentId::Cursor => json!({ "command": powershell() }),
+    };
+    if spec.background && matches!(agent, AgentId::Claude | AgentId::Codex) {
+        entry["async"] = json!(true);
+    }
+    entry["timeout"] = json!(spec.timeout);
+    entry
+}
+
+/// Whether the event's entries sit in a `{ "matcher": …, "hooks": […] }` group.
+fn is_grouped(agent: AgentId, spec: &EventSpec) -> bool {
     match agent {
-        AgentId::Codex | AgentId::Cursor => {
-            let escaped = exe.display().to_string().replace('\'', "''");
-            format!("& '{}' hook {} -e {}", escaped, agent.cli_agent(), event)
-        }
-        AgentId::Claude | AgentId::Antigravity => {
-            format!("\"{}\" hook {} -e {}", exe.display(), agent.cli_agent(), event)
-        }
+        AgentId::Claude | AgentId::Codex => true,
+        AgentId::Antigravity => spec.matcher.is_some(),
+        AgentId::Cursor => false,
     }
 }
 
-fn parse_ridge_hook_command(cmd: &str, agent: AgentId) -> Option<(String, String)> {
-    let trimmed = cmd.trim();
-    if trimmed.contains("&&")
-        || trimmed.contains("||")
-        || trimmed.contains(';')
-        || trimmed.contains('|')
-        || trimmed.contains('>')
-        || trimmed.contains('<')
-        || trimmed.contains('\n')
-        || trimmed.contains('\r')
-    {
-        return None;
-    }
+fn is_notify_program(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    name == "ridge-notify.exe" || name == "ridge-notify"
+}
 
-    let (exe_path, rest) = if let Some(after_amp) = trimmed.strip_prefix("& '") {
-        let mut chars = after_amp.char_indices();
-        let mut exe = String::new();
-        let mut end_idx = None;
-        while let Some((i, ch)) = chars.next() {
-            if ch == '\'' {
-                if let Some((_, '\'')) = chars.clone().next() {
-                    chars.next();
-                    exe.push('\'');
-                } else {
-                    end_idx = Some(i + 1);
-                    break;
-                }
+fn is_hook_words(words: &[&str], agent: AgentId) -> bool {
+    matches!(words, ["hook", name, "-e", event]
+        if AgentId::parse(name) == Some(agent)
+            && !event.is_empty()
+            && event.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+}
+
+/// The program and the rest of a command line as Ridge writes one: `& '…'`, `"…"` or bare.
+fn split_program(command: &str) -> Option<(String, &str)> {
+    if let Some(quoted) = command.strip_prefix("& '") {
+        let mut program = String::new();
+        let mut chars = quoted.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            if c != '\'' {
+                program.push(c);
+            } else if chars.next_if(|(_, next)| *next == '\'').is_some() {
+                program.push('\'');
             } else {
-                exe.push(ch);
+                return Some((program, &quoted[i + 1..]));
             }
         }
-        let end = end_idx?;
-        (exe, &after_amp[end..])
-    } else if let Some(after_quote) = trimmed.strip_prefix('"') {
-        let end = after_quote.find('"')?;
-        (after_quote[..end].to_owned(), &after_quote[end + 1..])
-    } else {
-        return None;
-    };
-
-    let filename = exe_path.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
-    if filename != "ridge-notify.exe" && filename != "ridge-notify" {
         return None;
     }
-
-    let rest = rest.trim();
-    let after_hook = rest.strip_prefix("hook ")?;
-    let mut tokens = after_hook.split_whitespace();
-    let cli_name = tokens.next()?;
-    let cli_ok = cli_name.eq_ignore_ascii_case(agent.cli_agent())
-        || (agent == AgentId::Claude && cli_name.eq_ignore_ascii_case("claude"));
-    if !cli_ok || tokens.next()? != "-e" {
-        return None;
+    if let Some(quoted) = command.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        return Some((quoted[..end].to_owned(), &quoted[end + 1..]));
     }
-    let event = tokens.next()?;
-    if tokens.next().is_some()
-        || event.is_empty()
-        || !event.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return None;
-    }
-    Some((exe_path, event.to_owned()))
+    let (program, rest) = command.split_once(' ')?;
+    // A bare program holding shell syntax is a chain of the user's, not a path.
+    (!needs_quoting(program)).then(|| (program.to_owned(), rest))
 }
 
-fn is_ridge_command(cmd: &str, agent: AgentId) -> bool {
-    parse_ridge_hook_command(cmd, agent).is_some()
-}
-
-#[derive(Clone, Copy)]
-struct JsonStyle {
-    indent: &'static str,
-    crlf: bool,
-    trailing_newline: bool,
-}
-
-impl Default for JsonStyle {
-    fn default() -> Self {
-        Self { indent: "  ", crlf: false, trailing_newline: true }
-    }
-}
-
-fn detect_style(raw: &str) -> JsonStyle {
-    let trailing_newline = raw.is_empty() || raw.ends_with('\n');
-    let crlf = raw.contains("\r\n");
-    let mut indent = "  ";
-    for line in raw.lines() {
-        if line.starts_with('\t') && line.trim_start_matches('\t').len() < line.len() {
-            indent = "\t";
-            break;
-        }
-        let trimmed = line.trim_start_matches(' ');
-        let spaces = line.len() - trimmed.len();
-        if spaces >= 4 && !trimmed.is_empty() {
-            indent = "    ";
-            break;
-        }
-        if spaces == 2 && !trimmed.is_empty() {
-            indent = "  ";
-            break;
-        }
-    }
-    JsonStyle { indent, crlf, trailing_newline }
-}
-
-fn format_json(value: &Value, style: JsonStyle) -> String {
-    let mut buf = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(style.indent.as_bytes());
-    let mut ser = serde_json::Serializer::with_formatter(&mut buf, formatter);
-    value.serialize(&mut ser).expect("serializing JSON Value cannot fail");
-    let mut s = String::from_utf8(buf).expect("UTF-8 JSON");
-    if style.trailing_newline {
-        s.push('\n');
-    }
-    if style.crlf {
-        s = s.replace('\n', "\r\n");
-    }
-    s
-}
-
-fn read_json_or_empty(fs: &dyn ConfigFs, path: &Path) -> Result<(Value, JsonStyle, Option<String>), String> {
-    if !fs.exists(path) {
-        return Ok((Value::Object(Map::new()), JsonStyle::default(), None));
-    }
-    let raw = fs.read_to_string(path).map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
-    let style = detect_style(&raw);
-    let trimmed = raw.trim().trim_start_matches('\u{feff}');
-    if trimmed.is_empty() {
-        return Ok((Value::Object(Map::new()), style, Some(raw)));
-    }
-    let val: Value = serde_json::from_str(trimmed).map_err(|e| format!("Invalid JSON in {}: {e}", path.display()))?;
-    if !val.is_object() {
-        return Err(format!("Expected JSON object in {}", path.display()));
-    }
-    Ok((val, style, Some(raw)))
-}
-
-fn entry_command(entry: &Value) -> Option<&str> {
-    entry.get("command").and_then(Value::as_str)
-}
-
-/// Inspects a single agent's config without mutating it.
-pub fn status_for(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool) -> AgentHookStatus {
-    let Some(path) = agent.config_path(fs) else {
-        return AgentHookStatus {
-            agent: agent.id().into(),
-            name: agent.name().into(),
-            config_path: String::new(),
-            state: "error".into(),
-            error: Some("Home directory not found".into()),
-        };
+/// Whether a hook entry is one Ridge wrote: it runs ridge-notify's `hook` for this agent and nothing else. A user's own
+/// wrapper or chain that merely mentions it is not.
+fn is_ours(entry: &Value, agent: AgentId) -> bool {
+    let Some(command) = entry.get("command").and_then(Value::as_str).map(str::trim) else {
+        return false;
     };
-    let path_str = path.display().to_string();
-    let (root, _, _) = match read_json_or_empty(fs, &path) {
-        Ok(v) => v,
-        Err(err) => {
-            return AgentHookStatus {
-                agent: agent.id().into(),
-                name: agent.name().into(),
-                config_path: path_str,
-                state: "error".into(),
-                error: Some(err),
-            };
-        }
-    };
-
-    let expected = events_for(agent, codex_approvals);
-    let (found_any, all_match) = match agent {
-        AgentId::Claude | AgentId::Codex => check_nested(&root, agent, exe, &expected, codex_approvals),
-        AgentId::Antigravity => check_antigravity(&root, exe, &expected),
-        AgentId::Cursor => check_cursor(&root, exe, &expected),
-    };
-
-    let state = if !found_any {
-        "not_installed"
-    } else if all_match {
-        "installed"
-    } else {
-        "needs_update"
-    };
-
-    AgentHookStatus {
-        agent: agent.id().into(),
-        name: agent.name().into(),
-        config_path: path_str,
-        state: state.into(),
-        error: None,
+    if let Some(args) = entry.get("args") {
+        let words: Option<Vec<&str>> = args.as_array().and_then(|a| a.iter().map(Value::as_str).collect());
+        return is_notify_program(command) && words.is_some_and(|words| is_hook_words(&words, agent));
     }
-}
-
-fn check_nested(root: &Value, agent: AgentId, exe: &Path, expected: &[EventSpec], codex_approvals: bool) -> (bool, bool) {
-    let Some(hooks) = root.get("hooks").and_then(Value::as_object) else {
-        return (false, false);
-    };
-    let mut found_any = false;
-    let mut matched = 0usize;
-
-    for (ev_name, groups) in hooks {
-        let Some(arr) = groups.as_array() else { continue };
-        for group in arr {
-            let Some(inner) = group.get("hooks").and_then(Value::as_array) else { continue };
-            for h in inner {
-                if let Some(cmd) = entry_command(h) {
-                    if is_ridge_command(cmd, agent) {
-                        found_any = true;
-                        if agent == AgentId::Codex && ev_name == "PermissionRequest" && !codex_approvals {
-                            return (true, false);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for spec in expected {
-        let want_cmd = command_for(exe, agent, spec.event);
-        let Some(groups) = hooks.get(spec.event).and_then(Value::as_array) else {
-            continue;
-        };
-        let has_exact = groups.iter().any(|group| {
-            let matcher_ok = match spec.matcher {
-                Some(m) => group.get("matcher").and_then(Value::as_str) == Some(m),
-                None => true,
-            };
-            matcher_ok
-                && group
-                    .get("hooks")
-                    .and_then(Value::as_array)
-                    .is_some_and(|arr| {
-                        arr.iter().any(|h| {
-                            entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                                && h.get("timeout").and_then(Value::as_u64) == Some(spec.timeout)
-                        })
-                    })
-        });
-        if has_exact {
-            matched += 1;
-        }
-    }
-
-    (found_any, found_any && matched == expected.len())
+    split_program(command).is_some_and(|(program, rest)| {
+        is_notify_program(&program) && is_hook_words(&rest.split_whitespace().collect::<Vec<_>>(), agent)
+    })
 }
 
 const ANTIGRAVITY_GROUPS: [&str; 2] = ["ridge", "ridge-hooks"];
 
-fn antigravity_group_has_ridge_command(group: &Map<String, Value>) -> bool {
-    group.values().filter_map(Value::as_array).any(|arr| {
-        arr.iter().any(|item| {
-            entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))
-                || item.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
-                    inner
-                        .iter()
-                        .any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)))
-                })
+/// One of Ridge's entries as it stands in a file, to compare with what installing would write.
+#[derive(PartialEq)]
+struct Placed {
+    event: String,
+    /// The matcher of the group around the entry and whether it is switched off, where there is a group.
+    group: Option<(Option<String>, bool)>,
+    handler: Value,
+}
+
+/// Paths are not case sensitive.
+fn comparable(mut handler: Value) -> Value {
+    if let Some(command) = handler.get("command").and_then(Value::as_str) {
+        let lower = command.to_lowercase();
+        handler["command"] = Value::String(lower);
+    }
+    handler
+}
+
+fn placed_in(events: &Value, agent: AgentId, found: &mut Vec<Placed>) {
+    let Some(events) = events.as_object() else { return };
+    for (event, list) in events {
+        for item in list.as_array().into_iter().flatten() {
+            match item.get("hooks").and_then(Value::as_array) {
+                Some(inner) => {
+                    let group = (
+                        item.get("matcher").and_then(Value::as_str).map(str::to_owned),
+                        is_disabled(item),
+                    );
+                    found.extend(inner.iter().filter(|h| is_ours(h, agent)).map(|h| Placed {
+                        event: event.clone(),
+                        group: Some(group.clone()),
+                        handler: comparable(h.clone()),
+                    }));
+                }
+                None if is_ours(item, agent) => {
+                    found.push(Placed { event: event.clone(), group: None, handler: comparable(item.clone()) })
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+fn wanted(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool) -> Vec<Placed> {
+    events_for(agent, codex_approvals)
+        .iter()
+        .map(|spec| Placed {
+            event: spec.event.to_owned(),
+            group: is_grouped(agent, spec).then(|| (spec.matcher.map(str::to_owned), false)),
+            handler: comparable(handler(fs, exe, agent, spec)),
+        })
+        .collect()
+}
+
+/// The same entries, whatever their order.
+fn same_entries(found: &[Placed], mut wanted: Vec<Placed>) -> bool {
+    found.len() == wanted.len()
+        && found.iter().all(|entry| match wanted.iter().position(|w| w == entry) {
+            Some(at) => {
+                wanted.swap_remove(at);
+                true
+            }
+            None => false,
+        })
+}
+
+struct ConfigText {
+    bom: bool,
+    /// What is on disk; `None` when there is no file.
+    original: Option<String>,
+    root: CstRootNode,
+}
+
+impl ConfigText {
+    fn read(fs: &dyn ConfigFs, path: &Path) -> Result<Self, HookError> {
+        let original = if fs.exists(path) {
+            Some(fs.read_to_string(path).map_err(|e| HookError::new(HookErrorCode::Read, e.to_string()))?)
+        } else {
+            None
+        };
+        let text = original.as_deref().unwrap_or("");
+        let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let body = if body.trim().is_empty() { "{}\n" } else { body };
+        // Comments and trailing commas are kept as they are; anything else that is not JSON is refused.
+        let options = ParseOptions {
+            allow_comments: true,
+            allow_trailing_commas: true,
+            allow_loose_object_property_names: false,
+            allow_missing_commas: false,
+            allow_single_quoted_strings: false,
+            allow_hexadecimal_numbers: false,
+            allow_unary_plus_numbers: false,
+            allow_bare_decimal_point_numbers: false,
+            allow_non_finite_numbers: false,
+            allow_extended_string_escapes: false,
+        };
+        let root = CstRootNode::parse(body, &options).map_err(|e| HookError::new(HookErrorCode::InvalidJson, e.to_string()))?;
+        let bom = text.starts_with('\u{feff}');
+        let config = Self { bom, original, root };
+        config.top()?;
+        Ok(config)
+    }
+
+    fn value(&self) -> Value {
+        self.root.to_serde_value().unwrap_or(Value::Null)
+    }
+
+    fn top(&self) -> Result<CstObject, HookError> {
+        self.root
+            .object_value_or_create()
+            .ok_or_else(|| HookError::new(HookErrorCode::UnexpectedShape, "$"))
+    }
+
+    fn write(&self, fs: &dyn ConfigFs, path: &Path) -> Result<(), HookError> {
+        let text = if self.bom { format!("\u{feff}{}", self.root) } else { self.root.to_string() };
+        if self.original.as_deref() == Some(text.as_str()) {
+            return Ok(());
+        }
+        fs.write_string(path, &text)
+            .map_err(|e| HookError::new(HookErrorCode::Write, e.to_string()))
+    }
+}
+
+fn child_object(parent: &CstObject, key: &str) -> Result<CstObject, HookError> {
+    parent
+        .object_value_or_create(key)
+        .ok_or_else(|| HookError::new(HookErrorCode::UnexpectedShape, key))
+}
+
+fn child_array(parent: &CstObject, key: &str) -> Result<CstArray, HookError> {
+    parent
+        .array_value_or_create(key)
+        .ok_or_else(|| HookError::new(HookErrorCode::UnexpectedShape, key))
+}
+
+fn remove_key(object: &CstObject, key: &str) {
+    if let Some(prop) = object.get(key) {
+        prop.remove();
+    }
+}
+
+fn input(value: &Value) -> CstInputValue {
+    match value {
+        Value::Null => CstInputValue::Null,
+        Value::Bool(b) => CstInputValue::Bool(*b),
+        Value::Number(n) => CstInputValue::Number(n.to_string()),
+        Value::String(s) => CstInputValue::String(s.clone()),
+        Value::Array(a) => CstInputValue::Array(a.iter().map(input).collect()),
+        Value::Object(o) => CstInputValue::Object(o.iter().map(|(k, v)| (k.clone(), input(v))).collect()),
+    }
+}
+
+/// Takes Ridge's entries out of every event of `events`, along with the groups and events that leaves empty. What was
+/// empty before stays. Returns whether anything was Ridge's.
+fn strip(events: &CstObject, agent: AgentId) -> bool {
+    let ours = |node: &CstNode| node.to_serde_value().is_some_and(|v| is_ours(&v, agent));
+    let mut changed = false;
+    for prop in events.properties() {
+        let Some(list) = prop.value().and_then(|v| v.as_array()) else {
+            continue;
+        };
+        let mut touched = false;
+        for item in list.elements() {
+            match item.as_object().and_then(|o| o.array_value("hooks")) {
+                Some(inner) => {
+                    let mine: Vec<CstNode> = inner.elements().into_iter().filter(|h| ours(h)).collect();
+                    if mine.is_empty() {
+                        continue;
+                    }
+                    touched = true;
+                    mine.into_iter().for_each(CstNode::remove);
+                    if inner.elements().is_empty() {
+                        item.remove();
+                    }
+                }
+                None if ours(&item) => {
+                    touched = true;
+                    item.remove();
+                }
+                None => {}
+            }
+        }
+        if touched {
+            changed = true;
+            if list.elements().is_empty() {
+                prop.remove();
+            }
+        }
+    }
+    changed
+}
+
+/// Adds Ridge's entries to `events`.
+fn add(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool, events: &CstObject) -> Result<(), HookError> {
+    for spec in events_for(agent, codex_approvals) {
+        let entry = handler(fs, exe, agent, &spec);
+        let item = match spec.matcher {
+            _ if !is_grouped(agent, &spec) => entry,
+            Some(matcher) => json!({ "matcher": matcher, "hooks": [entry] }),
+            None => json!({ "hooks": [entry] }),
+        };
+        child_array(events, spec.event)?.append(input(&item));
+    }
+    Ok(())
+}
+
+fn is_disabled(group: &Value) -> bool {
+    group.get("enabled").and_then(Value::as_bool) == Some(false)
+}
+
+/// A named hook group holding something besides Ridge's entries and its switch.
+fn has_user_content(group: &Value) -> bool {
+    let Some(group) = group.as_object() else { return true };
+    group.iter().filter(|(key, _)| key.as_str() != "enabled").any(|(_, value)| {
+        let Some(list) = value.as_array() else { return true };
+        list.iter().any(|item| match item.get("hooks").and_then(Value::as_array) {
+            Some(inner) => inner.is_empty() || !inner.iter().all(|h| is_ours(h, AgentId::Antigravity)),
+            None => !is_ours(item, AgentId::Antigravity),
         })
     })
 }
 
-fn antigravity_group_has_non_ridge_content(group: &Map<String, Value>) -> bool {
-    for (k, v) in group {
-        if k == "enabled" {
-            continue;
-        }
-        let Some(arr) = v.as_array() else {
-            return true;
-        };
-        for item in arr {
-            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
-                continue;
-            }
-            if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
-                let all_ridge = !inner.is_empty()
-                    && inner
-                        .iter()
-                        .all(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)));
-                if all_ridge {
-                    continue;
-                }
-            }
-            return true;
-        }
-    }
-    false
+fn has_ours(group: &Value) -> bool {
+    let mut found = Vec::new();
+    placed_in(group, AgentId::Antigravity, &mut found);
+    !found.is_empty()
 }
 
-fn antigravity_has_disabled_ridge_group(root: &Value) -> bool {
-    let Some(root_obj) = root.as_object() else {
-        return false;
+struct Inspection {
+    state: HookState,
+    /// The user switched off the Antigravity group holding Ridge's hooks: start-up leaves it alone.
+    disabled: bool,
+}
+
+fn inspect(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool, root: &Value) -> Result<Inspection, HookError> {
+    let mut found = Vec::new();
+    let mut disabled = false;
+    if agent == AgentId::Antigravity {
+        for group in ANTIGRAVITY_GROUPS.iter().filter_map(|key| root.get(key)) {
+            disabled |= is_disabled(group) && has_ours(group);
+            placed_in(group, agent, &mut found);
+        }
+    } else if let Some(events) = root.get("hooks") {
+        if !events.is_object() {
+            return Err(HookError::new(HookErrorCode::UnexpectedShape, "hooks"));
+        }
+        placed_in(events, agent, &mut found);
+    }
+    let state = if found.is_empty() {
+        HookState::NotInstalled
+    } else if !disabled && same_entries(&found, wanted(fs, exe, agent, codex_approvals)) {
+        HookState::Installed
+    } else {
+        HookState::NeedsUpdate
     };
-    ANTIGRAVITY_GROUPS.iter().any(|key| {
-        root_obj.get(*key).and_then(Value::as_object).is_some_and(|group| {
-            group.get("enabled").and_then(Value::as_bool) == Some(false)
-                && antigravity_group_has_ridge_command(group)
-        })
-    })
+    Ok(Inspection { state, disabled })
 }
 
-fn check_antigravity(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool, bool) {
-    let Some(root_obj) = root.as_object() else {
-        return (false, false);
+fn status(agent: AgentId, path: Option<&Path>, result: Result<HookState, HookError>) -> AgentHookStatus {
+    let (state, error) = match result {
+        Ok(state) => (state, None),
+        Err(error) => (HookState::Error, Some(error)),
     };
-    let mut found_any = false;
-    let mut has_disabled_ridge_group = false;
-    let mut has_stale_or_wrong_shape = false;
-    let mut has_complete_enabled_group = false;
-
-    for key in ANTIGRAVITY_GROUPS {
-        let Some(group) = root_obj.get(key).and_then(Value::as_object) else {
-            continue;
-        };
-        let group_has_ridge = antigravity_group_has_ridge_command(group);
-        let group_disabled = group.get("enabled").and_then(Value::as_bool) == Some(false);
-        if group_has_ridge {
-            found_any = true;
-            if group_disabled {
-                has_disabled_ridge_group = true;
-            }
-        }
-
-        for (ev_name, val) in group {
-            let Some(arr) = val.as_array() else { continue };
-            let spec = expected.iter().find(|s| s.event == ev_name);
-            for item in arr {
-                if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
-                    match spec {
-                        Some(s) if s.matcher.is_none() => {}
-                        _ => has_stale_or_wrong_shape = true,
-                    }
-                }
-                if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
-                    if inner.iter().any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))) {
-                        match spec {
-                            Some(s) if s.matcher.is_some() => {}
-                            _ => has_stale_or_wrong_shape = true,
-                        }
-                    }
-                }
-            }
-        }
-
-        if !group_disabled {
-            let mut matched = 0usize;
-            for spec in expected {
-                let want_cmd = command_for(exe, AgentId::Antigravity, spec.event);
-                let ok = group.get(spec.event).and_then(Value::as_array).is_some_and(|arr| {
-                    if let Some(m) = spec.matcher {
-                        arr.iter().any(|mg| {
-                            mg.get("matcher").and_then(Value::as_str) == Some(m)
-                                && mg.get("enabled").and_then(Value::as_bool) != Some(false)
-                                && mg.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
-                                    inner.iter().any(|h| {
-                                        entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                                            && h.get("enabled").and_then(Value::as_bool) != Some(false)
-                                    })
-                                })
-                        })
-                    } else {
-                        arr.iter().any(|h| {
-                            h.get("hooks").is_none()
-                                && entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                                && h.get("enabled").and_then(Value::as_bool) != Some(false)
-                        })
-                    }
-                });
-                if ok {
-                    matched += 1;
-                }
-            }
-            if matched == expected.len() {
-                has_complete_enabled_group = true;
-            }
-        }
+    AgentHookStatus {
+        agent: agent.id().into(),
+        name: agent.name().into(),
+        config_path: path.map(|p| p.display().to_string()).unwrap_or_default(),
+        state,
+        error,
     }
-
-    (
-        found_any,
-        found_any && !has_disabled_ridge_group && !has_stale_or_wrong_shape && has_complete_enabled_group,
-    )
 }
 
-fn check_cursor(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool, bool) {
-    let Some(hooks) = root.get("hooks").and_then(Value::as_object) else {
-        return (false, false);
-    };
-    let mut found_any = false;
-    let mut matched = 0usize;
-    for arr in hooks.values().filter_map(Value::as_array) {
-        for h in arr {
-            if entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Cursor)) {
-                found_any = true;
-            }
-        }
-    }
-    for spec in expected {
-        let want_cmd = command_for(exe, AgentId::Cursor, spec.event);
-        let ok = hooks.get(spec.event).and_then(Value::as_array).is_some_and(|arr| {
-            arr.iter()
-                .any(|h| entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd)))
-        });
-        if ok {
-            matched += 1;
-        }
-    }
-    (found_any, found_any && matched == expected.len())
+fn config_of(fs: &dyn ConfigFs, agent: AgentId) -> Result<PathBuf, HookError> {
+    agent
+        .config_path(fs)
+        .ok_or_else(|| HookError::new(HookErrorCode::NoHome, ""))
 }
 
-fn strip_nested_ridge(hooks: &mut Map<String, Value>, agent: AgentId) -> bool {
-    let mut removed = false;
-    let keys: Vec<String> = hooks.keys().cloned().collect();
-    for key in keys {
-        let Some(groups) = hooks.get_mut(&key).and_then(Value::as_array_mut) else {
-            continue;
-        };
-        groups.retain_mut(|group| {
-            let Some(inner) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
-                return true;
-            };
-            let before = inner.len();
-            inner.retain(|h| !entry_command(h).is_some_and(|c| is_ridge_command(c, agent)));
-            if inner.len() != before {
-                removed = true;
-            }
-            !inner.is_empty()
-        });
-        if groups.is_empty() {
-            hooks.remove(&key);
-        }
-    }
-    removed
+fn inspect_file(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool, path: &Path) -> Result<Inspection, HookError> {
+    let config = ConfigText::read(fs, path)?;
+    inspect(fs, exe, agent, codex_approvals, &config.value())
 }
 
-fn strip_antigravity_ridge(ridge: &mut Map<String, Value>) -> bool {
-    let mut removed = false;
-    let keys: Vec<String> = ridge.keys().cloned().collect();
-    for key in keys {
-        let Some(arr) = ridge.get_mut(&key).and_then(Value::as_array_mut) else {
-            continue;
-        };
-        arr.retain_mut(|item| {
-            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
-                removed = true;
-                return false;
-            }
-            if let Some(inner) = item.get_mut("hooks").and_then(Value::as_array_mut) {
-                let before = inner.len();
-                inner.retain(|h| !entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)));
-                if inner.len() != before {
-                    removed = true;
-                }
-                return !inner.is_empty();
-            }
-            true
-        });
-        if arr.is_empty() {
-            ridge.remove(&key);
+/// Inspects a single agent's config without mutating it.
+pub fn status_for(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool) -> AgentHookStatus {
+    match config_of(fs, agent) {
+        Ok(path) => {
+            let state = inspect_file(fs, exe, agent, codex_approvals, &path).map(|i| i.state);
+            status(agent, Some(&path), state)
         }
+        Err(error) => status(agent, None, Err(error)),
     }
-    removed
 }
 
-fn strip_cursor_ridge(hooks: &mut Map<String, Value>) -> bool {
-    let mut removed = false;
-    let keys: Vec<String> = hooks.keys().cloned().collect();
-    for key in keys {
-        let Some(arr) = hooks.get_mut(&key).and_then(Value::as_array_mut) else {
-            continue;
-        };
-        let before = arr.len();
-        arr.retain(|h| !entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Cursor)));
-        if arr.len() != before {
-            removed = true;
-        }
-        if arr.is_empty() {
-            hooks.remove(&key);
-        }
+pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool) -> Result<AgentHookStatus, HookError> {
+    let path = config_of(fs, agent)?;
+    let config = ConfigText::read(fs, &path)?;
+    let value = config.value();
+    if inspect(fs, exe, agent, codex_approvals, &value)?.state == HookState::Installed {
+        return Ok(status_for(fs, exe, agent, codex_approvals));
     }
-    removed
-}
-
-pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool) -> Result<AgentHookStatus, String> {
-    let path = agent.config_path(fs).ok_or_else(|| "Home directory not found".to_string())?;
-    let (mut root, style, orig_raw) = read_json_or_empty(fs, &path)?;
-    let root_obj = root.as_object_mut().ok_or_else(|| "Expected JSON object".to_string())?;
-    let specs = events_for(agent, codex_approvals);
+    let top = config.top()?;
 
     match agent {
-        AgentId::Claude | AgentId::Codex => {
-            if !root_obj.get("hooks").is_some_and(Value::is_object) {
-                root_obj.insert("hooks".into(), Value::Object(Map::new()));
+        AgentId::Claude | AgentId::Codex | AgentId::Cursor => {
+            if agent == AgentId::Cursor && top.get("version").is_none() {
+                top.insert(0, "version", CstInputValue::Number("1".into()));
             }
-            let hooks = root_obj.get_mut("hooks").and_then(Value::as_object_mut).unwrap();
-            strip_nested_ridge(hooks, agent);
-            for spec in &specs {
-                let entry = json!({
-                    "type": "command",
-                    "command": command_for(exe, agent, spec.event),
-                    "timeout": spec.timeout,
-                });
-                let mut group = Map::new();
-                if let Some(m) = spec.matcher {
-                    group.insert("matcher".into(), Value::String(m.into()));
-                }
-                group.insert("hooks".into(), Value::Array(vec![entry]));
-                let arr = hooks.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
-                if let Some(list) = arr.as_array_mut() {
-                    list.push(Value::Object(group));
-                }
-            }
+            let events = child_object(&top, "hooks")?;
+            strip(&events, agent);
+            add(fs, exe, agent, codex_approvals, &events)?;
         }
         AgentId::Antigravity => {
-            if let Some(existing) = root_obj.get("ridge") {
-                if !existing.is_object() {
-                    return Err("Existing 'ridge' hook group is not a JSON object".into());
-                }
+            if value.get("ridge").is_some_and(|g| !g.is_object()) {
+                return Err(HookError::new(HookErrorCode::UnexpectedShape, "ridge"));
             }
-            let ridge_disabled_user = root_obj.get("ridge").and_then(Value::as_object).is_some_and(|g| {
-                g.get("enabled").and_then(Value::as_bool) == Some(false)
-                    && antigravity_group_has_non_ridge_content(g)
-            });
-
+            // A group the user switched off keeps its switch and their entries; Ridge's go beside it.
+            let beside = value.get("ridge").is_some_and(|g| is_disabled(g) && has_user_content(g));
+            let target = if beside { "ridge-hooks" } else { "ridge" };
+            if beside && value.get(target).is_some_and(|g| is_disabled(g) && has_user_content(g)) {
+                return Err(HookError::new(HookErrorCode::DisabledGroup, target));
+            }
             for key in ANTIGRAVITY_GROUPS {
-                if let Some(group) = root_obj.get_mut(key).and_then(Value::as_object_mut) {
-                    strip_antigravity_ridge(group);
-                    if group.is_empty() {
-                        root_obj.remove(key);
+                if let Some(group) = top.object_value(key) {
+                    if strip(&group, agent) && group.properties().is_empty() && key != target {
+                        remove_key(&top, key);
                     }
                 }
             }
-
-            let target_key = if ridge_disabled_user { "ridge-hooks" } else { "ridge" };
-            if let Some(existing) = root_obj.get(target_key) {
-                let Some(obj) = existing.as_object() else {
-                    return Err(format!("Existing '{target_key}' hook group is not a JSON object"));
-                };
-                if obj.get("enabled").and_then(Value::as_bool) == Some(false)
-                    && antigravity_group_has_non_ridge_content(obj)
-                {
-                    return Err(format!("Existing '{target_key}' hook group is disabled"));
-                }
-            } else {
-                root_obj.insert(target_key.into(), Value::Object(Map::new()));
+            let group = child_object(&top, target)?;
+            if value.get(target).is_some_and(is_disabled) {
+                remove_key(&group, "enabled");
             }
-            let target = root_obj.get_mut(target_key).and_then(Value::as_object_mut).unwrap();
-            if target.get("enabled").and_then(Value::as_bool) == Some(false) {
-                target.remove("enabled");
-            }
-            for spec in &specs {
-                let entry = json!({
-                    "type": "command",
-                    "command": command_for(exe, AgentId::Antigravity, spec.event),
-                    "timeout": spec.timeout,
-                });
-                let item = if let Some(m) = spec.matcher {
-                    json!({
-                        "matcher": m,
-                        "hooks": [entry],
-                    })
-                } else {
-                    entry
-                };
-                let arr = target.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
-                if let Some(list) = arr.as_array_mut() {
-                    list.push(item);
-                }
-            }
-        }
-        AgentId::Cursor => {
-            root_obj.entry("version").or_insert_with(|| json!(1));
-            if !root_obj.get("hooks").is_some_and(Value::is_object) {
-                root_obj.insert("hooks".into(), Value::Object(Map::new()));
-            }
-            let hooks = root_obj.get_mut("hooks").and_then(Value::as_object_mut).unwrap();
-            strip_cursor_ridge(hooks);
-            for spec in &specs {
-                let entry = json!({
-                    "command": command_for(exe, AgentId::Cursor, spec.event),
-                });
-                let arr = hooks.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
-                if let Some(list) = arr.as_array_mut() {
-                    list.push(entry);
-                }
-            }
+            add(fs, exe, agent, codex_approvals, &group)?;
         }
     }
 
-    let formatted = format_json(&root, style);
-    if orig_raw.as_deref() != Some(formatted.as_str()) {
-        fs.write_string(&path, &formatted)
-            .map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
-    }
+    config.write(fs, &path)?;
     Ok(status_for(fs, exe, agent, codex_approvals))
 }
 
-pub fn uninstall_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId) -> Result<AgentHookStatus, String> {
-    let path = agent.config_path(fs).ok_or_else(|| "Home directory not found".to_string())?;
+pub fn uninstall_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId) -> Result<AgentHookStatus, HookError> {
+    let path = config_of(fs, agent)?;
     if !fs.exists(&path) {
         return Ok(status_for(fs, exe, agent, false));
     }
-    let (mut root, style, _orig_raw) = read_json_or_empty(fs, &path)?;
-    let root_obj = root.as_object_mut().ok_or_else(|| "Expected JSON object".to_string())?;
-
+    let config = ConfigText::read(fs, &path)?;
+    let top = config.top()?;
+    let keys: &[&str] = if agent == AgentId::Antigravity { &ANTIGRAVITY_GROUPS } else { &["hooks"] };
     let mut changed = false;
-    match agent {
-        AgentId::Claude | AgentId::Codex => {
-            if let Some(hooks) = root_obj.get_mut("hooks").and_then(Value::as_object_mut) {
-                changed = strip_nested_ridge(hooks, agent);
-                if hooks.is_empty() {
-                    root_obj.remove("hooks");
-                }
-            }
-        }
-        AgentId::Antigravity => {
-            for key in ANTIGRAVITY_GROUPS {
-                if let Some(group) = root_obj.get_mut(key).and_then(Value::as_object_mut) {
-                    if strip_antigravity_ridge(group) {
-                        changed = true;
-                    }
-                    if group.is_empty() {
-                        root_obj.remove(key);
-                    }
-                }
-            }
-        }
-        AgentId::Cursor => {
-            if let Some(hooks) = root_obj.get_mut("hooks").and_then(Value::as_object_mut) {
-                changed = strip_cursor_ridge(hooks);
-                if hooks.is_empty() {
-                    root_obj.remove("hooks");
-                }
+    for key in keys {
+        let Some(events) = top.object_value(key) else {
+            continue;
+        };
+        if strip(&events, agent) {
+            changed = true;
+            if events.properties().is_empty() {
+                remove_key(&top, key);
             }
         }
     }
-
     if changed {
-        let formatted = format_json(&root, style);
-        fs.write_string(&path, &formatted)
-            .map_err(|e| format!("Failed to write {}: {e}", path.display()))?;
+        config.write(fs, &path)?;
     }
     Ok(status_for(fs, exe, agent, false))
 }
@@ -839,25 +677,24 @@ pub fn status_all(fs: &dyn ConfigFs, exe: &Path, codex_approvals: bool) -> Vec<A
         .collect()
 }
 
+/// Brings installed hooks up to date (a moved copy, an upgrade), and leaves the rest alone.
 pub fn sync_paths(fs: &dyn ConfigFs, exe: &Path, codex_approvals: bool) -> Vec<AgentHookStatus> {
     AgentId::ALL
         .iter()
         .map(|&agent| {
-            let st = status_for(fs, exe, agent, codex_approvals);
-            if st.state == "needs_update" {
-                if agent == AgentId::Antigravity {
-                    if let Some(path) = agent.config_path(fs) {
-                        if let Ok((root, _, _)) = read_json_or_empty(fs, &path) {
-                            if antigravity_has_disabled_ridge_group(&root) {
-                                return st;
-                            }
-                        }
-                    }
-                }
-                install_agent(fs, exe, agent, codex_approvals).unwrap_or(st)
-            } else {
-                st
+            let current = status_for(fs, exe, agent, codex_approvals);
+            if current.state != HookState::NeedsUpdate {
+                return current;
             }
+            let disabled = config_of(fs, agent)
+                .and_then(|path| inspect_file(fs, exe, agent, codex_approvals, &path))
+                .is_ok_and(|i| i.disabled);
+            if disabled {
+                return current;
+            }
+            install_agent(fs, exe, agent, codex_approvals).unwrap_or_else(|error| {
+                status(agent, config_of(fs, agent).ok().as_deref(), Err(error))
+            })
         })
         .collect()
 }
@@ -873,21 +710,23 @@ fn current_notify_exe() -> PathBuf {
     crate::portable::notify_exe().unwrap_or_else(|| PathBuf::from(crate::portable::NOTIFY_EXE))
 }
 
+fn parse_agent(agent: &str) -> Result<AgentId, HookError> {
+    AgentId::parse(agent).ok_or_else(|| HookError::new(HookErrorCode::UnknownAgent, agent))
+}
+
 #[tauri::command]
 pub fn hooks_installer_status(codex_approvals: bool) -> Vec<AgentHookStatus> {
     status_all(&RealConfigFs, &current_notify_exe(), codex_approvals)
 }
 
 #[tauri::command]
-pub fn hooks_install(agent: String, codex_approvals: bool) -> Result<AgentHookStatus, String> {
-    let id = AgentId::parse(&agent).ok_or_else(|| format!("Unknown agent: {agent}"))?;
-    install_agent(&RealConfigFs, &current_notify_exe(), id, codex_approvals)
+pub fn hooks_install(agent: String, codex_approvals: bool) -> Result<AgentHookStatus, HookError> {
+    install_agent(&RealConfigFs, &current_notify_exe(), parse_agent(&agent)?, codex_approvals)
 }
 
 #[tauri::command]
-pub fn hooks_uninstall(agent: String) -> Result<AgentHookStatus, String> {
-    let id = AgentId::parse(&agent).ok_or_else(|| format!("Unknown agent: {agent}"))?;
-    uninstall_agent(&RealConfigFs, &current_notify_exe(), id)
+pub fn hooks_uninstall(agent: String) -> Result<AgentHookStatus, HookError> {
+    uninstall_agent(&RealConfigFs, &current_notify_exe(), parse_agent(&agent)?)
 }
 
 #[tauri::command]
@@ -901,30 +740,34 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
-    #[derive(Default)]
     struct FakeFs {
-        home: PathBuf,
         env: BTreeMap<String, String>,
         files: RefCell<BTreeMap<PathBuf, String>>,
+        short: Option<PathBuf>,
     }
 
     impl FakeFs {
         fn new() -> Self {
-            Self {
-                home: PathBuf::from(r"C:\Users\Tester"),
-                env: BTreeMap::new(),
-                files: RefCell::new(BTreeMap::new()),
-            }
+            Self { env: BTreeMap::new(), files: RefCell::new(BTreeMap::new()), short: None }
+        }
+
+        fn put(&self, agent: AgentId, text: &str) {
+            let path = agent.config_path(self).unwrap();
+            self.files.borrow_mut().insert(path, text.to_owned());
+        }
+
+        fn text(&self, agent: AgentId) -> String {
+            self.files.borrow()[&agent.config_path(self).unwrap()].clone()
+        }
+
+        fn json(&self, agent: AgentId) -> Value {
+            serde_json::from_str(self.text(agent).trim_start_matches('\u{feff}')).unwrap()
         }
     }
 
     impl ConfigFs for FakeFs {
         fn read_to_string(&self, path: &Path) -> io::Result<String> {
-            self.files
-                .borrow()
-                .get(path)
-                .cloned()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not found"))
+            self.files.borrow().get(path).cloned().ok_or_else(|| io::ErrorKind::NotFound.into())
         }
 
         fn write_string(&self, path: &Path, content: &str) -> io::Result<()> {
@@ -941,294 +784,206 @@ mod tests {
         }
 
         fn home_dir(&self) -> Option<PathBuf> {
-            Some(self.home.clone())
+            Some(PathBuf::from(r"C:\Users\Tester"))
+        }
+
+        fn short_path(&self, _dir: &Path) -> Option<PathBuf> {
+            self.short.clone()
+        }
+    }
+
+    const EXE: &str = r"C:\Apps\Ridge\ridge-notify.exe";
+    const MOVED: &str = r"D:\Portable\Ridge\ridge-notify.exe";
+
+    #[test]
+    fn install_then_remove_gives_back_the_file_as_it_was() {
+        let user = "{\n    \"permissions\": { \"allow\": [\"Bash(ls)\", \"Read\"] },\n    // chosen by hand\n    \"model\": \"opus\",\n    \"hooks\": {\n        \"PreCompact\": [],\n        \"Stop\": [\n            { \"hooks\": [{ \"type\": \"command\", \"command\": \"echo user\" }] }\n        ]\n    }\n}\n";
+        for text in [user.to_owned(), user.replace('\n', "\r\n"), format!("\u{feff}{user}")] {
+            let fs = FakeFs::new();
+            fs.put(AgentId::Claude, &text);
+            let installed = install_agent(&fs, Path::new(EXE), AgentId::Claude, false).unwrap();
+            assert_eq!(installed.state, HookState::Installed);
+            let with_hooks = fs.text(AgentId::Claude);
+            assert!(with_hooks.contains("{ \"allow\": [\"Bash(ls)\", \"Read\"] }"), "{with_hooks}");
+            assert!(with_hooks.contains("// chosen by hand"), "{with_hooks}");
+            let crlf = if text.contains("\r\n") { with_hooks.matches('\n').count() } else { 0 };
+            assert_eq!(with_hooks.matches("\r\n").count(), crlf);
+            uninstall_agent(&fs, Path::new(EXE), AgentId::Claude).unwrap();
+            assert_eq!(fs.text(AgentId::Claude), text);
         }
     }
 
     #[test]
-    fn install_update_and_remove_all_four_agents_preserving_user_entries_and_indent() {
+    fn a_config_ridge_would_have_to_overwrite_is_refused_and_left_alone() {
+        for (agent, text) in [
+            (AgentId::Claude, "{\n  \"hooks\": [\"user data\"]\n}\n"),
+            (AgentId::Claude, "{\n  \"hooks\": { \"Stop\": \"user data\" }\n}\n"),
+            (AgentId::Cursor, "{\n  \"version\": 1,\n  \"hooks\": \"user data\"\n}\n"),
+            (AgentId::Antigravity, "{\n  \"ridge\": \"user data\"\n}\n"),
+            (AgentId::Codex, "[1]\n"),
+            (AgentId::Codex, "{broken json"),
+        ] {
+            let fs = FakeFs::new();
+            fs.put(agent, text);
+            assert!(install_agent(&fs, Path::new(EXE), agent, false).is_err(), "{text}");
+            assert_eq!(fs.text(agent), text);
+        }
+    }
+
+    #[test]
+    fn each_agent_gets_entries_its_own_shell_can_run() {
+        let exe = Path::new(r"C:\Program Files\O'Malley\ridge-notify.exe");
+        let mut fs = FakeFs::new();
+        for agent in AgentId::ALL {
+            assert_eq!(install_agent(&fs, exe, agent, true).unwrap().state, HookState::Installed, "{agent:?}");
+        }
+        // Claude Code runs the program itself: no shell to quote for.
+        let claude = fs.json(AgentId::Claude);
+        let stop = &claude["hooks"]["Stop"][0]["hooks"][0];
+        assert_eq!(stop["command"], exe.display().to_string());
+        assert_eq!(stop["args"], json!(["hook", "claude-code", "-e", "Stop"]));
+        assert_eq!(stop["async"], true);
+        assert_eq!(claude["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
+        assert!(claude["hooks"]["PermissionRequest"][0]["hooks"][0].get("async").is_none());
+
+        let codex = fs.json(AgentId::Codex);
+        assert_eq!(
+            codex["hooks"]["Stop"][0]["hooks"][0]["command"],
+            r"& 'C:\Program Files\O''Malley\ridge-notify.exe' hook codex -e Stop"
+        );
+        assert!(codex["hooks"]["SessionEnd"][0]["hooks"][0].get("async").is_none());
+
+        let cursor = fs.json(AgentId::Cursor);
+        assert_eq!(cursor["version"], 1);
+        assert_eq!(cursor["hooks"]["stop"][0]["timeout"], 10);
+        assert!(cursor["hooks"]["stop"][0]["command"].as_str().unwrap().starts_with("& '"));
+
+        let antigravity = fs.json(AgentId::Antigravity);
+        assert_eq!(
+            antigravity["ridge"]["Stop"][0]["command"],
+            "\"C:\\Program Files\\O'Malley\\ridge-notify.exe\" hook antigravity -e Stop"
+        );
+        assert_eq!(antigravity["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
+
+        // Where the folder has a short name, cmd is given it, and the entry is still known as Ridge's.
+        fs.short = Some(PathBuf::from(r"C:\PROGRA~1\OMALLE~1"));
+        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, HookState::NeedsUpdate);
+        install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
+        assert_eq!(
+            fs.json(AgentId::Antigravity)["ridge"]["Stop"][0]["command"],
+            r"C:\PROGRA~1\OMALLE~1\ridge-notify.exe hook antigravity -e Stop"
+        );
+        for agent in AgentId::ALL {
+            uninstall_agent(&fs, exe, agent).unwrap();
+            assert_eq!(status_for(&fs, exe, agent, false).state, HookState::NotInstalled, "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn a_moved_copy_needs_an_update_and_gets_one_without_duplicates() {
         let fs = FakeFs::new();
-        let exe_v1 = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
-        let exe_v2 = Path::new(r"D:\Portable\Ridge\ridge-notify.exe");
-
-        // Pre-populate user entries with 4-space indentation for Claude, Antigravity, Cursor.
-        let claude_path = AgentId::Claude.config_path(&fs).unwrap();
-        fs.write_string(
-            &claude_path,
-            "{\n    \"model\": \"opus\",\n    \"hooks\": {\n        \"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"echo user\"}]}]\n    }\n}\n",
-        )
-        .unwrap();
-
-        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
-        fs.write_string(&ag_path, "{\n    \"customTool\": {\"enabled\": true}\n}\n").unwrap();
-
-        let cursor_path = AgentId::Cursor.config_path(&fs).unwrap();
-        fs.write_string(
-            &cursor_path,
-            "{\n    \"version\": 1,\n    \"hooks\": {\n        \"stop\": [{\"command\": \"echo user-cursor\"}]\n    }\n}\n",
-        )
-        .unwrap();
-
-        for &agent in &AgentId::ALL {
-            let st = install_agent(&fs, exe_v1, agent, false).unwrap();
-            assert_eq!(st.state, "installed", "{agent:?}");
+        fs.put(AgentId::Cursor, "{\n  \"version\": 1,\n  \"hooks\": {\n    \"stop\": [{ \"command\": \"echo user\" }]\n  }\n}\n");
+        for agent in AgentId::ALL {
+            install_agent(&fs, Path::new(EXE), agent, false).unwrap();
         }
+        let same: Vec<String> = AgentId::ALL.iter().map(|&a| fs.text(a)).collect();
+        sync_paths(&fs, Path::new(EXE), false);
+        assert_eq!(AgentId::ALL.iter().map(|&a| fs.text(a)).collect::<Vec<_>>(), same);
 
-        // Claude preserved user model & user Stop hook + 4-space indent + long timeout on PermissionRequest.
-        let claude_text = fs.read_to_string(&claude_path).unwrap();
-        assert!(claude_text.contains("    \"model\": \"opus\""));
-        assert!(claude_text.contains("\"echo user\""));
-        let claude_val: Value = serde_json::from_str(&claude_text).unwrap();
-        assert_eq!(claude_val["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
-
-        // Antigravity preserved customTool, uses flat handlers for SessionStart/PreInvocation/Stop,
-        // and nested hooks with ask_question matcher for PreToolUse.
-        let ag_val: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(ag_val["customTool"]["enabled"], true);
-        assert!(ag_val["ridge"].get("UserPromptSubmit").is_none());
-        assert_eq!(ag_val["ridge"]["SessionStart"][0]["type"], "command");
-        assert!(ag_val["ridge"]["SessionStart"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["SessionStart"][0].get("hooks").is_none());
-        assert!(ag_val["ridge"]["SessionStart"][0].get("matcher").is_none());
-        assert_eq!(ag_val["ridge"]["PreInvocation"][0]["type"], "command");
-        assert!(ag_val["ridge"]["PreInvocation"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["PreInvocation"][0].get("hooks").is_none());
-        assert_eq!(ag_val["ridge"]["Stop"][0]["type"], "command");
-        assert!(ag_val["ridge"]["Stop"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["Stop"][0].get("hooks").is_none());
-        assert_eq!(ag_val["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
-        assert_eq!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["type"], "command");
-        assert!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0].get("enabled").is_none());
-
-        // Cursor preserved user stop hook and uses PowerShell call operator `& '...'`.
-        let cursor_val: Value = serde_json::from_str(&fs.read_to_string(&cursor_path).unwrap()).unwrap();
-        assert_eq!(cursor_val["hooks"]["stop"].as_array().unwrap().len(), 2);
-        let cursor_cmd = cursor_val["hooks"]["stop"][1]["command"].as_str().unwrap();
-        assert!(cursor_cmd.starts_with("& '"));
-
-        // Portable copy moved -> all 4 report needs_update, sync_paths updates without duplicates.
-        let statuses = status_all(&fs, exe_v2, false);
-        assert!(statuses.iter().all(|s| s.state == "needs_update"));
-        let synced = sync_paths(&fs, exe_v2, false);
-        assert!(synced.iter().all(|s| s.state == "installed"));
-        let claude_after: Value = serde_json::from_str(&fs.read_to_string(&claude_path).unwrap()).unwrap();
-        assert_eq!(claude_after["hooks"]["Stop"].as_array().unwrap().len(), 2);
-
-        // Uninstall all removes only Ridge's entries and keeps user entries intact.
-        uninstall_all(&fs, exe_v2);
-        let after_uninstall = status_all(&fs, exe_v2, false);
-        assert!(after_uninstall.iter().all(|s| s.state == "not_installed"));
-        assert!(fs.read_to_string(&claude_path).unwrap().contains("\"echo user\""));
-        assert!(fs.read_to_string(&ag_path).unwrap().contains("\"customTool\""));
-        assert!(!fs.read_to_string(&ag_path).unwrap().contains("\"ridge\""));
-        assert!(fs.read_to_string(&cursor_path).unwrap().contains("\"echo user-cursor\""));
+        assert!(status_all(&fs, Path::new(MOVED), false).iter().all(|s| s.state == HookState::NeedsUpdate));
+        assert!(sync_paths(&fs, Path::new(MOVED), false).iter().all(|s| s.state == HookState::Installed));
+        assert_eq!(fs.json(AgentId::Claude)["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(fs.json(AgentId::Cursor)["hooks"]["stop"].as_array().unwrap().len(), 2);
+        uninstall_all(&fs, Path::new(MOVED));
+        assert!(status_all(&fs, Path::new(MOVED), false).iter().all(|s| s.state == HookState::NotInstalled));
+        assert!(fs.text(AgentId::Cursor).contains("\"echo user\""));
     }
 
     #[test]
-    fn codex_approvals_switch_controls_permission_request_and_invalid_json_is_untouched() {
+    fn codex_approvals_switch_controls_permission_request() {
         let mut fs = FakeFs::new();
         fs.env.insert("CODEX_HOME".into(), r"C:\Custom\Codex".into());
-        let exe = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
-        let codex_path = AgentId::Codex.config_path(&fs).unwrap();
-        assert_eq!(codex_path, PathBuf::from(r"C:\Custom\Codex\hooks.json"));
+        let exe = Path::new(EXE);
+        assert_eq!(AgentId::Codex.config_path(&fs).unwrap(), PathBuf::from(r"C:\Custom\Codex\hooks.json"));
 
-        // Off: no PermissionRequest
-        let st = install_agent(&fs, exe, AgentId::Codex, false).unwrap();
-        assert_eq!(st.state, "installed");
-        let val: Value = serde_json::from_str(&fs.read_to_string(&codex_path).unwrap()).unwrap();
-        assert!(val["hooks"].get("PermissionRequest").is_none());
-
-        // On: PermissionRequest added with long timeout; off sees needs_update and removes it.
-        let st_on = install_agent(&fs, exe, AgentId::Codex, true).unwrap();
-        assert_eq!(st_on.state, "installed");
-        let val_on: Value = serde_json::from_str(&fs.read_to_string(&codex_path).unwrap()).unwrap();
-        assert_eq!(val_on["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
-        assert_eq!(status_for(&fs, exe, AgentId::Codex, false).state, "needs_update");
         install_agent(&fs, exe, AgentId::Codex, false).unwrap();
-        let val_off: Value = serde_json::from_str(&fs.read_to_string(&codex_path).unwrap()).unwrap();
-        assert!(val_off["hooks"].get("PermissionRequest").is_none());
-
-        // Corrupt JSON is reported as error and never overwritten.
-        fs.write_string(&codex_path, "{broken json").unwrap();
-        assert_eq!(status_for(&fs, exe, AgentId::Codex, false).state, "error");
-        assert!(install_agent(&fs, exe, AgentId::Codex, false).is_err());
-        assert_eq!(fs.read_to_string(&codex_path).unwrap(), "{broken json");
+        assert!(fs.json(AgentId::Codex)["hooks"].get("PermissionRequest").is_none());
+        install_agent(&fs, exe, AgentId::Codex, true).unwrap();
+        assert_eq!(fs.json(AgentId::Codex)["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
+        assert_eq!(status_for(&fs, exe, AgentId::Codex, false).state, HookState::NeedsUpdate);
+        install_agent(&fs, exe, AgentId::Codex, false).unwrap();
+        assert!(fs.json(AgentId::Codex)["hooks"].get("PermissionRequest").is_none());
     }
 
     #[test]
-    fn strict_ownership_never_removes_user_wrappers_and_preserves_crlf() {
+    fn a_users_own_commands_that_mention_ridge_notify_are_never_removed() {
         let fs = FakeFs::new();
-        let exe = Path::new(r"C:\Program Files\O'Malley\ridge-notify.exe");
+        let text = json!({ "hooks": { "Stop": [{ "hooks": [
+            { "type": "command", "command": "echo ridge-notify hook claude-code -e Stop" },
+            { "type": "command", "command": r#"my.cmd && "C:\Tools\ridge-notify.exe" hook claude-code -e Stop"# },
+            { "type": "command", "command": r"my.cmd&&C:\Tools\ridge-notify.exe hook claude-code -e Stop" },
+            { "type": "command", "command": r#""C:\Tools\ridge-notify.exe" hook claude-code -e Stop && my.cmd"# },
+            { "type": "command", "command": r"C:\Tools\ridge-notify.exe", "args": ["run", "build"] }
+        ] }] } })
+        .to_string();
+        fs.put(AgentId::Claude, &text);
+        assert_eq!(status_for(&fs, Path::new(EXE), AgentId::Claude, false).state, HookState::NotInstalled);
+        uninstall_agent(&fs, Path::new(EXE), AgentId::Claude).unwrap();
+        assert_eq!(fs.text(AgentId::Claude), text);
+    }
 
-        // User wrapper mentioning ridge-notify must never be treated as Ridge-owned.
-        let cursor_path = AgentId::Cursor.config_path(&fs).unwrap();
-        let orig_cursor = "{\r\n  \"version\": 1,\r\n  \"hooks\": {\r\n    \"stop\": [\r\n      {\r\n        \"command\": \"echo ridge-notify hook cursor -e stop\"\r\n      }\r\n    ]\r\n  }\r\n}\r\n";
-        fs.write_string(&cursor_path, orig_cursor).unwrap();
+    #[test]
+    fn antigravity_legacy_shape_is_replaced_by_flat_pre_invocation() {
+        let fs = FakeFs::new();
+        let old = |event: &str| json!([{ "hooks": [{ "type": "command", "command": format!("\"{EXE}\" hook antigravity -e {event}"), "timeout": 10 }] }]);
+        fs.put(
+            AgentId::Antigravity,
+            &json!({ "ridge": { "UserPromptSubmit": old("UserPromptSubmit"), "Stop": old("Stop") } }).to_string(),
+        );
+        let exe = Path::new(EXE);
+        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, HookState::NeedsUpdate);
+        assert_eq!(install_agent(&fs, exe, AgentId::Antigravity, false).unwrap().state, HookState::Installed);
+        let value = fs.json(AgentId::Antigravity);
+        assert!(value["ridge"].get("UserPromptSubmit").is_none());
+        assert!(value["ridge"]["PreInvocation"][0]["command"].is_string());
+        assert!(value["ridge"]["Stop"][0].get("hooks").is_none());
+    }
 
-        // Uninstalling when not installed must not touch formatting or rewrite the file.
-        let st = uninstall_agent(&fs, exe, AgentId::Cursor).unwrap();
-        assert_eq!(st.state, "not_installed");
-        assert_eq!(fs.read_to_string(&cursor_path).unwrap(), orig_cursor);
-
-        // Installing adds Ridge's `& '...'` command with escaped single quote, keeping CRLF and user entry.
-        let st = install_agent(&fs, exe, AgentId::Cursor, false).unwrap();
-        assert_eq!(st.state, "installed");
-        let after_install = fs.read_to_string(&cursor_path).unwrap();
-        assert!(after_install.contains("\r\n"));
-        assert!(after_install.contains("echo ridge-notify hook cursor -e stop"));
-        assert!(after_install.contains(r#"& 'C:\\Program Files\\O''Malley\\ridge-notify.exe' hook cursor -e stop"#));
-
-        // Removing deletes only Ridge's entry and preserves the user wrapper.
-        uninstall_agent(&fs, exe, AgentId::Cursor).unwrap();
-        let after_remove = fs.read_to_string(&cursor_path).unwrap();
-        assert!(after_remove.contains("echo ridge-notify hook cursor -e stop"));
-        assert!(!after_remove.contains("O''Malley"));
-
-        // Chained command is rejected by strict ownership parser.
-        assert!(!is_ridge_command("my-script.cmd && \"C:\\Tools\\ridge-notify.exe\" hook claude-code -e Stop", AgentId::Claude));
-
-        // User-created entries inside Antigravity's "ridge" group are preserved on install and uninstall.
-        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
-        let orig_ag = r#"{
-  "ridge": {
-    "description": "my custom ridge hooks",
-    "Stop": [
-      { "type": "command", "command": "echo user-ridge-stop" }
-    ]
-  }
-}
-"#;
-        fs.write_string(&ag_path, orig_ag).unwrap();
-        install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        let ag_installed: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(ag_installed["ridge"]["description"], "my custom ridge hooks");
-        assert_eq!(ag_installed["ridge"]["Stop"].as_array().unwrap().len(), 2);
+    #[test]
+    fn antigravity_preserves_a_group_the_user_switched_off() {
+        let exe = Path::new(EXE);
+        let ridge_stop = format!("{EXE} hook antigravity -e Stop");
+        // Their entry only: Ridge goes beside it.
+        let fs = FakeFs::new();
+        fs.put(AgentId::Antigravity, r#"{ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": "echo mine" }] } }"#);
+        sync_paths(&fs, exe, false);
+        assert!(fs.json(AgentId::Antigravity).get("ridge-hooks").is_none());
+        assert_eq!(install_agent(&fs, exe, AgentId::Antigravity, false).unwrap().state, HookState::Installed);
+        let value = fs.json(AgentId::Antigravity);
+        assert_eq!(value["ridge"]["enabled"], false);
+        assert_eq!(value["ridge"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(value["ridge-hooks"]["SessionStart"][0]["command"].is_string());
         uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
-        let ag_removed: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(ag_removed["ridge"]["description"], "my custom ridge hooks");
-        assert_eq!(ag_removed["ridge"]["Stop"].as_array().unwrap().len(), 1);
-    }
+        assert!(fs.json(AgentId::Antigravity).get("ridge-hooks").is_none());
+        assert_eq!(fs.json(AgentId::Antigravity)["ridge"]["Stop"][0]["command"], "echo mine");
 
-    #[test]
-    fn antigravity_legacy_nested_and_user_prompt_submit_upgrades_to_flat_pre_invocation() {
-        let fs = FakeFs::new();
-        let exe = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
-        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
-        let legacy_cmd = |ev: &str| command_for(exe, AgentId::Antigravity, ev);
-        let legacy_json = serde_json::to_string_pretty(&json!({
-            "ridge": {
-                "SessionStart": [{ "hooks": [{ "type": "command", "command": legacy_cmd("SessionStart"), "timeout": 10 }] }],
-                "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": legacy_cmd("UserPromptSubmit"), "timeout": 10 }] }],
-                "PreToolUse": [{ "matcher": "ask_question", "hooks": [{ "type": "command", "command": legacy_cmd("PreToolUse"), "timeout": 10 }] }],
-                "Stop": [{ "hooks": [{ "type": "command", "command": legacy_cmd("Stop"), "timeout": 10 }] }]
-            }
-        }))
-        .unwrap();
-        fs.write_string(&ag_path, &legacy_json).unwrap();
-
-        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
-        let upgraded = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        assert_eq!(upgraded.state, "installed");
-        let ag_val: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert!(ag_val["ridge"].get("UserPromptSubmit").is_none());
-        assert!(ag_val["ridge"]["SessionStart"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["SessionStart"][0].get("hooks").is_none());
-        assert!(ag_val["ridge"]["PreInvocation"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["PreInvocation"][0].get("hooks").is_none());
-        assert!(ag_val["ridge"]["Stop"][0]["command"].is_string());
-        assert!(ag_val["ridge"]["Stop"][0].get("hooks").is_none());
-        assert_eq!(ag_val["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
-        assert!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["command"].is_string());
-    }
-
-    #[test]
-    fn antigravity_preserves_user_disabled_ridge_group_across_sync_and_install() {
-        let fs = FakeFs::new();
-        let exe = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
-        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
-
-        // Case 1: User has disabled "ridge" group with their own hook and no Ridge hooks.
-        // status_for -> not_installed; sync_paths leaves it alone; explicit install_agent preserves
-        // "ridge.enabled: false" + user hook and installs Ridge hooks in "ridge-hooks".
-        fs.write_string(
-            &ag_path,
-            r#"{ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": "echo user-disabled" }] } }"#,
-        )
-        .unwrap();
-        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "not_installed");
+        // Both: start-up leaves it off; installing moves Ridge's out.
+        fs.put(
+            AgentId::Antigravity,
+            &json!({ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": "echo mine" }, { "type": "command", "command": ridge_stop }] } })
+                .to_string(),
+        );
+        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, HookState::NeedsUpdate);
         sync_paths(&fs, exe, false);
-        let after_sync1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(after_sync1["ridge"]["enabled"], false);
-        assert!(after_sync1.get("ridge-hooks").is_none());
+        assert!(fs.json(AgentId::Antigravity).get("ridge-hooks").is_none());
+        assert_eq!(install_agent(&fs, exe, AgentId::Antigravity, false).unwrap().state, HookState::Installed);
+        assert_eq!(fs.json(AgentId::Antigravity)["ridge"]["Stop"].as_array().unwrap().len(), 1);
 
-        let installed = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        assert_eq!(installed.state, "installed");
-        let val1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(val1["ridge"]["enabled"], false);
-        assert_eq!(val1["ridge"]["Stop"][0]["command"], "echo user-disabled");
-        assert_eq!(val1["ridge"]["Stop"].as_array().unwrap().len(), 1);
-        assert!(val1["ridge-hooks"]["SessionStart"][0]["command"].is_string());
-
-        uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
-        let after_uninst1: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(after_uninst1["ridge"]["enabled"], false);
-        assert_eq!(after_uninst1["ridge"]["Stop"][0]["command"], "echo user-disabled");
-        assert!(after_uninst1.get("ridge-hooks").is_none());
-
-        // Case 2: Disabled "ridge" group contains both user hook and Ridge hook.
-        // status_for -> needs_update; sync_paths does NOT re-enable on startup; explicit install
-        // moves Ridge hooks into "ridge-hooks" without touching "ridge.enabled: false" or user hook.
-        let ridge_stop = command_for(exe, AgentId::Antigravity, "Stop");
-        fs.write_string(
-            &ag_path,
-            &serde_json::to_string_pretty(&json!({
-                "ridge": {
-                    "enabled": false,
-                    "Stop": [
-                        { "type": "command", "command": "echo user-disabled" },
-                        { "type": "command", "command": ridge_stop, "timeout": 10 }
-                    ]
-                }
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
+        // Only Ridge's: start-up leaves it off; installing switches it on.
+        fs.put(AgentId::Antigravity, &json!({ "ridge": { "enabled": false, "Stop": [{ "type": "command", "command": ridge_stop }] } }).to_string());
         sync_paths(&fs, exe, false);
-        let after_sync2: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(after_sync2["ridge"]["enabled"], false);
-        assert!(after_sync2.get("ridge-hooks").is_none());
-
-        let installed2 = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        assert_eq!(installed2.state, "installed");
-        let val2: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(val2["ridge"]["enabled"], false);
-        assert_eq!(val2["ridge"]["Stop"].as_array().unwrap().len(), 1);
-        assert_eq!(val2["ridge"]["Stop"][0]["command"], "echo user-disabled");
-        assert!(val2["ridge-hooks"]["Stop"][0]["command"].is_string());
-
-        // Case 3: Disabled "ridge" group contains ONLY Ridge hooks (no user content).
-        // sync_paths does NOT re-enable on startup; explicit install re-enables "ridge" in place.
-        let _ = uninstall_agent(&fs, exe, AgentId::Antigravity).unwrap();
-        fs.write_string(
-            &ag_path,
-            &serde_json::to_string_pretty(&json!({
-                "ridge": {
-                    "enabled": false,
-                    "Stop": [{ "type": "command", "command": ridge_stop, "timeout": 10 }]
-                }
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
-        sync_paths(&fs, exe, false);
-        let after_sync3: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert_eq!(after_sync3["ridge"]["enabled"], false);
-
-        let installed3 = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
-        assert_eq!(installed3.state, "installed");
-        let val3: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
-        assert!(val3["ridge"].get("enabled").is_none());
+        assert_eq!(fs.json(AgentId::Antigravity)["ridge"]["enabled"], false);
+        assert_eq!(install_agent(&fs, exe, AgentId::Antigravity, false).unwrap().state, HookState::Installed);
+        assert!(fs.json(AgentId::Antigravity)["ridge"].get("enabled").is_none());
     }
 }

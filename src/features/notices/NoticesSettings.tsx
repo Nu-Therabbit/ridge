@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
-import { hooksInstaller, type AgentHookStatus } from "../../platform/services";
+import { hooksInstaller, type AgentHookStatus, type HookError, type HookErrorCode } from "../../platform/services";
 import { t } from "../../i18n";
 import { noticeSounds } from "../../lib/sound";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
@@ -197,6 +197,23 @@ export function NoticesSettings() {
   );
 }
 
+const HOOK_ERRORS: Record<HookErrorCode, () => string> = {
+  unknown_agent: () => t("Unknown agent"),
+  no_home: () => t("Home folder not found"),
+  read: () => t("The config file could not be read"),
+  invalid_json: () => t("The config file is not valid JSON"),
+  unexpected_shape: () => t("The config file holds something Ridge will not overwrite"),
+  disabled_group: () => t("Ridge's hook group in the config file is switched off"),
+  write: () => t("The config file could not be written"),
+};
+
+/** What an installer command failed with; `detail` is the system's or the parser's own words. */
+function hookErrorText(error: unknown): string {
+  const { code, detail } = (error ?? {}) as Partial<HookError>;
+  if (!code || !(code in HOOK_ERRORS)) return String(error);
+  return detail ? `${HOOK_ERRORS[code]()} (${detail})` : HOOK_ERRORS[code]();
+}
+
 function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<typeof sourceStatus.use> }) {
   const [agents, setAgents] = useState<AgentHookStatus[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -220,7 +237,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       await hooksInstaller.install(agent, n.codexApprovals);
       load(n.codexApprovals);
     } catch (e) {
-      setOpError(String(e));
+      setOpError(hookErrorText(e));
     } finally {
       setBusy(null);
     }
@@ -233,7 +250,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       await hooksInstaller.uninstall(agent);
       load(n.codexApprovals);
     } catch (e) {
-      setOpError(String(e));
+      setOpError(hookErrorText(e));
     } finally {
       setBusy(null);
     }
@@ -248,7 +265,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       try {
         await hooksInstaller.install("codex", codexApprovals);
       } catch (e) {
-        setOpError(String(e));
+        setOpError(hookErrorText(e));
       } finally {
         setBusy(null);
       }
@@ -274,7 +291,7 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
       <Row
         icon="check_circle"
         label={t("Codex approval prompts")}
-        hint={t("Allow approving or denying Codex tool commands on the notch (experimental). Trust hooks in Codex (/hooks or codex_hooks) so Codex runs hooks.json.")}
+        hint={t("Allow approving or denying Codex tool commands on the notch (experimental)")}
       >
         <Switch label={t("Codex approval prompts")} checked={n.codexApprovals} onChange={(v) => void toggleCodexApprovals(v)} />
       </Row>
@@ -282,14 +299,17 @@ function AgentHooksGroup({ n, status }: { n: NoticeSettings; status: ReturnType<
         const stateText =
           a.state === "installed" ? t("Installed")
           : a.state === "needs_update" ? t("Needs update")
-          : a.state === "error" ? (a.error || t("Error"))
+          : a.state === "error" ? (a.error ? hookErrorText(a.error) : t("Error"))
           : t("Not installed");
+        // Codex runs no hook it was not told to trust.
+        const trust = a.agent === "codex" && (a.state === "installed" || a.state === "needs_update");
+        const hint = [stateText, trust ? t("Trust the hooks in Codex with /hooks") : "", a.configPath].filter(Boolean).join(" · ");
         return (
           <Row
             key={a.agent}
             icon="extension"
             label={a.name}
-            hint={a.configPath ? `${stateText} · ${a.configPath}` : stateText}
+            hint={hint}
           >
             <div className="flex items-center gap-1.5">
               {a.state === "needs_update" && (

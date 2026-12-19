@@ -15,7 +15,6 @@ import {
   pruneStaleHookSessions,
   removeHookRequest,
   shouldDismissHookPop,
-  shouldHandBackHook,
   shouldSuppressHookNotice,
   type HookVisibility,
 } from "./hooks.ts";
@@ -82,16 +81,13 @@ test("parseHookEvent sanitizes fields and strips suggestions when shortened", ()
 
 test("visibility and hand-back rules cover lock, screen sharing, fullscreen, hidden, and hooks off", () => {
   assert.equal(canShowHookRequest(clearCtx), true);
-  assert.equal(shouldHandBackHook(clearCtx), false);
   assert.equal(shouldDismissHookPop(clearCtx), false);
 
   for (const key of ["windowHidden", "screenHide", "focusLine", "fullscreen", "presenting", "screenSharing", "locked"] as const) {
     assert.equal(canShowHookRequest({ ...clearCtx, [key]: true }), false, key);
-    assert.equal(shouldHandBackHook({ ...clearCtx, [key]: true }), true, key);
     assert.equal(shouldDismissHookPop({ ...clearCtx, [key]: true }), true, key);
   }
   assert.equal(canShowHookRequest({ ...clearCtx, hooksOn: false }), false);
-  assert.equal(shouldHandBackHook({ ...clearCtx, hooksOn: false }), true);
   assert.equal(shouldDismissHookPop({ ...clearCtx, hooksOn: false }), true);
 });
 

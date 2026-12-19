@@ -8,23 +8,7 @@ import { keyboardFocus } from "../../platform/native";
 import { Button, Empty, TextField } from "../../ui/controls";
 import type { HookAnswerItem } from "../../platform/services";
 import type { HookApproval, HookQuestion } from "./hooks";
-import { answerHook, hookRequests } from "./hooksStore";
-
-function agentLabel(agent: string): string {
-  switch (agent) {
-    case "claude-code":
-    case "claude":
-      return "Claude Code";
-    case "codex":
-      return "Codex";
-    case "antigravity":
-      return "Antigravity";
-    case "cursor":
-      return "Cursor";
-    default:
-      return agent || "Agent";
-  }
-}
+import { agentLabel, answerHook, hookRequests } from "./hooksStore";
 
 /** Open-notch interactive panel for approving, denying, or answering agent hook requests. */
 export function HookRequestView() {

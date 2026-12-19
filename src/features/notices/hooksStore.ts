@@ -1,6 +1,7 @@
 import { createStore } from "../../lib/store";
 import { focusMode } from "../../notch/focus";
 import { onSessionState } from "../../platform/native";
+import { t } from "../../i18n";
 import { noticeSource, windowShell, hooksInstaller, type HookAnswer, type HookIn } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { presentingNow, privacy } from "../privacy/store";
@@ -132,7 +133,8 @@ function receiveHook(raw: HookIn) {
   }
 
   if (parsed.kind === "notice") {
-    if (parsed.notice.sessionId && (parsed.notice.eventName === "Stop" || parsed.notice.eventName === "SubagentStop")) {
+    // A turn that failed is over too.
+    if (parsed.notice.sessionId && ["Stop", "SubagentStop", "StopFailure"].includes(parsed.notice.eventName)) {
       hookSessions.set((list) =>
         applyHookSession(
           list,
@@ -179,6 +181,23 @@ function enforceHandBack() {
   }
   if (shouldDismissHookPop(ctx)) {
     dismissHookPop();
+  }
+}
+
+/** The name an agent is shown by. */
+export function agentLabel(agent: string): string {
+  switch (agent) {
+    case "claude-code":
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex";
+    case "antigravity":
+      return "Antigravity";
+    case "cursor":
+      return "Cursor";
+    default:
+      return agent || t("Agent");
   }
 }
 

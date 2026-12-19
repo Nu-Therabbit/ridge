@@ -54,6 +54,7 @@ mod notch_strip;
 mod notice_sound;
 #[cfg(windows)]
 mod notices;
+mod hook_agent;
 mod hook_installer;
 mod notify_wire;
 #[cfg(windows)]
@@ -137,6 +138,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 const SETTINGS_DENIED: &[&str] = &[
     "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
+    "hooks_sync_paths",
     "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
@@ -1243,6 +1245,11 @@ mod tests {
         // Only the notch decides for an agent.
         assert!(ok("notch", "notices_hook_answer") && !ok("settings", "notices_hook_answer") && !ok("taskbar", "notices_hook_answer"));
         assert!(ok("notch", "notices_hook_ack") && !ok("settings", "notices_hook_ack") && !ok("taskbar", "notices_hook_ack"));
+        // Settings installs and removes agent hooks; keeping them on this copy's path at start-up is the notch's.
+        for command in ["hooks_installer_status", "hooks_install", "hooks_uninstall"] {
+            assert!(ok("notch", command) && ok("settings", command) && !ok("taskbar", command), "{command}");
+        }
+        assert!(ok("notch", "hooks_sync_paths") && !ok("settings", "hooks_sync_paths") && !ok("taskbar", "hooks_sync_paths"));
         assert!(ok("taskbar", "notices_open_app") && ok("taskbar", "notices_copy_code") && !ok("taskbar", "notices_remove_windows"));
         // The detached timer window is the notch's: the bar's Timer shows no button for it.
         assert!(!ok("taskbar", "timer_window_open") && !ok("taskbar", "timer_window_close"));
