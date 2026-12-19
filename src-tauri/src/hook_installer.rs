@@ -166,7 +166,7 @@ fn events_for(agent: AgentId, codex_approvals: bool) -> Vec<EventSpec> {
         }
         AgentId::Antigravity => vec![
             EventSpec { event: "SessionStart", matcher: None, timeout: SHORT_TIMEOUT_SECS },
-            EventSpec { event: "UserPromptSubmit", matcher: None, timeout: SHORT_TIMEOUT_SECS },
+            EventSpec { event: "PreInvocation", matcher: None, timeout: SHORT_TIMEOUT_SECS },
             EventSpec { event: "PreToolUse", matcher: Some("ask_question"), timeout: SHORT_TIMEOUT_SECS },
             EventSpec { event: "Stop", matcher: None, timeout: SHORT_TIMEOUT_SECS },
         ],
@@ -439,38 +439,58 @@ fn check_antigravity(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool,
         return (false, false);
     };
     let mut found_any = false;
+    let mut has_stale_or_wrong_shape = false;
     let mut matched = 0usize;
-    for arr in ridge.values().filter_map(Value::as_array) {
-        for group in arr {
-            if let Some(inner) = group.get("hooks").and_then(Value::as_array) {
+
+    for (ev_name, val) in ridge {
+        let Some(arr) = val.as_array() else { continue };
+        let spec = expected.iter().find(|s| s.event == ev_name);
+        for item in arr {
+            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
+                found_any = true;
+                match spec {
+                    Some(s) if s.matcher.is_none() => {}
+                    _ => has_stale_or_wrong_shape = true,
+                }
+            }
+            if let Some(inner) = item.get("hooks").and_then(Value::as_array) {
                 if inner.iter().any(|h| entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity))) {
                     found_any = true;
+                    match spec {
+                        Some(s) if s.matcher.is_some() => {}
+                        _ => has_stale_or_wrong_shape = true,
+                    }
                 }
             }
         }
     }
+
     for spec in expected {
         let want_cmd = command_for(exe, AgentId::Antigravity, spec.event);
-        let ok = ridge.get(spec.event).and_then(Value::as_array).is_some_and(|groups| {
-            groups.iter().any(|group| {
-                let matcher_ok = match spec.matcher {
-                    Some(m) => group.get("matcher").and_then(Value::as_str) == Some(m),
-                    None => true,
-                };
-                matcher_ok
-                    && group.get("hooks").and_then(Value::as_array).is_some_and(|arr| {
-                        arr.iter().any(|h| {
-                            entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
-                                && h.get("enabled").and_then(Value::as_bool) != Some(false)
+        let ok = ridge.get(spec.event).and_then(Value::as_array).is_some_and(|arr| {
+            if let Some(m) = spec.matcher {
+                arr.iter().any(|group| {
+                    group.get("matcher").and_then(Value::as_str) == Some(m)
+                        && group.get("hooks").and_then(Value::as_array).is_some_and(|inner| {
+                            inner.iter().any(|h| {
+                                entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
+                                    && h.get("enabled").and_then(Value::as_bool) != Some(false)
+                            })
                         })
-                    })
-            })
+                })
+            } else {
+                arr.iter().any(|h| {
+                    h.get("hooks").is_none()
+                        && entry_command(h).is_some_and(|c| c.eq_ignore_ascii_case(&want_cmd))
+                        && h.get("enabled").and_then(Value::as_bool) != Some(false)
+                })
+            }
         });
         if ok {
             matched += 1;
         }
     }
-    (found_any, found_any && matched == expected.len())
+    (found_any, found_any && !has_stale_or_wrong_shape && matched == expected.len())
 }
 
 fn check_cursor(root: &Value, exe: &Path, expected: &[EventSpec]) -> (bool, bool) {
@@ -519,6 +539,35 @@ fn strip_nested_ridge(hooks: &mut Map<String, Value>, agent: AgentId) -> bool {
         });
         if groups.is_empty() {
             hooks.remove(&key);
+        }
+    }
+    removed
+}
+
+fn strip_antigravity_ridge(ridge: &mut Map<String, Value>) -> bool {
+    let mut removed = false;
+    let keys: Vec<String> = ridge.keys().cloned().collect();
+    for key in keys {
+        let Some(arr) = ridge.get_mut(&key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        arr.retain_mut(|item| {
+            if entry_command(item).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)) {
+                removed = true;
+                return false;
+            }
+            if let Some(inner) = item.get_mut("hooks").and_then(Value::as_array_mut) {
+                let before = inner.len();
+                inner.retain(|h| !entry_command(h).is_some_and(|c| is_ridge_command(c, AgentId::Antigravity)));
+                if inner.len() != before {
+                    removed = true;
+                }
+                return !inner.is_empty();
+            }
+            true
+        });
+        if arr.is_empty() {
+            ridge.remove(&key);
         }
     }
     removed
@@ -582,21 +631,24 @@ pub fn install_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approv
                 root_obj.insert("ridge".into(), Value::Object(Map::new()));
             }
             let ridge = root_obj.get_mut("ridge").and_then(Value::as_object_mut).unwrap();
-            strip_nested_ridge(ridge, AgentId::Antigravity);
+            strip_antigravity_ridge(ridge);
             for spec in &specs {
                 let entry = json!({
                     "type": "command",
                     "command": command_for(exe, AgentId::Antigravity, spec.event),
                     "timeout": spec.timeout,
                 });
-                let mut group = Map::new();
-                if let Some(m) = spec.matcher {
-                    group.insert("matcher".into(), Value::String(m.into()));
-                }
-                group.insert("hooks".into(), Value::Array(vec![entry]));
+                let item = if let Some(m) = spec.matcher {
+                    json!({
+                        "matcher": m,
+                        "hooks": [entry],
+                    })
+                } else {
+                    entry
+                };
                 let arr = ridge.entry(spec.event).or_insert_with(|| Value::Array(Vec::new()));
                 if let Some(list) = arr.as_array_mut() {
-                    list.push(Value::Object(group));
+                    list.push(item);
                 }
             }
         }
@@ -647,7 +699,7 @@ pub fn uninstall_agent(fs: &dyn ConfigFs, exe: &Path, agent: AgentId) -> Result<
         }
         AgentId::Antigravity => {
             if let Some(ridge) = root_obj.get_mut("ridge").and_then(Value::as_object_mut) {
-                changed = strip_nested_ridge(ridge, AgentId::Antigravity);
+                changed = strip_antigravity_ridge(ridge);
                 if ridge.is_empty() {
                     root_obj.remove("ridge");
                 }
@@ -811,13 +863,23 @@ mod tests {
         let claude_val: Value = serde_json::from_str(&claude_text).unwrap();
         assert_eq!(claude_val["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 1800);
 
-        // Antigravity preserved customTool and uses nested hooks schema with ask_question matcher.
+        // Antigravity preserved customTool, uses flat handlers for SessionStart/PreInvocation/Stop,
+        // and nested hooks with ask_question matcher for PreToolUse.
         let ag_val: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
         assert_eq!(ag_val["customTool"]["enabled"], true);
+        assert!(ag_val["ridge"].get("UserPromptSubmit").is_none());
+        assert_eq!(ag_val["ridge"]["SessionStart"][0]["type"], "command");
+        assert!(ag_val["ridge"]["SessionStart"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["SessionStart"][0].get("hooks").is_none());
+        assert!(ag_val["ridge"]["SessionStart"][0].get("matcher").is_none());
+        assert_eq!(ag_val["ridge"]["PreInvocation"][0]["type"], "command");
+        assert!(ag_val["ridge"]["PreInvocation"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["PreInvocation"][0].get("hooks").is_none());
+        assert_eq!(ag_val["ridge"]["Stop"][0]["type"], "command");
+        assert!(ag_val["ridge"]["Stop"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["Stop"][0].get("hooks").is_none());
         assert_eq!(ag_val["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
         assert_eq!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["type"], "command");
-        assert_eq!(ag_val["ridge"]["SessionStart"][0]["hooks"][0]["type"], "command");
-        assert!(ag_val["ridge"]["SessionStart"][0].get("matcher").is_none());
         assert!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0].get("enabled").is_none());
 
         // Cursor preserved user stop hook and uses PowerShell call operator `& '...'`.
@@ -913,11 +975,7 @@ mod tests {
   "ridge": {
     "description": "my custom ridge hooks",
     "Stop": [
-      {
-        "hooks": [
-          { "type": "command", "command": "echo user-ridge-stop" }
-        ]
-      }
+      { "type": "command", "command": "echo user-ridge-stop" }
     ]
   }
 }
@@ -931,5 +989,37 @@ mod tests {
         let ag_removed: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
         assert_eq!(ag_removed["ridge"]["description"], "my custom ridge hooks");
         assert_eq!(ag_removed["ridge"]["Stop"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn antigravity_legacy_nested_and_user_prompt_submit_upgrades_to_flat_pre_invocation() {
+        let fs = FakeFs::new();
+        let exe = Path::new(r"C:\Apps\Ridge\ridge-notify.exe");
+        let ag_path = AgentId::Antigravity.config_path(&fs).unwrap();
+        let legacy_cmd = |ev: &str| command_for(exe, AgentId::Antigravity, ev);
+        let legacy_json = serde_json::to_string_pretty(&json!({
+            "ridge": {
+                "SessionStart": [{ "hooks": [{ "type": "command", "command": legacy_cmd("SessionStart"), "timeout": 10 }] }],
+                "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": legacy_cmd("UserPromptSubmit"), "timeout": 10 }] }],
+                "PreToolUse": [{ "matcher": "ask_question", "hooks": [{ "type": "command", "command": legacy_cmd("PreToolUse"), "timeout": 10 }] }],
+                "Stop": [{ "hooks": [{ "type": "command", "command": legacy_cmd("Stop"), "timeout": 10 }] }]
+            }
+        }))
+        .unwrap();
+        fs.write_string(&ag_path, &legacy_json).unwrap();
+
+        assert_eq!(status_for(&fs, exe, AgentId::Antigravity, false).state, "needs_update");
+        let upgraded = install_agent(&fs, exe, AgentId::Antigravity, false).unwrap();
+        assert_eq!(upgraded.state, "installed");
+        let ag_val: Value = serde_json::from_str(&fs.read_to_string(&ag_path).unwrap()).unwrap();
+        assert!(ag_val["ridge"].get("UserPromptSubmit").is_none());
+        assert!(ag_val["ridge"]["SessionStart"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["SessionStart"][0].get("hooks").is_none());
+        assert!(ag_val["ridge"]["PreInvocation"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["PreInvocation"][0].get("hooks").is_none());
+        assert!(ag_val["ridge"]["Stop"][0]["command"].is_string());
+        assert!(ag_val["ridge"]["Stop"][0].get("hooks").is_none());
+        assert_eq!(ag_val["ridge"]["PreToolUse"][0]["matcher"], "ask_question");
+        assert!(ag_val["ridge"]["PreToolUse"][0]["hooks"][0]["command"].is_string());
     }
 }
