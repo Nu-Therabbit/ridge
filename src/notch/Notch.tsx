@@ -535,7 +535,11 @@ export function Notch() {
   // the bar moves with nearly every pointer move, and each new zone would be a new session; one for where it ends, on release.
   const bar = barRect.use();
   const resizing = useResizing();
-  const at = { mid: view.width / 2 + (isNative ? 0 : drag.offset * viewZoom()), zoom: viewZoom(), dpr: view.dpr };
+  // WebView2 can briefly report the wrong width during a DPI change. Let the viewport centre the notch again
+  // as soon as it catches up, or when the handoff ends if the window was clamped.
+  const requested = view.dpiHandoff && edge === "top" ? windowLength(drag.dock) : undefined;
+  const handoffWidth = requested !== view.width ? requested : undefined;
+  const at = { mid: (handoffWidth ?? view.width) / 2 + (isNative ? 0 : drag.offset * viewZoom()), zoom: viewZoom(), dpr: view.dpr };
   // The panel heights of the tools on the bar, shortest and tallest, the one open as it is now: the zone holds the bar for each (#155).
   const heights = [...visible, settingsTab].map((tool) => (tool.id === tab.id ? own.h : sizeFor(tool.size, behavior.sizes[tool.id], monitorMetrics().height).h));
   const need = liveAllowed && status === "closed" ? liveNeed(reach, top, surface === "capsule", at) : dockLive && !resizing ? dockNeed(bar, top, at, [Math.min(...heights), Math.max(...heights)]) : null;
@@ -643,6 +647,7 @@ export function Notch() {
         opacity: bare ? 0 : focus && !line ? 0.5 : 1,
         transform: frame ? [frame, slide].filter(Boolean).join(" ") : slide,
         ...(frame && { right: "auto", width: isNative ? windowLength(drag.dock) : side ? viewH : viewW, transformOrigin: "0 0" }),
+        ...(handoffWidth !== undefined && { right: "auto", width: handoffWidth }),
         // In the browser the layer stands in for the window Rust zooms natively.
         ...(!isNative && behavior.scale !== 100 && { zoom: behavior.scale / 100 }),
       }}
@@ -1454,13 +1459,14 @@ function useNativeBridge(
     const offTop = top.on("change", () => frame.postRender(report));
     // A window that grows or shrinks moves the centred zone without resizing it, which the observer doesn't see either. A new page
     // scale can be Windows' Text size, which Rust has to read again to size the window and the hit test with it (issue #61).
-    let dpr = viewMetrics.get().dpr;
+    let previous = viewMetrics.get();
     const offMetrics = viewMetrics.subscribe(() => {
-      if (viewMetrics.get().dpr !== dpr) {
-        dpr = viewMetrics.get().dpr;
-        display.rescale();
-      }
-      report();
+      const next = viewMetrics.get();
+      if (next.dpr !== previous.dpr) display.rescale();
+      // Measure after React has applied or removed the temporary width, even if the hit zone itself never resized.
+      if (next.dpiHandoff || previous.dpiHandoff) frame.postRender(report);
+      else report();
+      previous = next;
     });
 
     const offHover = onNativeHover((inside) => (inside ? onEnter() : onLeave()));
