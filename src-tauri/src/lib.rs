@@ -494,6 +494,7 @@ pub fn run() {
             display::display_rescale,
             display::display_screen,
             display::display_fullscreen,
+            display::display_fullscreen_any,
             display::display_raise,
             display::display_alert,
             display::display_island,

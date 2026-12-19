@@ -3,6 +3,7 @@ import { ArrowLineUp, Plus, X } from "../../ui/iconset";
 import { isLinux, isMac, noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
+import { gamingKeepsVisible } from "../system/gamingRules";
 import { tabs, settingsTab, findTab, type NotchTab } from "../../notch/tabs";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
@@ -46,7 +47,7 @@ export function WindowSettings() {
 function Rules() {
   const s = settings.use();
   const r = s.behavior.rules;
-  const gaming = s.gaming.mode !== "off";
+  const gaming = gamingKeepsVisible(s.gaming.mode, s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor);
   return (
     <Group title={noWinApis ? undefined : t("Wenn ein Fenster den Bildschirm füllt")} id="settings-window">
       {/* The window watcher behind the rules is Windows only. */}

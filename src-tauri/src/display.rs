@@ -93,6 +93,8 @@ pub struct DisplayState {
     behavior: AtomicU8,
     /// An app covers the notch's monitor in fullscreen right now, for `display_fullscreen`.
     fullscreen: AtomicBool,
+    /// An app covers any monitor in fullscreen right now, for `display_fullscreen_any`.
+    fullscreen_any: AtomicBool,
     /// The monitors (HMONITOR) of other screens whose mirrors (and floating timer) hide: where a window on that screen calls for hiding or the line, or also when "same" behaviour is chosen and the notch's own monitor does.
     pub(crate) mirror_block: Mutex<Vec<isize>>,
     /// A window on the floating timer's monitor calls for the line or hiding, so the timer hides like the notch.
@@ -388,6 +390,12 @@ pub fn display_screen(state: State<'_, DisplayState>) -> &'static str {
 #[tauri::command]
 pub fn display_fullscreen(state: State<'_, DisplayState>) -> bool {
     state.fullscreen.load(Ordering::Relaxed)
+}
+
+/// Whether an app covers any monitor in fullscreen right now (for multi-monitor gaming mode placement).
+#[tauri::command]
+pub fn display_fullscreen_any(state: State<'_, DisplayState>) -> bool {
+    state.fullscreen_any.load(Ordering::Relaxed)
 }
 
 /// Whether the notch is hidden: by the hotkey, which wins, or by a "hide" rule or the notch off (#137), which give way while it is
@@ -892,6 +900,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
     thread::spawn(move || {
         let Ok(own) = window.hwnd() else { return };
         let mut last_fullscreen = false;
+        let mut last_fullscreen_any = false;
         let mut last_behavior: Option<Behavior> = None;
         let mut last_foreground = HWND::default();
         // The window the rules read (`ruled_front`).
@@ -926,6 +935,15 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 last_fullscreen = fullscreen;
                 state.fullscreen.store(fullscreen, Ordering::Relaxed);
                 let _ = app.emit("notch://fullscreen", fullscreen);
+            }
+            let ruled_mon = unsafe { MonitorFromWindow(ruled, MONITOR_DEFAULTTONEAREST) };
+            let fullscreen_any = fullscreen
+                || (ruled_mon != monitor
+                    && fills(ruled, ruled_mon, unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)));
+            if fullscreen_any != last_fullscreen_any {
+                last_fullscreen_any = fullscreen_any;
+                state.fullscreen_any.store(fullscreen_any, Ordering::Relaxed);
+                let _ = app.emit("notch://fullscreen-any", fullscreen_any);
             }
             // Each bar hides over a full-screen app in front of its own monitor, whatever the notch's rules say.
             crate::taskbar::front::poll(&app, foreground, ruled);

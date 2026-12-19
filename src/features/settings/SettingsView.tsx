@@ -1461,7 +1461,7 @@ function Display() {
               label={t("Gaming-Modus")}
               size="sm"
               value={s.gaming.mode}
-              onChange={(mode) => updateSettings({ gaming: { mode } })}
+              onChange={(mode) => updateSettings((cur) => ({ gaming: { ...cur.gaming, mode } }))}
               options={[
                 { value: "off", label: t("Aus") },
                 { value: "fullscreen", label: t("Bei Vollbild") },
@@ -1469,6 +1469,26 @@ function Display() {
               ]}
             />
           </Row>
+          {s.gaming.mode === "fullscreen" && d.monitorMode !== "all" && (monitors.length > 1 || s.gaming.monitor !== "fullscreen") && (
+            <Row
+              icon="desktop_windows"
+              label={t("FPS-Anzeige auf")}
+              hint={t("Wählt bei mehreren Bildschirmen, ob der Gaming-Modus auf dem Vollbild-Monitor, dem anderen oder beiden erscheint")}
+            >
+              <Segmented
+                id="gaming-monitor"
+                label={t("FPS-Anzeige auf")}
+                size="sm"
+                value={s.gaming.monitor}
+                onChange={(monitor) => updateSettings((cur) => ({ gaming: { ...cur.gaming, monitor } }))}
+                options={[
+                  { value: "fullscreen", label: t("Vollbild-Monitor") },
+                  { value: "other", label: t("Anderer Monitor") },
+                  { value: "both", label: t("Beide") },
+                ]}
+              />
+            </Row>
+          )}
           {fpsError === "no-admin" && <FpsUnlockRow />}
           {fpsError === "relogin" && (
             <Row icon="speed" label={t("FPS freischalten")} hint={t("Fertig: einmal ab- und wieder anmelden, dann laufen die FPS")}>
