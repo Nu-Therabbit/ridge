@@ -172,9 +172,17 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
 
     let bt_count = merged.len();
     for hid_dev in seam.read_hid_devices() {
-        let dup_bt = merged[..bt_count].iter().any(|r| same_hid_device(r, &hid_dev));
-        let dup_hid = merged[bt_count..].iter().any(|r| r.key == hid_dev.key);
-        if dup_bt || dup_hid {
+        if let Some(bt) = merged[..bt_count].iter_mut().find(|r| same_hid_device(r, &hid_dev)) {
+            bt.connected = bt.connected || hid_dev.connected;
+            if bt.battery.is_none() {
+                bt.battery = hid_dev.battery;
+            }
+            if bt.charging.is_none() {
+                bt.charging = hid_dev.charging;
+            }
+            continue;
+        }
+        if merged[bt_count..].iter().any(|r| r.key == hid_dev.key) {
             continue;
         }
         merged.push(hid_dev);
@@ -724,5 +732,94 @@ mod tests {
         assert!(list.iter().any(|d| d.battery == Some(55)));
         assert!(list.iter().any(|d| d.battery == Some(75)));
         assert!(list.iter().any(|d| d.battery == Some(90)));
+    }
+
+    #[test]
+    fn disconnected_bt_merges_connected_hid_battery_when_container_matches() {
+        struct MixedSeam {
+            nodes: Vec<PairedNode>,
+            hid: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for MixedSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.nodes.clone()
+            }
+            fn read_devnode_battery(&self, _a: &str, _c: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _id: &str, _a: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hid_devices(&self) -> Vec<DeviceReading> {
+                self.hid.clone()
+            }
+        }
+
+        let bt_node = node("le-1", "Viper V3 Pro", "aa:bb:cc:dd:ee:ff", Some(10), false, true);
+        let hid_dev = DeviceReading {
+            key: "hid:1532:00b9:serial1".into(),
+            id: "\\\\?\\hid#vid_1532&pid_00b9#1".into(),
+            name: "Viper V3 Pro".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: Some(10u128.to_be_bytes()),
+            connected: true,
+            battery: Some(80),
+            charging: Some(true),
+            ..Default::default()
+        };
+
+        let list = merge_and_read(&MixedSeam {
+            nodes: vec![bt_node],
+            hid: vec![hid_dev],
+        });
+        assert_eq!(list.len(), 1);
+        assert!(list[0].connected);
+        assert_eq!(list[0].battery, Some(80));
+        assert_eq!(list[0].charging, Some(true));
+    }
+
+    #[test]
+    fn multi_device_hid_receiver_sharing_container_tracks_notices_independently() {
+        let shared_container = Some(20u128.to_be_bytes());
+        let make_mouse = |battery: u8| DeviceReading {
+            key: "hid:046d:c547:recv:slot:1".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#1".into(),
+            name: "G Pro X Superlight".into(),
+            categories: vec!["Input.Mouse".into()],
+            container: shared_container,
+            connected: true,
+            battery: Some(battery),
+            charging: Some(false),
+            ..Default::default()
+        };
+        let make_kbd = |battery: u8| DeviceReading {
+            key: "hid:046d:c547:recv:slot:2".into(),
+            id: "\\\\?\\hid#vid_046d&pid_c547#1#2".into(),
+            name: "MX Keys".into(),
+            categories: vec!["Input.Keyboard".into()],
+            container: shared_container,
+            connected: true,
+            battery: Some(battery),
+            charging: Some(false),
+            ..Default::default()
+        };
+
+        let mut tracker = DeviceNoticeTracker::default();
+        // Initial seed is silent.
+        assert!(tracker.update(&[make_mouse(60), make_kbd(80)]).is_empty());
+        // Second poll with both devices present must NOT emit spurious Connect notice.
+        assert!(tracker.update(&[make_mouse(60), make_kbd(80)]).is_empty());
+
+        // Dropping mouse to 15% emits Warning ONLY for Mouse.
+        let warn = tracker.update(&[make_mouse(15), make_kbd(80)]);
+        assert_eq!(warn.len(), 1);
+        assert_eq!(warn[0].name, "G Pro X Superlight");
+        assert_eq!(warn[0].reason, NoticeReason::Warning);
+
+        // Disconnecting Keyboard emits Disconnect ONLY for Keyboard.
+        let disc = tracker.update(&[make_mouse(15)]);
+        assert_eq!(disc.len(), 1);
+        assert_eq!(disc[0].name, "MX Keys");
+        assert_eq!(disc[0].reason, NoticeReason::Disconnect);
     }
 }

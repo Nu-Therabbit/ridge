@@ -55,6 +55,12 @@ impl TrackedDevice {
     }
 
     fn matches(&self, d: &DeviceReading) -> bool {
+        if self.key == d.key {
+            return true;
+        }
+        if self.key.starts_with("hid:") && d.key.starts_with("hid:") {
+            return false;
+        }
         if self.container.is_some() && self.container == d.container {
             return true;
         }
@@ -66,7 +72,7 @@ impl TrackedDevice {
                 return true;
             }
         }
-        self.key == d.key
+        false
     }
 
     fn absorb_identity(&mut self, d: &DeviceReading) {

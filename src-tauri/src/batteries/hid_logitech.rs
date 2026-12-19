@@ -161,7 +161,7 @@ pub fn read_collection(col: &HidCollectionInfo, io: &dyn HidIo) -> Vec<DeviceRea
                 id: format!("{}#{slot}", col.path),
                 name,
                 categories,
-                container: col.container,
+                container: if is_receiver { None } else { col.container },
                 connected: true,
                 battery: Some(level),
                 charging: Some(charging),
@@ -198,5 +198,64 @@ mod tests {
         assert_eq!(voltage_to_percent(4200), 100);
         assert_eq!(voltage_to_percent(3807), 50);
         assert_eq!(voltage_to_percent(3300), 0);
+    }
+
+    #[test]
+    fn receiver_slots_omit_dongle_container_while_direct_devices_keep_it() {
+        struct FakeLogiIo;
+        impl HidIo for FakeLogiIo {
+            fn list_collections(&self) -> Vec<HidCollectionInfo> {
+                Vec::new()
+            }
+            fn read_feature(&self, _path: &str, _report_id: u8, _len: usize) -> Option<Vec<u8>> {
+                None
+            }
+            fn exchange_report(&self, _path: &str, request: &[u8], _expected_len: usize, _timeout_ms: u32) -> Option<Vec<u8>> {
+                let slot = request[1];
+                if slot != 1 && slot != 0xFF {
+                    return None;
+                }
+                let mut rep = vec![0u8; LONG_LEN];
+                rep[0] = LONG_REPORT;
+                rep[1] = slot;
+                if request[2] == 0 {
+                    rep[2] = 0;
+                    rep[3] = SOFTWARE_ID;
+                    rep[4] = 5;
+                } else {
+                    rep[2] = 5;
+                    rep[3] = 0x10 | SOFTWARE_ID;
+                    rep[4] = 80;
+                    rep[6] = 0;
+                }
+                Some(rep)
+            }
+        }
+
+        let mut recv_col = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_046d&pid_c547#7&1&0&0000#{4d1e55b2}".into(),
+            vendor_id: VENDOR_ID,
+            product_id: 0xC547,
+            usage_page: 0xFF00,
+            container: Some(99u128.to_be_bytes()),
+            ..Default::default()
+        };
+        recv_col.output_ids.insert(LONG_REPORT);
+        let recv_readings = read_collection(&recv_col, &FakeLogiIo);
+        assert_eq!(recv_readings.len(), 1);
+        assert_eq!(recv_readings[0].container, None);
+
+        let mut direct_col = HidCollectionInfo {
+            path: "\\\\?\\hid#vid_046d&pid_c094#7&2&0&0000#{4d1e55b2}".into(),
+            vendor_id: VENDOR_ID,
+            product_id: 0xC094,
+            usage_page: 0xFF00,
+            container: Some(99u128.to_be_bytes()),
+            ..Default::default()
+        };
+        direct_col.output_ids.insert(LONG_REPORT);
+        let direct_readings = read_collection(&direct_col, &FakeLogiIo);
+        assert_eq!(direct_readings.len(), 1);
+        assert_eq!(direct_readings[0].container, Some(99u128.to_be_bytes()));
     }
 }

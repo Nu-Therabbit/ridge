@@ -159,13 +159,6 @@ fn insert_reading(by_key: &mut HashMap<String, DeviceReading>, reading: DeviceRe
         .or_insert(reading);
 }
 
-fn with_container(mut reading: DeviceReading, col: &HidCollectionInfo) -> DeviceReading {
-    if reading.container.is_none() {
-        reading.container = col.container;
-    }
-    reading
-}
-
 /// Reads battery status across all supported HID / 2.4 GHz collections via `io`.
 pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
     let collections = io.list_collections();
@@ -178,27 +171,27 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
         match col.vendor_id {
             hid_logitech::VENDOR_ID => {
                 for r in hid_logitech::read_collection(col, io) {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
             hid_razer::VENDOR_ID => {
                 if let Some(r) = hid_razer::read_collection(col, io) {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
             hid_corsair::VENDOR_ID => {
                 if let Some(r) = hid_corsair::read_collection(col, io) {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
             hid_steelseries::VENDOR_ID => {
                 if let Some(r) = hid_steelseries::read_collection(col, io) {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
             hid_hyperx::VENDOR_ID_KINGSTON | hid_hyperx::VENDOR_ID_HP => {
                 if let Some(r) = hid_hyperx::read_collection(col, io) {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
             _ => {}
@@ -208,7 +201,7 @@ pub fn read_all_hid(io: &dyn HidIo) -> Vec<DeviceReading> {
                 let already_same_instance = by_key.contains_key(&r.key)
                     || by_key.values().any(|e| group_key_from_path(&e.id) == col.group_key());
                 if !already_same_instance {
-                    insert_reading(&mut by_key, with_container(r, col));
+                    insert_reading(&mut by_key, r);
                 }
             }
         }
@@ -800,10 +793,60 @@ mod tests {
         assert_ne!(list[0].key, list[1].key);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn hid_io_uses_overlapped_ioctls_without_detached_threads() {
-        let src = include_str!("hid.rs");
-        let forbidden = concat!("thread::", "spawn");
-        assert!(!src.contains(forbidden), "HID I/O must use overlapped CancelIoEx, not detached threads");
+    fn overlapped_read_times_out_and_cancels_cleanly() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+        };
+        use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT};
+
+        let pipe_name = format!(
+            r"\\.\pipe\ridge-hid-overlapped-test-{}",
+            std::process::id()
+        );
+        let wide: Vec<u16> = std::ffi::OsStr::new(&pipe_name).encode_wide().chain(Some(0)).collect();
+        let server = unsafe {
+            CreateNamedPipeW(
+                PCWSTR(wide.as_ptr()),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                1,
+                64,
+                64,
+                0,
+                None,
+            )
+        };
+        assert!(!server.is_invalid());
+
+        let client = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                GENERIC_READ.0 | GENERIC_WRITE.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                None,
+            )
+        }
+        .unwrap();
+
+        let mut buf = [0u8; 32];
+        let start = std::time::Instant::now();
+        let res = WinHidIo::read_overlapped(client, &mut buf, 40);
+        let elapsed = start.elapsed();
+
+        unsafe {
+            let _ = CloseHandle(client);
+            let _ = CloseHandle(server);
+        }
+
+        assert_eq!(res, None);
+        assert!(elapsed < std::time::Duration::from_millis(500), "overlapped timeout took {elapsed:?}");
     }
 }
