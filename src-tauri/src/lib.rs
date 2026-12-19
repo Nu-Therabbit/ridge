@@ -747,6 +747,9 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            if let Ok(dir) = crate::portable::app_data_dir(app.handle()) {
+                batteries::init_pace(dir);
+            }
             shell::init(app);
             let window = portable::create_window(app)?;
             // Setup runs on the main thread, so this is in place before the first show.

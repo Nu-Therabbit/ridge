@@ -74,6 +74,8 @@ export interface BtDevice {
   connected: boolean;
   battery: number | null;
   charging?: boolean | null;
+  timeLeftMins?: number | null;
+  timeToFullMins?: number | null;
 }
 
 /** What the Bluetooth page shows in place of its rows, or "list" when it lists them. */
@@ -87,10 +89,28 @@ export function btView(on: boolean | null, devices: BtDevice[] | null, failed: b
   return devices.length ? "list" : "empty";
 }
 
-/** A device's caption as a t() key and its params: connected, with the battery when Windows has it; a paired one has none. */
-export function btLine(d: BtDevice): [string, Record<string, number>?] | null {
+export function formatBatteryTime(mins: number): string {
+  const m = Math.max(1, Math.round(mins));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  if (h < 24) return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  const remH = h % 24;
+  return remH > 0 ? `${d}d ${remH}h` : `${d}d`;
+}
+
+/** A device's caption as a t() key and its params: connected, with the battery and optional time estimate when available. */
+export function btLine(d: BtDevice): [string, Record<string, string | number>?] | null {
   if (!d.connected) return null;
-  return d.battery === null ? ["Verbunden"] : ["Verbunden · {p} %", { p: d.battery }];
+  if (d.battery === null) return ["Verbunden"];
+  if (d.timeToFullMins != null && d.timeToFullMins > 0) {
+    return ["Connected · {p}% · ~{time} to full", { p: d.battery, time: formatBatteryTime(d.timeToFullMins) }];
+  }
+  if (d.timeLeftMins != null && d.timeLeftMins > 0) {
+    return ["Connected · {p}% · ~{time} left", { p: d.battery, time: formatBatteryTime(d.timeLeftMins) }];
+  }
+  return ["Verbunden · {p} %", { p: d.battery }];
 }
 
 /** The rows the page asks room for: one per device, one for a line. */

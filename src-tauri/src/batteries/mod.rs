@@ -16,6 +16,10 @@ pub mod hid_steelseries;
 #[cfg(windows)]
 pub mod hid_win;
 pub mod notices;
+pub mod pace;
+
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 
 use ble::{parse_gatt_report, BleBatteryReport};
 use bluetooth::{normalize_mac, DevNodeBattery};
@@ -45,6 +49,8 @@ pub struct DeviceReading {
     pub connected: bool,
     pub battery: Option<u8>,
     pub charging: Option<bool>,
+    pub time_left_mins: Option<u32>,
+    pub time_to_full_mins: Option<u32>,
 }
 
 /// Edge seam for device I/O so tests can supply fake paired nodes, DevNode readings, and BLE GATT reports.
@@ -133,6 +139,8 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             connected: node.connected,
             battery,
             charging,
+            time_left_mins: None,
+            time_to_full_mins: None,
         };
 
         if let Some(existing) = merged.iter_mut().find(|r| same_device(r, &node)) {
@@ -263,10 +271,37 @@ impl DeviceSeam for WinDeviceSeam {
     }
 }
 
+static PACE: OnceLock<Mutex<(pace::DeviceBatteryPace, Option<pace::PaceStore>)>> = OnceLock::new();
+
+pub fn init_pace(data_dir: PathBuf) {
+    let store = pace::PaceStore::new(data_dir);
+    let mut engine = pace::DeviceBatteryPace::default();
+    let json = store.read();
+    engine.load(json.as_deref(), crate::now_ms() as i64);
+    let _ = PACE.set(Mutex::new((engine, Some(store))));
+}
+
+pub fn enrich_estimates(readings: &mut [DeviceReading], now_ms: i64) {
+    let cell = PACE.get_or_init(|| Mutex::new((pace::DeviceBatteryPace::default(), None)));
+    let Ok(mut guard) = cell.lock() else { return };
+    let (engine, store) = &mut *guard;
+    engine.observe(readings, now_ms);
+    for d in readings.iter_mut() {
+        let est = engine.estimate(d, now_ms);
+        d.time_left_mins = est.time_left_mins;
+        d.time_to_full_mins = est.time_to_full_mins;
+    }
+    if let Some(s) = store.as_ref() {
+        s.save(engine);
+    }
+}
+
 #[cfg(windows)]
 pub fn read_all_paired() -> Result<Vec<DeviceReading>, String> {
     let seam = WinDeviceSeam::from_device_store()?;
-    Ok(merge_and_read(&seam))
+    let mut list = merge_and_read(&seam);
+    enrich_estimates(&mut list, crate::now_ms() as i64);
+    Ok(list)
 }
 
 #[cfg(test)]
@@ -370,6 +405,8 @@ mod tests {
                 connected,
                 battery,
                 charging,
+                time_left_mins: None,
+                time_to_full_mins: None,
             }]
         };
 
@@ -510,6 +547,8 @@ mod tests {
                 connected: true,
                 battery: Some(battery),
                 charging,
+                time_left_mins: None,
+                time_to_full_mins: None,
             }]
         };
 
@@ -544,6 +583,8 @@ mod tests {
                 connected: true,
                 battery: Some(battery),
                 charging,
+                time_left_mins: None,
+                time_to_full_mins: None,
             }]
         };
 
@@ -578,6 +619,8 @@ mod tests {
                 connected: true,
                 battery: Some(battery),
                 charging,
+                time_left_mins: None,
+                time_to_full_mins: None,
             }]
         };
 
