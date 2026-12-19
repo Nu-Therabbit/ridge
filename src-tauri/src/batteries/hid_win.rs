@@ -233,6 +233,7 @@ impl HidChannel for WinChannel {
             // Timed out or failed: the pending reads stay armed for the next call.
             let &index = armed.get(signaled)?;
             if let Some(report) = self.devices[index].take_report() {
+                self.received = report.len();
                 return Some(report);
             }
             if left == 0 {
@@ -477,16 +478,24 @@ impl HidIo for WinHidIo {
 
     fn open<'a>(&'a self, collections: &[&HidCollectionInfo], read_write: bool) -> Option<Box<dyn HidChannel + 'a>> {
         let access = if read_write { GENERIC_READ.0 | GENERIC_WRITE.0 } else { 0 };
-        let mut devices = Vec::new();
-        for (i, col) in collections.iter().enumerate() {
-            match open(&col.path, access).and_then(|h| Device::new(h, col.input_len, col.output_len)) {
-                Some(device) => devices.push(device),
-                None if i == 0 => return None,
-                None => {}
-            }
-        }
-        Some(Box::new(WinChannel { devices, feature_len: collections.first()?.feature_len, received: 0 }))
+        Some(open_channel(collections, access)?)
     }
+
+    fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>> {
+        Some(open_channel(&[collection], GENERIC_READ.0)?)
+    }
+}
+
+fn open_channel(collections: &[&HidCollectionInfo], access: u32) -> Option<Box<WinChannel>> {
+    let mut devices = Vec::new();
+    for (i, col) in collections.iter().enumerate() {
+        match open(&col.path, access).and_then(|h| Device::new(h, col.input_len, col.output_len)) {
+            Some(device) => devices.push(device),
+            None if i == 0 => return None,
+            None => {}
+        }
+    }
+    Some(Box::new(WinChannel { devices, feature_len: collections.first()?.feature_len, received: 0 }))
 }
 
 #[cfg(test)]

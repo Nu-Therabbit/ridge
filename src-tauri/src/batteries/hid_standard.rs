@@ -2,7 +2,9 @@
 //! src/BrimDeck.Core/DeviceProtocols.cs (`HidBattery`) and src/BrimDeck/Native/HidBatteries.cs
 //! (`StandardBattery`). Copyright the BrimDeck authors; modified for Ridge.
 
-use super::hid::{BatteryReportType, DeviceKind, Found, HidCollectionInfo, HidIo, Pass};
+use std::time::Duration;
+
+use super::hid::{by_device, receive, BatteryReportType, DeviceKind, Found, HidBatteryField, HidChannel, HidCollectionInfo, HidIo, Pass};
 
 pub fn is_battery_usage(page: u16, usage: u16) -> bool {
     matches!((page, usage), (0x06, 0x20) | (0x0D, 0x3B) | (0x85, 0x64) | (0x85, 0x65) | (0x85, 0x66))
@@ -33,6 +35,28 @@ fn kind_of(col: &HidCollectionInfo) -> DeviceKind {
     }
 }
 
+fn stream_value(io: &dyn HidIo, col: &HidCollectionInfo, field: &HidBatteryField) -> Option<i32> {
+    let mut channel = io.open_input(col)?;
+    let mut report = receive(channel.as_mut(), Duration::from_millis(150), |report| {
+        (report.first() == Some(&field.report_id)).then(|| report.to_vec())
+    })?;
+    report.resize(col.input_len.max(report.len()), 0);
+    channel.usage_value(field, &report)
+}
+
+fn report_value(channel: &mut dyn HidChannel, io: &dyn HidIo, col: &HidCollectionInfo, field: &HidBatteryField) -> Option<i32> {
+    let report = match field.report_type {
+        BatteryReportType::Feature => channel.get_feature(field.report_id, col.feature_len),
+        BatteryReportType::Input => channel.get_input(field.report_id, col.input_len),
+    };
+    let value = report.filter(|r| r.first() == Some(&field.report_id)).and_then(|report| channel.usage_value(field, &report));
+    if value.is_none() && field.report_type == BatteryReportType::Input {
+        stream_value(io, col, field)
+    } else {
+        value
+    }
+}
+
 /// The level and charging state the collection's battery usages give.
 fn read_collection(io: &dyn HidIo, col: &HidCollectionInfo) -> (Option<u8>, Option<bool>) {
     let (mut percent, mut charging) = (None, None);
@@ -41,12 +65,7 @@ fn read_collection(io: &dyn HidIo, col: &HidCollectionInfo) -> (Option<u8>, Opti
         if (field.is_charging_usage() && charging.is_some()) || (!field.is_charging_usage() && percent.is_some()) {
             continue;
         }
-        let report = match field.report_type {
-            BatteryReportType::Feature => channel.get_feature(field.report_id, col.feature_len),
-            BatteryReportType::Input => channel.get_input(field.report_id, col.input_len),
-        };
-        let Some(report) = report.filter(|r| r.first() == Some(&field.report_id)) else { continue };
-        let Some(value) = channel.usage_value(field, &report) else { continue };
+        let Some(value) = report_value(channel.as_mut(), io, col, field) else { continue };
         if field.is_charging_usage() {
             if value == 0 || value == 1 {
                 charging = Some(value == 1);
@@ -60,22 +79,29 @@ fn read_collection(io: &dyn HidIo, col: &HidCollectionInfo) -> (Option<u8>, Opti
 
 pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
     // Usage pages 0x84 and 0x85 are a UPS's own collections.
-    let standard = collections
-        .iter()
-        .filter(|c| !c.battery_fields.is_empty() && c.usage_page != 0x84 && c.usage_page != 0x85);
-    for col in standard {
-        if pass.claimed(&col.device_id()) {
+    let standard = by_device(collections, |c| !c.battery_fields.is_empty() && c.usage_page != 0x84 && c.usage_page != 0x85);
+    for (device_id, device) in standard {
+        if pass.claimed(&device_id) {
             continue;
         }
-        let source = format!("standard:{}", col.path);
-        let (percent, charging) = read_collection(io, col);
+        let source = format!("standard:{device_id}");
+        let col = device[0];
+        let (mut percent, mut charging) = (None, None);
+        for collection in &device {
+            let (level, on_charger) = read_collection(io, collection);
+            percent = percent.or(level);
+            charging = charging.or(on_charger);
+            if percent.is_some() && charging.is_some() {
+                break;
+            }
+        }
         if percent.is_none() && charging != Some(true) {
             pass.silent(source, col, None);
             continue;
         }
-        let kind = kind_of(col);
+        let kind = device.iter().map(|c| kind_of(c)).find(|&kind| kind != DeviceKind::Other).unwrap_or_default();
         let name = col.name_or(&format!("HID Device ({:04X}:{:04X})", col.vendor_id, col.product_id));
-        pass.answered(source, col, Found { key: col.key(), name, kind, percent, charging });
+        pass.answered(source, col, Found { key: col.key(), name, kind, container: col.container, percent, charging });
     }
 }
 
@@ -128,6 +154,38 @@ mod tests {
         let list = mouse(vec![0x02, 0, 0, 0, 11]).read();
         // Only the charging state came through.
         assert_eq!((list[0].battery, list[0].charging), (None, Some(true)));
+    }
+
+    #[test]
+    fn battery_and_charging_fields_on_separate_collections_are_combined() {
+        let mut charge = collection(0x1234, 0x5678, 0, 1, 2, 1);
+        charge.battery_fields = vec![field(BatteryReportType::Feature, 6, 0x85, 0x44, 1)];
+        let mut battery = collection(0x1234, 0x5678, 1, 1, 2, 1);
+        battery.battery_fields = vec![field(BatteryReportType::Input, 5, 0x06, 0x20, 100)];
+        for cols in [vec![charge.clone(), battery.clone()], vec![battery, charge]] {
+            let mut io = FakeHid::new(cols, |_, sent| match sent {
+                Sent::GetInput(5) => vec![vec![5, 70]],
+                Sent::GetFeature { id: 6, .. } => vec![vec![6, 1]],
+                _ => Vec::new(),
+            });
+            io.usage_offsets = [(0x20, 1), (0x44, 1)].into();
+            let readings = io.read();
+            assert_eq!(readings.len(), 1);
+            assert_eq!((readings[0].battery, readings[0].charging), (Some(70), Some(true)));
+        }
+    }
+
+    #[test]
+    fn input_stream_is_used_when_the_on_demand_report_is_unavailable() {
+        let mut col = collection(0x1234, 0x5678, 0, 1, 2, 1);
+        col.battery_fields = vec![field(BatteryReportType::Input, 5, 0x06, 0x20, 100)];
+        let mut io = FakeHid::new(vec![col], |_, sent| match sent {
+            Sent::ReadInput => vec![vec![7, 20], vec![5, 81]],
+            _ => Vec::new(),
+        });
+        io.usage_offsets = [(0x20, 1)].into();
+        let list = io.read();
+        assert_eq!(list[0].battery, Some(81));
     }
 
     #[test]

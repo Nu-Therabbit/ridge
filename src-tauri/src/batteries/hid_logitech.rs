@@ -278,6 +278,7 @@ impl Slot<'_, '_> {
         Some(Found {
             key: hid_device_key(VENDOR_ID, col.product_id, &format!("{}:{}", col.device_id(), self.index)),
             kind: DeviceKind::named(&name),
+            container: if self.index == 0xFF { col.container } else { None },
             name,
             percent: Some(percent),
             charging: Some(charging),
@@ -313,7 +314,14 @@ impl Slot<'_, '_> {
         if kind == DeviceKind::Other {
             kind = if headset_name(col.product_id).is_some() { DeviceKind::Headphones } else { DeviceKind::named(&name) };
         }
-        Ok(Some(Found { key, name, kind, percent: Some(percent), charging: Some(charging) }))
+        Ok(Some(Found {
+            key,
+            name,
+            kind,
+            container: if self.index == 0xFF { col.container } else { None },
+            percent: Some(percent),
+            charging: Some(charging),
+        }))
     }
 }
 
@@ -409,6 +417,7 @@ mod tests {
         assert_eq!(list[0].name, "G502 X");
         assert_eq!(list[0].categories, vec!["Input.Mouse".to_string()]);
         assert_eq!(list[0].key, "hid:046d:0000:A1B2C3D4");
+        assert_eq!(list[0].container, None);
         assert_eq!((list[0].battery, list[0].charging), (Some(73), Some(false)));
     }
 
@@ -456,6 +465,7 @@ mod tests {
         let list = io.read();
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].name.as_str(), list[0].battery, list[0].charging), ("Logitech #2", Some(50), Some(true)));
+        assert_eq!(list[0].container, None);
     }
 
     #[test]

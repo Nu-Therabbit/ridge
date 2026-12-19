@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use super::hid::{by_device, hid_device_key, receive, strip_zero, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
+use super::hid::{by_device, receive, strip_zero, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
 
 const STEELSERIES: u16 = super::hid_steelseries::VENDOR_ID;
 const HYPERX_HP: u16 = 0x03F0;
@@ -43,7 +43,7 @@ enum Level {
 /// The Cloud II Core has one product on its dongle and another on its cable: one device.
 fn key(col: &HidCollectionInfo) -> String {
     match (col.vendor_id, col.product_id) {
-        (HYPERX_HP, 0x0995 | 0x0795) => hid_device_key(HYPERX_HP, 0x0995, "headset"),
+        (HYPERX_HP, 0x0995 | 0x0795) => col.key_for_product(0x0995),
         _ => col.key(),
     }
 }
@@ -294,6 +294,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                     key: key(col),
                     name: col.name_or(model.name()),
                     kind: DeviceKind::Headphones,
+                    container: col.container,
                     percent,
                     charging: Some(charging),
                 },
@@ -415,6 +416,20 @@ mod tests {
         };
         assert_eq!(level(&reply(3812)), (Some(50), Some(false)));
         assert_eq!(level(&reply(4150)), (None, Some(true)));
+    }
+
+    #[test]
+    fn separate_cloud_ii_core_receivers_keep_separate_readings() {
+        let cols = vec![collection(HYPERX_HP, 0x0995, 3, 0xFF13, 1, 1), collection(HYPERX_HP, 0x0995, 3, 0xFF13, 1, 2)];
+        let first = cols[0].path.clone();
+        let io = FakeHid::new(cols, move |path, sent| match sent {
+            Sent::Write(m) if m.starts_with(&[0x66, 0x89]) => vec![vec![0x66, 0x89, 0x0E, 0x10, if path == first { 60 } else { 90 }]],
+            Sent::Write(m) if m.starts_with(&[0x66, 0x8A]) => vec![vec![0x66, 0x8A, 2]],
+            _ => Vec::new(),
+        });
+        let list = io.read();
+        assert_eq!(list.len(), 2);
+        assert_ne!(list[0].key, list[1].key);
     }
 
     #[test]

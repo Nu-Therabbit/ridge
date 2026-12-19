@@ -80,8 +80,13 @@ impl HidCollectionInfo {
 
     /// The device's notice key: its serial where it has one, else its physical device.
     pub fn key(&self) -> String {
+        self.key_for_product(self.product_id)
+    }
+
+    /// A cable and receiver may share a model ID when their serial or container identifies the same unit.
+    pub fn key_for_product(&self, product_id: u16) -> String {
         let slot = if self.serial.is_empty() { self.device_id() } else { self.serial.clone() };
-        hid_device_key(self.vendor_id, self.product_id, &slot)
+        hid_device_key(self.vendor_id, product_id, &slot)
     }
 
     pub fn name_or(&self, fallback: &str) -> String {
@@ -201,6 +206,8 @@ pub trait HidIo {
     /// Opens the collections together; `None` when the first cannot be opened. `read_write` is needed
     /// to write output reports and to read input reports as they arrive.
     fn open<'a>(&'a self, collections: &[&HidCollectionInfo], read_write: bool) -> Option<Box<dyn HidChannel + 'a>>;
+    /// A read-only input stream, used when a device does not implement on-demand input reports.
+    fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>>;
     fn sleep(&self, duration: Duration) {
         std::thread::sleep(duration);
     }
@@ -261,6 +268,8 @@ pub struct Found {
     pub key: String,
     pub name: String,
     pub kind: DeviceKind,
+    /// Physical container of the device itself, when available. A shared receiver's slots have none.
+    pub container: Option<[u8; 16]>,
     /// `None` while the device reports only that it charges.
     pub percent: Option<u8>,
     pub charging: Option<bool>,
@@ -282,7 +291,7 @@ pub struct HidMemory {
 
 impl HidMemory {
     fn readings(&self) -> Vec<DeviceReading> {
-        merge(self.sources.values().filter_map(|r| r.reading.clone()).map(|r| (false, r)).collect())
+        merge(self.sources.values().filter_map(|r| r.reading.clone().map(|reading| (!r.silent, reading))).collect())
     }
 }
 
@@ -296,13 +305,16 @@ pub struct Pass<'m> {
 
 impl Pass<'_> {
     pub fn answered(&mut self, source: String, col: &HidCollectionInfo, found: Found) {
-        let percent = found.percent.or_else(|| self.memory.sources.get(&source).and_then(|r| r.reading.as_ref()?.battery));
+        let percent = found.percent.or_else(|| {
+            let previous = self.memory.sources.get(&source)?.reading.as_ref()?;
+            (previous.key == found.key).then(|| previous.battery).flatten()
+        });
         let reading = DeviceReading {
             key: found.key,
             id: col.path.clone(),
             name: found.name,
             categories: vec![found.kind.category().into()],
-            container: col.container,
+            container: found.container,
             connected: true,
             battery: percent,
             charging: found.charging,
@@ -323,8 +335,9 @@ impl Pass<'_> {
         if keep.is_some_and(|keep| entry.answered_at.elapsed() >= keep) {
             entry.reading = None;
         }
-        if let Some(reading) = &entry.reading {
-            self.out.push((false, DeviceReading { charging: Some(false), ..reading.clone() }));
+        if let Some(reading) = &mut entry.reading {
+            reading.charging = Some(false);
+            self.out.push((false, reading.clone()));
         }
         self.seen.insert(source, entry);
     }
@@ -444,6 +457,7 @@ pub(crate) mod fake {
         /// A feature report asked for, with the last one set on the collection.
         GetFeature { id: u8, after: Vec<u8> },
         GetInput(u8),
+        ReadInput,
     }
 
     type Respond = Box<dyn FnMut(&str, &Sent) -> Vec<Vec<u8>>>;
@@ -528,6 +542,14 @@ pub(crate) mod fake {
             let paths = collections.iter().map(|c| c.path.clone()).collect();
             Some(Box::new(FakeChannel { io: self, paths, queue: VecDeque::new(), last_set: Vec::new() }))
         }
+        fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>> {
+            Some(Box::new(FakeChannel {
+                io: self,
+                paths: vec![collection.path.clone()],
+                queue: self.send(&collection.path, Sent::ReadInput).into(),
+                last_set: Vec::new(),
+            }))
+        }
         fn sleep(&self, _duration: Duration) {}
     }
 
@@ -575,6 +597,11 @@ mod tests {
         assert_eq!(asleep.len(), 1);
         assert_eq!((asleep[0].battery, asleep[0].charging, asleep[0].connected), (Some(60), Some(false), true));
         assert_eq!(asleep[0].key, first[0].key);
+
+        let failed = FakeHid::new(Vec::new(), |_, _| Vec::new());
+        let cached = read_all_hid(&failed, &mut memory);
+        assert_eq!(cached[0].charging, Some(false));
+        assert_eq!(cached[0].battery, Some(60));
 
         let woken = read_all_hid(&aerox(Some(vec![0, 0xD2, 5])), &mut memory);
         assert_eq!(woken[0].battery, Some(20));

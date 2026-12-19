@@ -263,6 +263,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                 col,
                 Found {
                     key: col.key(),
+                    container: col.container,
                     name: model.name.to_owned(),
                     kind: model.kind,
                     percent: Some(level),

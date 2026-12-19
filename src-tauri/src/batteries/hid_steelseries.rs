@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::hid::{by_device, hid_device_key, transact, DeviceKind, Found, HidCollectionInfo, HidIo, Pass};
+use super::hid::{by_device, transact, DeviceKind, Found, HidCollectionInfo, HidIo, Pass};
 
 pub const VENDOR_ID: u16 = 0x1038;
 const WAIT: Duration = Duration::from_millis(600);
@@ -25,7 +25,7 @@ struct Model {
     exchange: Exchange,
 }
 
-/// A mouse on its cable and its receiver is one device, known by the receiver.
+/// Use the receiver's model ID for both transports, retaining the actual unit's identity.
 fn key(model: &Model, col: &HidCollectionInfo) -> String {
     let receiver = match model.exchange {
         Exchange::Rival => return col.key(),
@@ -36,7 +36,7 @@ fn key(model: &Model, col: &HidCollectionInfo) -> String {
             .position(|m| m.product == model.product)
             .map_or(model.product, |at| CATALOG[at - 1].product),
     };
-    hid_device_key(VENDOR_ID, receiver, "mouse")
+    col.key_for_product(receiver)
 }
 
 const fn receiver(product: u16, name: &'static str) -> Model {
@@ -129,6 +129,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                     key: key(model, col),
                     name: model.name.to_owned(),
                     kind: DeviceKind::Mouse,
+                    container: col.container,
                     percent: Some(percent),
                     charging: Some(charging),
                 },
@@ -156,10 +157,13 @@ mod tests {
 
     #[test]
     fn a_mouse_on_its_cable_and_receiver_is_one_entry_charging() {
-        let cols = vec![
+        let mut cols = vec![
             collection(VENDOR_ID, 0x1852, 3, 0xFFC0, 0x01, 1),
             collection(VENDOR_ID, 0x1854, 3, 0xFFC0, 0x01, 2),
         ];
+        for col in &mut cols {
+            col.serial = "mouse-unit-1".into();
+        }
         let io = FakeHid::new(cols, |_, sent| match sent {
             Sent::Write(m) if m[1] == 0xD2 => vec![vec![0, 0xD2, 40]],
             Sent::Write(_) => vec![vec![0, 0x92, 0x80 | 45]],
@@ -168,6 +172,24 @@ mod tests {
         let list = io.read();
         assert_eq!(list.len(), 1, "{list:?}");
         assert_eq!((list[0].battery, list[0].charging), (Some(45), Some(true)));
+    }
+
+    #[test]
+    fn separate_receivers_of_one_model_keep_separate_readings() {
+        let cols = vec![
+            collection(VENDOR_ID, 0x1838, 3, 0xFFC0, 1, 1),
+            collection(VENDOR_ID, 0x1838, 3, 0xFFC0, 1, 2),
+        ];
+        let first = cols[0].path.clone();
+        let io = FakeHid::new(cols, move |path, sent| match sent {
+            Sent::Write(_) => vec![vec![0, 0xD2, if path == first { 40 } else { 80 }]],
+            _ => Vec::new(),
+        });
+        let list = io.read();
+        assert_eq!(list.len(), 2);
+        assert_ne!(list[0].key, list[1].key);
+        assert!(list.iter().any(|r| r.battery == Some(40)));
+        assert!(list.iter().any(|r| r.battery == Some(80)));
     }
 
     #[test]

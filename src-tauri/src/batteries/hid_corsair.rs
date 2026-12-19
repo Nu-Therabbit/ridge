@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::hid::{by_device, hid_device_key, receive, strip_zero, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
+use super::hid::{by_device, receive, strip_zero, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
 
 pub const VENDOR_ID: u16 = 0x1B1C;
 
@@ -212,10 +212,10 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                 source,
                 col,
                 Found {
-                    // A headset's receiver and its cable share the receiver's product, so they are one device.
-                    key: hid_device_key(VENDOR_ID, model.cable_of.unwrap_or(model.product), "corsair"),
+                    key: col.key_for_product(model.cable_of.unwrap_or(model.product)),
                     name: col.name_or(model.name),
                     kind: model.kind,
+                    container: col.container,
                     percent: Some(level),
                     charging: Some(on_charger),
                 },
@@ -254,6 +254,21 @@ mod tests {
         assert_eq!(sent[0].len(), 65);
         assert_eq!(sent[0][..4], [0x00, ROUTE_DEVICE, 0x02, LEVEL]);
         assert_eq!(sent.len(), 2, "asked, then confirmed");
+    }
+
+    #[test]
+    fn two_mice_of_one_model_are_distinct() {
+        let cols = vec![collection(VENDOR_ID, 0x1B7F, 3, 0xFF42, 1, 1), collection(VENDOR_ID, 0x1B7F, 3, 0xFF42, 1, 2)];
+        let first = cols[0].path.clone();
+        let io = FakeHid::new(cols, move |path, sent| match sent {
+            Sent::Write(m) if m[3] == LEVEL => vec![get_answer(if path == first { 450 } else { 870 })],
+            _ => Vec::new(),
+        });
+        let list = io.read();
+        assert_eq!(list.len(), 2);
+        assert_ne!(list[0].key, list[1].key);
+        assert!(list.iter().any(|d| d.battery == Some(45)));
+        assert!(list.iter().any(|d| d.battery == Some(87)));
     }
 
     #[test]
