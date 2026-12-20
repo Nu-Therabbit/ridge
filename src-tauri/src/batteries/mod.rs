@@ -1,13 +1,17 @@
 //! Device battery readers and notice tracking for Bluetooth and BLE peripherals.
 //!
-//! Uses only Windows' paired device store (`DeviceInformationKind::Device`) and already-connected
+//! Uses Windows' paired device store (`DeviceInformationKind::Device`) and already-connected
 //! device nodes / cached GATT handles — never association-endpoint watchers or active radio scans
-//! (issue #48).
+//! (issue #48). The one exception is AirPods' and Beats' levels (apple.rs): a short passive
+//! advertisement scan, only while one is connected, at most every 45 seconds.
 
+pub mod apple;
 pub mod ble;
 pub mod bluetooth;
+pub mod gaming;
 pub mod hid;
 pub mod hid_corsair;
+pub mod hid_controllers;
 pub mod hid_headset;
 pub mod hid_logitech;
 pub mod hid_razer;
@@ -51,6 +55,10 @@ pub struct DeviceReading {
     pub charging: Option<bool>,
     pub time_left_mins: Option<u32>,
     pub time_to_full_mins: Option<u32>,
+    pub parts: Vec<apple::PartBattery>,
+    /// USB-IF/Bluetooth vendor and product ids where they are known: a controller Windows.Gaming.Input reads takes
+    /// the connected Bluetooth entry with the same ids (BrimDeck's Devices.Merge), and a renamed Apple device is told.
+    pub hardware: Option<(u16, u16)>,
 }
 
 /// Edge seam for device I/O so tests can supply fake paired nodes, DevNode readings, and BLE GATT reports.
@@ -61,6 +69,10 @@ pub trait DeviceSeam {
     fn read_hid_devices(&self) -> Vec<DeviceReading> {
         Vec::new()
     }
+    fn read_apple_advertisement(&self, _target: &DeviceReading) -> Option<Vec<u8>> { None }
+    fn read_game_controllers(&self, _readings: &[DeviceReading]) -> Vec<DeviceReading> { Vec::new() }
+    /// The vendor and product ids of a paired Bluetooth device, from its device nodes' hardware ids.
+    fn read_hardware(&self, _reading: &DeviceReading) -> Option<(u16, u16)> { None }
 }
 
 fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
@@ -141,6 +153,8 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             charging,
             time_left_mins: None,
             time_to_full_mins: None,
+            parts: Vec::new(),
+            hardware: None,
         };
 
         if let Some(existing) = merged.iter_mut().find(|r| same_device(r, &node)) {
@@ -198,6 +212,41 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         merged.push(hid_dev);
     }
 
+    let controllers = seam.read_game_controllers(&merged);
+    for controller in &controllers {
+        if merged.iter().any(|d| d.key == controller.key || d.id == controller.id) {
+            continue;
+        }
+        // A controller has no Bluetooth address in Windows.Gaming.Input. One that is the only controller with its ids, while
+        // exactly one connected Bluetooth device has them, is that device: it takes the controller's level and keeps its own
+        // key, so it is listed and announced once (BrimDeck's Devices.Merge).
+        if let Some(hw) = controller.hardware {
+            if controllers.iter().filter(|c| c.hardware == Some(hw)).count() == 1 {
+                let mut same = Vec::new();
+                for (i, d) in merged[..bt_count].iter_mut().enumerate() {
+                    if !d.connected || normalize_mac(&d.address).is_none() {
+                        continue;
+                    }
+                    if d.hardware.is_none() {
+                        d.hardware = seam.read_hardware(d);
+                    }
+                    if d.hardware == Some(hw) {
+                        same.push(i);
+                    }
+                }
+                if let [i] = same[..] {
+                    let bt = &mut merged[i];
+                    if controller.battery.is_some() || bt.battery.is_none() {
+                        bt.battery = controller.battery;
+                        bt.charging = controller.charging;
+                    }
+                    continue;
+                }
+            }
+        }
+        merged.push(controller.clone());
+    }
+    apple::enrich(&mut merged, seam);
     merged.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
     merged
 }
@@ -268,6 +317,28 @@ impl DeviceSeam for WinDeviceSeam {
             None => HID.read(&hid_win::WinHidIo),
             Some(patience) => HID.recent(patience, |hid| hid.read(&hid_win::WinHidIo)),
         }
+    }
+
+    fn read_apple_advertisement(&self, target: &DeviceReading) -> Option<Vec<u8>> {
+        apple::read_cached(target)
+    }
+    fn read_game_controllers(&self, readings: &[DeviceReading]) -> Vec<DeviceReading> {
+        gaming::read(readings)
+    }
+    fn read_hardware(&self, reading: &DeviceReading) -> Option<(u16, u16)> {
+        // A device's ids never change: found ones are kept for the run. A device whose nodes name none (a BLE device without
+        // a PnP ID) is asked again only after a while, not at every read.
+        use std::time::{Duration, Instant};
+        static KNOWN: OnceLock<Mutex<std::collections::HashMap<String, (Option<(u16, u16)>, Instant)>>> = OnceLock::new();
+        let known = KNOWN.get_or_init(Mutex::default);
+        if let Some((hw, at)) = known.lock().ok()?.get(&reading.key) {
+            if hw.is_some() || at.elapsed() < Duration::from_secs(600) {
+                return *hw;
+            }
+        }
+        let hw = bluetooth::read_devnode_hardware(&reading.address, reading.container);
+        known.lock().ok()?.insert(reading.key.clone(), (hw, Instant::now()));
+        hw
     }
 }
 
@@ -407,6 +478,8 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
+                hardware: None,
             }]
         };
 
@@ -549,6 +622,8 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
+                hardware: None,
             }]
         };
 
@@ -585,6 +660,8 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
+                hardware: None,
             }]
         };
 
@@ -621,6 +698,8 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
+                hardware: None,
             }]
         };
 
@@ -859,5 +938,71 @@ mod tests {
         assert_eq!(disc.len(), 1);
         assert_eq!(disc[0].name, "MX Keys");
         assert_eq!(disc[0].reason, NoticeReason::Disconnect);
+    }
+
+    #[test]
+    fn a_controller_takes_its_bluetooth_entry_only_when_the_ids_name_one_of_each() {
+        struct PadSeam {
+            nodes: Vec<PairedNode>,
+            pads: Vec<DeviceReading>,
+        }
+        impl DeviceSeam for PadSeam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.nodes.clone()
+            }
+            fn read_devnode_battery(&self, _: &str, _: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _: &str, _: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_game_controllers(&self, _: &[DeviceReading]) -> Vec<DeviceReading> {
+                self.pads.clone()
+            }
+            fn read_hardware(&self, reading: &DeviceReading) -> Option<(u16, u16)> {
+                reading.name.contains("Xbox").then_some((0x045e, 0x0b13))
+            }
+        }
+        let xbox = |id: &str, mac: &str| PairedNode {
+            categories: vec!["Input.Gamepad".into()],
+            ..node(id, "Xbox Wireless Controller", mac, None, true, false)
+        };
+        let pad = |id: &str, battery: u8| DeviceReading {
+            key: format!("gip:{id}"),
+            id: format!("gip:{id}"),
+            name: "Xbox Wireless Controller".into(),
+            categories: vec!["Input.Gamepad".into()],
+            connected: true,
+            battery: Some(battery),
+            charging: Some(false),
+            hardware: Some((0x045e, 0x0b13)),
+            ..Default::default()
+        };
+        let headset = node("bt-headset", "Headset", "11:22:33:44:55:66", None, true, false);
+
+        // One pad, one Bluetooth entry with its ids: one row, the Bluetooth entry's key and the pad's level.
+        let seam = PadSeam { nodes: vec![xbox("bt-pad", "AA:BB:CC:DD:EE:01"), headset.clone()], pads: vec![pad("1", 64)] };
+        let list = merge_and_read(&seam);
+        assert_eq!(list.len(), 2);
+        let row = list.iter().find(|d| d.name.contains("Xbox")).unwrap();
+        assert_eq!((row.key.as_str(), row.battery), ("mac:AABBCCDDEE01", Some(64)));
+        // Listed and announced once.
+        let mut tracker = DeviceNoticeTracker::default();
+        tracker.seed(&[]);
+        let connects = tracker.update(&list);
+        assert_eq!(connects.iter().filter(|n| n.name.contains("Xbox")).count(), 1);
+
+        // Two pads with the same ids and two entries: which is which cannot be told, so nothing is merged.
+        let seam = PadSeam {
+            nodes: vec![xbox("bt-pad", "AA:BB:CC:DD:EE:01"), xbox("bt-pad-2", "AA:BB:CC:DD:EE:02")],
+            pads: vec![pad("1", 64), pad("2", 30)],
+        };
+        assert_eq!(merge_and_read(&seam).len(), 4);
+
+        // A pad on its wireless adapter, with no Bluetooth entry of its ids: listed on its own.
+        let seam = PadSeam { nodes: vec![headset], pads: vec![pad("1", 64)] };
+        let list = merge_and_read(&seam);
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().any(|d| d.key == "gip:1" && d.battery == Some(64)));
     }
 }

@@ -6,7 +6,7 @@ import { taskbar } from "../../../platform/services";
 import { RadioSwitch, type SwitchJob } from "../../overview/QuickControls";
 import { sizeQuickPage } from "../panel";
 import { PAGE_ROW } from "../panelModel";
-import { btLine, btRows, btView, type BtDevice } from "../quickPages";
+import { btLine, btPartRows, btRows, btView, type BtDevice } from "../quickPages";
 import { QuickPageFrame, away } from "./QuickPage";
 
 /**
@@ -33,7 +33,8 @@ export function BluetoothPage({ on, job }: { on: boolean | null; job: SwitchJob 
   }, [on]);
   useEffect(() => taskbar.onBluetooth(read), []);
 
-  useLayoutEffect(() => sizeQuickPage("bluetooth", btRows(view, devices?.length ?? 0), 0), [view, devices]);
+  const partRows = btPartRows(devices ?? []);
+  useLayoutEffect(() => sizeQuickPage("bluetooth", btRows(view, partRows.length), 0), [view, partRows.length]);
 
   return (
     <QuickPageFrame
@@ -46,7 +47,7 @@ export function BluetoothPage({ on, job }: { on: boolean | null; job: SwitchJob 
       {view === "failed" && <p className="px-1 text-footnote text-label-2">{t("Das hat nicht geklappt")}</p>}
       {view === "empty" && <p className="px-1 text-footnote text-label-2">{t("Keine gekoppelten Geräte")}</p>}
       {view === "list" &&
-        devices?.map((d) => {
+        partRows.map((d) => {
           const Icon = STATUS_ICON[btIcon(d.categories)];
           const line = btLine(d);
           return (

@@ -1,6 +1,7 @@
 //! The quick panel's Bluetooth page: the paired devices, with their connection and battery, from the same read of Windows'
 //! device store the status alerts use (sysevents.rs `BT_PAIRED`). Never a watcher on association endpoints, which kept the
-//! radio searching for devices and broke Bluetooth audio on some PCs (issue #48). Bars call it for the page, and the notch for the
+//! radio searching for devices and broke Bluetooth audio on some PCs (issue #48). AirPods' and Beats' own levels are the one
+//! exception: a short passive advertisement scan while one is connected (batteries/apple.rs). Bars call it for the page, and the notch for the
 //! Device batteries widget's source and the closed row's part; no other window (`bar::from_bar`).
 
 use serde::Serialize;
@@ -24,6 +25,8 @@ pub struct BtRow {
     time_left_mins: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_to_full_mins: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    parts: Vec<crate::batteries::apple::PartBattery>,
 }
 
 impl BtRow {
@@ -37,11 +40,13 @@ impl BtRow {
             charging: d.charging,
             time_left_mins: d.time_left_mins,
             time_to_full_mins: d.time_to_full_mins,
+            parts: d.parts,
         }
     }
 }
 
-/// The paired devices, read once from the device store (no watcher, no radio search); the battery only for connected ones.
+/// The paired devices, read once from the device store (no association-endpoint watcher; a passive scan only for connected
+/// AirPods or Beats); the battery only for connected ones.
 #[tauri::command]
 pub async fn taskbar_bt_devices(window: WebviewWindow) -> Result<Vec<BtRow>, String> {
     // The notch reads the list too, for the Device batteries widget's source and the closed row's part.
@@ -138,7 +143,8 @@ mod tests {
                 battery: Some(40),
                 charging: None,
                 time_left_mins: None,
-                time_to_full_mins: None
+                time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         );
     }

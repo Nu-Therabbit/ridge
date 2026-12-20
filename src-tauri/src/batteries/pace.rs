@@ -580,6 +580,8 @@ mod tests {
             charging,
             time_left_mins: None,
             time_to_full_mins: None,
+            parts: Vec::new(),
+            hardware: None,
         }
     }
 
