@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{hid_asus, hid_corsair, hid_dongles, hid_headset, hid_headsets_extra, hid_logitech, hid_mice_extra, hid_pushes, hid_razer, hid_razer_headsets, hid_standard, hid_steelseries};
+use super::{hid_asus, hid_controllers, hid_corsair, hid_dongles, hid_headset, hid_headsets_extra, hid_logitech, hid_mice_extra, hid_pushes, hid_razer, hid_razer_headsets, hid_standard, hid_steelseries};
 use super::DeviceReading;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -477,7 +477,6 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
     }
     io.retain_input_events(&collections);
     io.prepare_device_use(&collections);
-    collections.retain(|c| !c.is_bluetooth() || hid_mice_extra::takes_bluetooth(c));
     collections.retain(|c| match group {
         HidGroup::All => true,
         HidGroup::Corsair => c.vendor_id == hid_corsair::VENDOR_ID,
@@ -485,6 +484,8 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
     });
 
     let mut pass = Pass { memory, seen: HashMap::new(), out: Vec::new() };
+    hid_controllers::poll(&collections, io, &mut pass);
+    collections.retain(|c| !c.is_bluetooth() || hid_mice_extra::takes_bluetooth(c));
     hid_logitech::poll(&collections, io, &mut pass);
     hid_razer::poll(&collections, io, &mut pass);
     hid_corsair::poll(&collections, io, &mut pass);

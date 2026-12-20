@@ -2372,7 +2372,147 @@ fn darkrim(r: &[u8]) -> Option<Reading> {
 
 #[cfg(test)]
 mod tests {
+    use super::HidCollectionInfo;
     use crate::batteries::hid::fake::{collection, FakeHid, Sent};
+
+    fn output_case(
+        mut col: HidCollectionInfo,
+        request: Vec<u8>,
+        reply: Vec<u8>,
+        percent: u8,
+        charging: bool,
+    ) {
+        col.output_ids.insert(request[0]);
+        let io = FakeHid::new(vec![col], move |_, sent| match sent {
+            Sent::Write(bytes) if bytes.starts_with(&request) => vec![reply.clone()],
+            _ => vec![],
+        });
+        let readings = io.read();
+        assert_eq!(readings.len(), 1, "{:?}", io.writes());
+        assert_eq!(
+            (readings[0].battery, readings[0].charging),
+            (Some(percent), Some(charging)),
+            "{:?}",
+            readings
+        );
+    }
+
+    fn feature_case(
+        mut col: HidCollectionInfo,
+        request: Vec<u8>,
+        reply: Vec<u8>,
+        percent: u8,
+        charging: bool,
+    ) {
+        col.feature_ids.insert(request[0]);
+        let io = FakeHid::new(vec![col], move |_, sent| match sent {
+            Sent::GetFeature { id, after } if *id == request[0] && after.starts_with(&request) => {
+                vec![reply.clone()]
+            }
+            _ => vec![],
+        });
+        let readings = io.read();
+        assert_eq!(readings.len(), 1, "{:?}", io.writes());
+        assert_eq!(
+            (readings[0].battery, readings[0].charging),
+            (Some(percent), Some(charging)),
+            "{:?}",
+            readings
+        );
+    }
+
+    #[test]
+    fn additional_mice_and_keyboards_use_their_documented_reports() {
+        let mut gs = collection(0x05AC, 0x024F, 0, 0xFFB5, 1, 1);
+        gs.input_len = 8;
+        gs.output_len = 8;
+        output_case(
+            gs,
+            vec![0xB5, 1],
+            vec![0xB5, 1, 0, 43, 0, 0, 0, 0],
+            43,
+            false,
+        );
+        output_case(
+            collection(0x373B, 0x111F, 1, 0xFF60, 0x61, 1),
+            vec![0, 2, 0x96, 0x24],
+            vec![0, 2, 0x96, 0x24, 44, 1],
+            44,
+            true,
+        );
+        output_case(
+            collection(0x372E, 0x106D, 1, 0xFF60, 0x61, 1),
+            vec![9, 0x87],
+            vec![9, 0x87, 0, 0, 0, 0, 0, 45, 0x10],
+            45,
+            true,
+        );
+        output_case(
+            collection(0x320F, 0x22A4, 1, 0xFF1C, 0x92, 1),
+            vec![4, 0, 0, 0x1A, 6],
+            vec![4, 0, 0, 0x1A, 6, 0, 0, 0, 46, 0],
+            46,
+            false,
+        );
+        let mut keychron = vec![0; 21];
+        keychron[..2].copy_from_slice(&[0xB4, 6]);
+        keychron[20] = 0x80 | 47;
+        output_case(
+            collection(0x3434, 0x1234, 1, 0xFFC1, 1, 1),
+            vec![0xB3, 6],
+            keychron,
+            47,
+            true,
+        );
+        output_case(
+            collection(0x369B, 0x00B3, 1, 0xFFA0, 2, 1),
+            vec![0xA0, 0x50],
+            vec![0xA1, 0x50, 0, 0, 4, 2, 2, 0x25, 48],
+            48,
+            false,
+        );
+        output_case(
+            collection(0x369B, 0x0234, 1, 0xFFA0, 2, 1),
+            vec![0xA0, 2],
+            vec![0xA1, 2, 0x25, 49, 0],
+            49,
+            false,
+        );
+        let mut aula = collection(0x320F, 0x22BA, 1, 0xFF1C, 0x92, 1);
+        aula.product_name = "AULA-V9Pro+".into();
+        output_case(
+            aula,
+            vec![4, 0, 0, 0x1A, 0],
+            vec![4, 0, 0, 0x1A, 0, 0, 0, 0, 50, 1],
+            50,
+            true,
+        );
+        let mut vancer = collection(0x373E, 0x0066, 1, 0xFFFF, 0, 1);
+        vancer.feature_len = 65;
+        feature_case(
+            vancer,
+            vec![0, 0, 0, 2, 2, 0, 0x83],
+            vec![0, 0xA1, 0, 0, 0, 0, 0x83, 0, 51],
+            51,
+            false,
+        );
+        let mut lingbao = collection(0x088D, 0x052F, 1, 0xFF00, 1, 1);
+        lingbao.product_name = "wireless-receiver".into();
+        lingbao.feature_len = 33;
+        lingbao.feature_ids.insert(0x0F);
+        let io = FakeHid::new(vec![lingbao], |_, sent| match sent {
+            Sent::GetFeature { id: 0x0F, .. } => {
+                let mut reply = vec![0; 33];
+                reply[0] = 0x0F;
+                reply[7..11].copy_from_slice(b"M536");
+                reply[13..15].copy_from_slice(b"LX");
+                reply[18] = 52;
+                vec![reply]
+            }
+            _ => vec![],
+        });
+        assert_eq!(io.read()[0].battery, Some(52));
+    }
 
     #[test]
     fn xiberia_dongle_identifies_the_paired_mouse_and_iton_reads_tlv() {

@@ -435,7 +435,9 @@ impl HidIo for WinHidIo {
                     len += 1;
                 }
                 let path = String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, len));
-                if is_bluetooth_path(&path) && !apple_magic_path(&path) {
+                if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| {
+                    super::hid_controllers::playstation(vid, pid) || super::hid_mice_extra::takes_bluetooth_product(vid, pid)
+                }) {
                     // Listed by name only, so that a machine whose only HID devices are Bluetooth ones is not
                     // taken for a failed listing.
                     out.push(HidCollectionInfo { path, ..Default::default() });
@@ -610,14 +612,14 @@ fn event_listeners() -> &'static Mutex<HashMap<String, InputListener>> {
 
 /// Read only the known Apple Magic products over Bluetooth. Other devices stay on the paired-device API.
 /// HID paths use either `vid_05ac&pid_...` or `vid&000205ac_pid&...`.
-fn apple_magic_path(path: &str) -> bool {
+/// Windows USB and Bluetooth paths name their VID/PID as `vid_05ac&pid_...` or `vid&000205ac_pid&...`.
+fn path_ids(path: &str) -> Option<(u16, u16)> {
     let lower = path.to_ascii_lowercase();
-    let Some((_, vendor_and_product)) = lower.split_once("vid").filter(|(_, rest)| rest.starts_with(['_', '&'])) else { return false };
-    let Some((vendor, product)) = vendor_and_product.trim_start_matches(['_', '&']).split_once("pid") else { return false };
+    let (_, ids) = lower.split_once("vid").filter(|(_, rest)| rest.starts_with(['_', '&']))?;
+    let (vendor, product) = ids.trim_start_matches(['_', '&']).split_once("pid")?;
     let vendor = vendor.trim_end_matches(['_', '&']);
     let product = product.trim_start_matches(['_', '&']);
-    let Some((vendor, product)) = (|| Some((u16::from_str_radix(vendor.get(vendor.len().checked_sub(4)?..)?, 16).ok()?, u16::from_str_radix(product.get(..4)?, 16).ok()?)))() else { return false };
-    super::hid_mice_extra::takes_bluetooth_product(vendor, product)
+    Some((u16::from_str_radix(vendor.get(vendor.len().checked_sub(4)?..)?, 16).ok()?, u16::from_str_radix(product.get(..4)?, 16).ok()?))
 }
 
 fn open_channel(collections: &[&HidCollectionInfo], access: u32) -> Option<Box<WinChannel>> {

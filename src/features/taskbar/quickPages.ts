@@ -76,6 +76,21 @@ export interface BtDevice {
   charging?: boolean | null;
   timeLeftMins?: number | null;
   timeToFullMins?: number | null;
+  parts?: { part: "left" | "right" | "case"; battery: number | null; charging: boolean }[];
+}
+
+/** Apple earbuds have a single Bluetooth identity with several independently reported batteries. */
+export function btPartRows(list: readonly BtDevice[]): BtDevice[] {
+  return list.flatMap((d) => !d.parts?.length ? [d] : d.parts.map((p) => ({
+    ...d,
+    id: `${d.id}:${p.part}`,
+    name: `${d.name} · ${p.part === "left" ? "Left" : p.part === "right" ? "Right" : "Case"}`,
+    battery: p.battery,
+    charging: p.charging,
+    timeLeftMins: null,
+    timeToFullMins: null,
+    parts: undefined,
+  })));
 }
 
 /** What the Bluetooth page shows in place of its rows, or "list" when it lists them. */
@@ -126,6 +141,6 @@ export const btLow = (percent: number) => percent <= BT_LOW;
 
 /** The devices a Device batteries version draws: connected ones that report a battery; `lowest` the lowest alone, `devices` up to four lowest, by name so two levels crossing never swap rings. */
 export function btShown(list: readonly BtDevice[], version: "lowest" | "devices"): BtDevice[] {
-  const charged = list.filter((d) => d.connected && d.battery !== null).sort((a, b) => a.battery! - b.battery! || a.name.localeCompare(b.name));
+  const charged = btPartRows(list).filter((d) => d.connected && d.battery !== null).sort((a, b) => a.battery! - b.battery! || a.name.localeCompare(b.name));
   return version === "lowest" ? charged.slice(0, 1) : charged.slice(0, BT_RINGS).sort((a, b) => a.name.localeCompare(b.name));
 }

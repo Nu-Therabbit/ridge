@@ -4,13 +4,16 @@
 //! device nodes / cached GATT handles — never association-endpoint watchers or active radio scans
 //! (issue #48).
 
+pub mod apple;
 pub mod ble;
 pub mod bluetooth;
 #[cfg(windows)]
 mod device_use;
+pub mod gaming;
 pub mod hid;
 pub mod hid_asus;
 pub mod hid_corsair;
+pub mod hid_controllers;
 pub mod hid_dongles;
 pub mod hid_headset;
 pub mod hid_headsets_extra;
@@ -60,6 +63,7 @@ pub struct DeviceReading {
     pub charging: Option<bool>,
     pub time_left_mins: Option<u32>,
     pub time_to_full_mins: Option<u32>,
+    pub parts: Vec<apple::PartBattery>,
 }
 
 /// Edge seam for device I/O so tests can supply fake paired nodes, DevNode readings, and BLE GATT reports.
@@ -70,6 +74,8 @@ pub trait DeviceSeam {
     fn read_hid_devices(&self) -> Vec<DeviceReading> {
         Vec::new()
     }
+    fn read_apple_advertisement(&self, _target: &DeviceReading) -> Option<Vec<u8>> { None }
+    fn read_game_controllers(&self, _readings: &[DeviceReading]) -> Vec<DeviceReading> { Vec::new() }
 }
 
 fn stable_key(container: Option<[u8; 16]>, address: &str, id: &str) -> String {
@@ -150,6 +156,7 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
             charging,
             time_left_mins: None,
             time_to_full_mins: None,
+            parts: Vec::new(),
         };
 
         if let Some(existing) = merged.iter_mut().find(|r| same_device(r, &node)) {
@@ -207,6 +214,10 @@ pub fn merge_and_read(seam: &dyn DeviceSeam) -> Vec<DeviceReading> {
         merged.push(hid_dev);
     }
 
+    for controller in seam.read_game_controllers(&merged) {
+        if !merged.iter().any(|d| d.key == controller.key || d.id == controller.id) { merged.push(controller); }
+    }
+    apple::enrich(&mut merged, seam);
     merged.sort_by_key(|r| (!r.connected, r.name.to_lowercase()));
     merged
 }
@@ -283,6 +294,13 @@ impl DeviceSeam for WinDeviceSeam {
         };
         devices.extend(corsair);
         devices
+    }
+
+    fn read_apple_advertisement(&self, target: &DeviceReading) -> Option<Vec<u8>> {
+        apple::read_cached(target)
+    }
+    fn read_game_controllers(&self, readings: &[DeviceReading]) -> Vec<DeviceReading> {
+        gaming::read(readings)
     }
 }
 
@@ -422,6 +440,7 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         };
 
@@ -564,6 +583,7 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         };
 
@@ -600,6 +620,7 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         };
 
@@ -636,6 +657,7 @@ mod tests {
                 charging,
                 time_left_mins: None,
                 time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         };
 

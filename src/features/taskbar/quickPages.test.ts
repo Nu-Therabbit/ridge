@@ -1,9 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btRows, btShown, btView, formatBatteryTime, wifiAction, wifiView, type BtDevice, type WifiNetwork } from "./quickPages.ts";
+import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btPartRows, btRows, btShown, btView, formatBatteryTime, wifiAction, wifiView, type BtDevice, type WifiNetwork } from "./quickPages.ts";
 
 const net = (p: Partial<WifiNetwork>): WifiNetwork => ({ ssid: "Home", bars: 3, kind: "personal", saved: false, connected: false, ...p });
+
+test("AirPods bud and case batteries get distinct rows and rings", () => {
+  const d: BtDevice = { id: "buds", name: "AirPods Pro", categories: ["Audio.Headphone"], connected: true, battery: 40,
+    timeLeftMins: 60, parts: [
+      { part: "left", battery: 40, charging: false },
+      { part: "right", battery: 80, charging: false },
+      { part: "case", battery: 60, charging: true },
+    ] };
+  assert.deepEqual(btPartRows([d]).map((p) => [p.id, p.battery, p.charging]), [["buds:left", 40, false], ["buds:right", 80, false], ["buds:case", 60, true]]);
+  assert.equal(btPartRows([d])[0].timeLeftMins, null);
+  assert.deepEqual(btShown([d], "lowest").map((p) => p.id), ["buds:left"]);
+  assert.equal(btShown([d], "devices").length, 3);
+});
 
 test("the Wi-Fi page says what keeps the list away before it lists", () => {
   const list = { state: "allowed" as const, networks: [net({})] };
