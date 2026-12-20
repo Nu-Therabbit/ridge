@@ -117,10 +117,11 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
         else {
             continue;
         };
+        let source = format!("steelseries:{device_id}");
+        if pass.reuse_if_idle(io, &source, col) { continue; }
         let read = io.open(&[col], true).and_then(|mut channel| {
             transact(channel.as_mut(), request(model.exchange), WAIT, |r| parse(model.exchange, r))
         });
-        let source = format!("steelseries:{device_id}");
         match read.flatten() {
             Some((percent, charging)) => pass.answered(
                 source,

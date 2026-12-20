@@ -6,7 +6,7 @@
 //! BrimDeck takes the catalog from razer-battery-report (derived from openrazer), the keyboards from
 //! OpenRazer and HaloBattery, and the Viper V4 Pro's exchange from myfinder-device-battery (facts only).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::hid::{by_device, DeviceKind, Found, HidChannel, HidCollectionInfo, HidIo, Pass};
 
@@ -253,10 +253,14 @@ fn read_collection(io: &dyn HidIo, col: &HidCollectionInfo, model: &Model) -> Op
 
 pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
     for (device_id, device) in by_device(collections, |c| c.vendor_id == VENDOR_ID) {
-        let Some(model) = CATALOG.iter().find(|m| m.product == device[0].product_id) else { continue };
+        let Some(model) = CATALOG.iter().find(|m| m.product == device[0].product_id) else {
+            poll_unlisted(&device_id, &device, io, pass);
+            continue;
+        };
         let candidates = candidates(model, &device);
         let Some(&first) = candidates.first() else { continue };
         let source = format!("razer:{device_id}");
+        if pass.reuse_if_idle(io, &source, first) { continue; }
         match candidates.iter().find_map(|col| Some((*col, read_collection(io, col, model)?))) {
             Some((col, (level, charging))) => pass.answered(
                 source,
@@ -273,6 +277,70 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             None => pass.silent(source, first, None),
         }
     }
+}
+
+const UNLISTED_TRANSACTIONS: &[u8] = &[0x1F, 0x3F, 0xFF, 0x9F, 0x08];
+
+fn unlisted_ask(io: &dyn HidIo, channel: &mut dyn HidChannel, col: &HidCollectionInfo, transaction: u8, command: u8) -> Result<Option<(u8, u8)>, ()> {
+    let frame = request(transaction, command);
+    if !channel.set_feature(&frame) { return Err(()); }
+    let deadline = Instant::now() + Duration::from_secs(1);
+    io.sleep(Duration::from_millis(60));
+    let mut other = 0;
+    let mut sends = 1;
+    for _ in 0..14 {
+        let response = channel.get_feature(0, col.feature_len.max(REPORT_LEN + 1)).ok_or(())?;
+        let data = response.get(1..REPORT_LEN + 1).ok_or(())?;
+        if let Some(answer @ (SUCCESS, _)) = reply(data, command) { return Ok(Some(answer)); }
+        if data[0] != BUSY && data[0] != SUCCESS { return Ok(Some((data[0], 0))); }
+        if Instant::now() >= deadline { break; }
+        if data[0] == SUCCESS {
+            other += 1;
+            if other % 4 == 0 && sends < 3 {
+                if !channel.set_feature(&frame) { return Err(()); }
+                sends += 1;
+            }
+        }
+        io.sleep(Duration::from_millis(80));
+    }
+    Ok(None)
+}
+
+fn poll_unlisted(device_id: &str, device: &[&HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
+    let product = device[0].product_id;
+    if [0x052E, 0x053A, 0x0095, 0x00CB, 0x0552].contains(&product) || super::hid_razer_headsets::supported(product) { return; }
+    let Some(name) = device.iter().map(|c| c.product_name.as_str()).find(|n| !n.is_empty()) else {return};
+    let lower = name.to_ascii_lowercase();
+    if !["hyperspeed", "wireless", "receiver", "dongle", "dock", "blackshark", "barracuda", "nari"].iter().any(|word| lower.contains(word)) {return;}
+    let mut candidates: Vec<_> = device.iter().copied().filter(|col| col.feature_len >= REPORT_LEN+1 && col.feature_ids.contains(&0)).collect();
+    candidates.sort_by_key(|c| (c.usage_page != 1 && c.usage_page != 0xFF00, c.interface().unwrap_or(u8::MAX)));
+    let Some(&first) = candidates.first() else {return};
+    let source = format!("razer-unlisted:{device_id}");
+    if pass.reuse_if_idle(io, &source, first) { return; }
+    let hint = pass.razer_hint(&source).map(|(path, transaction)| (path.to_owned(), transaction));
+    if let Some((path, _)) = &hint { candidates.sort_by_key(|col| col.path != *path); }
+    // Avoid repeating an unsuccessful five-transaction probe at each foreground refresh.
+    if hint.is_none() && pass.asked_within(&source, Duration::from_secs(60)) { pass.keep(source, first); return; }
+    for col in candidates {
+        let Some(mut channel) = io.open(&[col], false) else {continue};
+        let known = hint.as_ref().filter(|(path,_)| *path == col.path).map(|(_,id)| *id);
+        let mut transactions = UNLISTED_TRANSACTIONS.to_vec();
+        if let Some(id) = known { transactions.sort_by_key(|&candidate| candidate != id); }
+        for transaction in transactions {
+            let status = match unlisted_ask(io, channel.as_mut(), col, transaction, BATTERY) {
+                Ok(status) => status,
+                Err(()) => break,
+            };
+            if let Some((SUCCESS, raw)) = status {
+                let charging = unlisted_ask(io, channel.as_mut(), col, transaction, CHARGING_STATE).ok().flatten().and_then(|(status,value)| (status==SUCCESS).then_some(value!=0));
+                pass.answered(source.clone(), col, Found { key: col.key(), name: name.to_owned(), kind: DeviceKind::named(name), container: col.container, percent: Some(percent(raw)), charging });
+                pass.remember_razer_hint(&source, &col.path, transaction);
+                return;
+            }
+            if known == Some(transaction) && status.is_some_and(|(status,_)| status==NO_RESPONSE) { pass.silent(source, col, None); return; }
+        }
+    }
+    pass.silent(source, first, None);
 }
 
 #[cfg(test)]

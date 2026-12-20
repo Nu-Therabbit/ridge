@@ -6,11 +6,20 @@
 
 pub mod ble;
 pub mod bluetooth;
+#[cfg(windows)]
+mod device_use;
 pub mod hid;
+pub mod hid_asus;
 pub mod hid_corsair;
+pub mod hid_dongles;
 pub mod hid_headset;
+pub mod hid_headsets_extra;
 pub mod hid_logitech;
+pub mod hid_mice_extra;
+pub mod hid_pushes;
 pub mod hid_razer;
+pub mod hid_razer_headsets;
+pub mod hid_serial;
 pub mod hid_standard;
 pub mod hid_steelseries;
 #[cfg(windows)]
@@ -264,10 +273,16 @@ impl DeviceSeam for WinDeviceSeam {
 
     fn read_hid_devices(&self) -> Vec<DeviceReading> {
         static HID: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
-        match self.patience {
-            None => HID.read(&hid_win::WinHidIo),
-            Some(patience) => HID.recent(patience, |hid| hid.read(&hid_win::WinHidIo)),
-        }
+        static CORSAIR: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
+        // Corsair's active receiver query can take seconds. Run its pass independently and keep the last reading
+        // while Bluetooth, BLE and other HID devices finish their own pass.
+        let corsair = CORSAIR.recent(std::time::Duration::ZERO, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Corsair));
+        let mut devices = match self.patience {
+            None => HID.read_group(&hid_win::WinHidIo, hid::HidGroup::Other),
+            Some(patience) => HID.recent(patience, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Other)),
+        };
+        devices.extend(corsair);
+        devices
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{hid_corsair, hid_headset, hid_logitech, hid_razer, hid_standard, hid_steelseries};
+use super::{hid_asus, hid_corsair, hid_dongles, hid_headset, hid_headsets_extra, hid_logitech, hid_mice_extra, hid_pushes, hid_razer, hid_razer_headsets, hid_standard, hid_steelseries};
 use super::DeviceReading;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +55,8 @@ pub struct HidCollectionInfo {
     pub input_ids: HashSet<u8>,
     pub output_ids: HashSet<u8>,
     pub feature_ids: HashSet<u8>,
+    /// Individual report sizes when descriptor fields are unambiguous byte arrays.
+    pub feature_sizes: HashMap<u8, usize>,
     pub battery_fields: Vec<HidBatteryField>,
 }
 
@@ -208,6 +210,26 @@ pub trait HidIo {
     fn open<'a>(&'a self, collections: &[&HidCollectionInfo], read_write: bool) -> Option<Box<dyn HidChannel + 'a>>;
     /// A read-only input stream, used when a device does not implement on-demand input reports.
     fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>>;
+    /// Some proprietary hubs reset a device's wireless link when another reader sends requests.
+    fn process_running(&self, _name: &str) -> bool { false }
+    fn prepare_device_use(&self, _collections: &[HidCollectionInfo]) {}
+    fn used_since(&self, _collection: &HidCollectionInfo, _kind: DeviceKind, _asked_at: Instant) -> bool { true }
+    fn serial_exchange(&self, _collection: &HidCollectionInfo, _request: super::hid_serial::SerialRequest) -> Option<Vec<u8>> { None }
+    /// Keep passive input subscriptions only while their collections remain present.
+    fn retain_input_events(&self, _collections: &[HidCollectionInfo]) {}
+    /// Reports delivered since the last poll. Fakes and other implementations can provide a bounded read instead.
+    fn input_events(&self, collection: &HidCollectionInfo) -> Vec<Vec<u8>> {
+        let Some(mut channel) = self.open_input(collection) else { return Vec::new() };
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let mut reports = Vec::new();
+        while reports.len() < 64 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() { break; }
+            let Some(report) = channel.read(left) else { break };
+            reports.push(report);
+        }
+        reports
+    }
     fn sleep(&self, duration: Duration) {
         std::thread::sleep(duration);
     }
@@ -279,6 +301,9 @@ struct Remembered {
     reading: Option<DeviceReading>,
     device_id: String,
     answered_at: Instant,
+    asked_at: Instant,
+    razer_hint: Option<(String, u8)>,
+    logitech_hint: Option<(u16, u8)>,
     /// The last pass got no answer here.
     silent: bool,
 }
@@ -287,11 +312,12 @@ struct Remembered {
 #[derive(Default)]
 pub struct HidMemory {
     sources: HashMap<String, Remembered>,
+    last_readings: Vec<DeviceReading>,
 }
 
 impl HidMemory {
     fn readings(&self) -> Vec<DeviceReading> {
-        merge(self.sources.values().filter_map(|r| r.reading.clone().map(|reading| (!r.silent, reading))).collect())
+        self.last_readings.clone()
     }
 }
 
@@ -304,6 +330,39 @@ pub struct Pass<'m> {
 }
 
 impl Pass<'_> {
+    /// The most recent report for this source, including one already received in this pass.
+    pub fn previous(&self, source: &str) -> Option<&DeviceReading> {
+        self.seen.get(source).or_else(|| self.memory.sources.get(source))?.reading.as_ref()
+    }
+
+    /// A previously identified, noncharging device is asked only when that device has been used.
+    /// When the native edge cannot establish identity or use, the normal polling path still runs.
+    pub fn reuse_if_idle(&mut self, io: &dyn HidIo, source: &str, col: &HidCollectionInfo) -> bool {
+        let Some(entry) = self.memory.sources.get(source) else { return false };
+        let Some(reading) = entry.reading.as_ref() else { return false };
+        if reading.charging != Some(false) || entry.device_id != col.device_id() { return false; }
+        let kind = if reading.categories.iter().any(|c| c == DeviceKind::Mouse.category()) {
+            DeviceKind::Mouse
+        } else if reading.categories.iter().any(|c| c == DeviceKind::Keyboard.category()) {
+            DeviceKind::Keyboard
+        } else if reading.categories.iter().any(|c| c == DeviceKind::Headphones.category()) {
+            DeviceKind::Headphones
+        } else { return false };
+        if io.used_since(col, kind, entry.asked_at) { return false; }
+        self.keep(source.to_owned(), col);
+        true
+    }
+
+    /// Passive reports may arrive seconds apart. Keep the last state unchanged while the collection exists.
+    pub fn keep(&mut self, source: String, _col: &HidCollectionInfo) {
+        if let Some(entry) = self.memory.sources.remove(&source) {
+            if let Some(reading) = &entry.reading {
+                self.out.push((false, reading.clone()));
+            }
+            self.seen.insert(source, entry);
+        }
+    }
+
     pub fn answered(&mut self, source: String, col: &HidCollectionInfo, found: Found) {
         let percent = found.percent.or_else(|| {
             let previous = self.memory.sources.get(&source)?.reading.as_ref()?;
@@ -321,7 +380,11 @@ impl Pass<'_> {
             ..Default::default()
         };
         self.out.push((true, reading.clone()));
-        let answered = Remembered { reading: Some(reading), device_id: col.device_id(), answered_at: Instant::now(), silent: false };
+        let now = Instant::now();
+        let previous = self.memory.sources.get(&source).filter(|previous| previous.reading.as_ref().is_some_and(|old| old.key == reading.key));
+        let razer_hint = previous.and_then(|previous| previous.razer_hint.clone());
+        let logitech_hint = previous.and_then(|previous| previous.logitech_hint);
+        let answered = Remembered { reading: Some(reading), device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint, logitech_hint, silent: false };
         self.seen.insert(source, answered);
     }
 
@@ -329,9 +392,10 @@ impl Pass<'_> {
     /// for `keep` after it last answered (`None`: as long as its collections are there).
     pub fn silent(&mut self, source: String, col: &HidCollectionInfo, keep: Option<Duration>) {
         let before = self.memory.sources.remove(&source);
-        let mut entry =
-            before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: Instant::now(), silent: true });
+        let now = Instant::now();
+        let mut entry = before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint: None, logitech_hint: None, silent: true });
         entry.silent = true;
+        entry.asked_at = now;
         if keep.is_some_and(|keep| entry.answered_at.elapsed() >= keep) {
             entry.reading = None;
         }
@@ -345,6 +409,31 @@ impl Pass<'_> {
     /// Whether the last pass got no answer here, so this one can wait less.
     pub fn was_silent(&self, source: &str) -> bool {
         self.memory.sources.get(source).is_some_and(|r| r.silent)
+    }
+
+    /// Some headsets lose their link when queried repeatedly; reuse their last answer until the allowed interval passes.
+    pub fn asked_within(&self, source: &str, interval: Duration) -> bool {
+        self.memory.sources.get(source).is_some_and(|r| r.asked_at.elapsed() < interval)
+    }
+
+    pub fn razer_hint(&self, source: &str) -> Option<(&str, u8)> {
+        self.memory.sources.get(source)?.razer_hint.as_ref().map(|(path, id)| (path.as_str(), *id))
+    }
+
+    pub fn remember_razer_hint(&mut self, source: &str, path: &str, transaction: u8) {
+        if let Some(entry) = self.seen.get_mut(source) {
+            entry.razer_hint = Some((path.to_owned(), transaction));
+        }
+    }
+
+    pub fn logitech_hint(&self, source: &str) -> Option<(u16, u8)> {
+        self.memory.sources.get(source)?.logitech_hint
+    }
+
+    pub fn remember_logitech_hint(&mut self, source: &str, feature: Option<(u16, u8)>) {
+        if let Some(entry) = self.seen.get_mut(source) {
+            entry.logitech_hint = feature;
+        }
     }
 
     /// Whether a brand reader already lists a reading of this physical device.
@@ -374,12 +463,26 @@ fn merge(mut readings: Vec<(bool, DeviceReading)>) -> Vec<DeviceReading> {
 
 /// Reads battery status across all supported HID / 2.4 GHz collections via `io`.
 pub fn read_all_hid(io: &dyn HidIo, memory: &mut HidMemory) -> Vec<DeviceReading> {
+    read_hid_group(io, memory, HidGroup::All)
+}
+
+#[derive(Clone, Copy)]
+pub enum HidGroup { All, Corsair, Other }
+
+fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Vec<DeviceReading> {
     let mut collections = io.list_collections();
     // A machine always has some HID collection: none at all is a listing that failed.
     if collections.is_empty() {
         return memory.readings();
     }
-    collections.retain(|c| !c.is_bluetooth());
+    io.retain_input_events(&collections);
+    io.prepare_device_use(&collections);
+    collections.retain(|c| !c.is_bluetooth() || hid_mice_extra::takes_bluetooth(c));
+    collections.retain(|c| match group {
+        HidGroup::All => true,
+        HidGroup::Corsair => c.vendor_id == hid_corsair::VENDOR_ID,
+        HidGroup::Other => c.vendor_id != hid_corsair::VENDOR_ID,
+    });
 
     let mut pass = Pass { memory, seen: HashMap::new(), out: Vec::new() };
     hid_logitech::poll(&collections, io, &mut pass);
@@ -387,12 +490,35 @@ pub fn read_all_hid(io: &dyn HidIo, memory: &mut HidMemory) -> Vec<DeviceReading
     hid_corsair::poll(&collections, io, &mut pass);
     hid_steelseries::poll(&collections, io, &mut pass);
     hid_headset::poll(&collections, io, &mut pass);
+    hid_razer_headsets::poll(&collections, io, &mut pass);
+    hid_headsets_extra::poll(&collections, io, &mut pass);
+    super::hid_serial::poll(&collections, io, &mut pass);
+    hid_asus::poll(&collections, io, &mut pass);
+    hid_mice_extra::poll(&collections, io, &mut pass);
+    hid_dongles::poll(&collections, io, &mut pass);
+    hid_pushes::poll(&collections, io, &mut pass);
     // Last: the standard usages only speak for devices no brand reader listed.
     hid_standard::poll(&collections, io, &mut pass);
 
-    let Pass { memory, seen, out } = pass;
+    let Pass { memory, seen, mut out } = pass;
     memory.sources = seen;
-    merge(out)
+    // A model with both USB and 2.4 GHz paths should show the fresh cable reading.
+    // Keep the receiver's memory so unplugging the cable does not lose its last level.
+    let fresh_cables: Vec<_> = out.iter().filter_map(|(fresh, reading)| {
+        let known_live = *fresh || memory.sources.values().any(|entry| {
+            !entry.silent && entry.reading.as_ref().is_some_and(|cached| cached.id == reading.id)
+        });
+        (known_live && reading.battery.is_some()).then(|| collections.iter().find(|c| c.path == reading.id)).flatten()
+    }).collect();
+    out.retain(|(_, reading)| {
+        let Some(receiver) = collections.iter().find(|c| c.path == reading.id) else { return true };
+        !fresh_cables.iter().any(|cable| {
+            receiver.path != cable.path && hid_dongles::cable_wins(receiver, cable)
+        })
+    });
+    let readings = merge(out);
+    memory.last_readings = readings.clone();
+    readings
 }
 
 /// The passes of a running app, one at a time: two would take each other's replies.
@@ -406,8 +532,12 @@ pub struct HidReadings {
 impl HidReadings {
     /// A pass, for a caller that can wait for every device (a Corsair receiver takes seconds).
     pub fn read(&self, io: &dyn HidIo) -> Vec<DeviceReading> {
+        self.read_group(io, HidGroup::All)
+    }
+
+    pub fn read_group(&self, io: &dyn HidIo, group: HidGroup) -> Vec<DeviceReading> {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        let readings = read_all_hid(io, &mut memory);
+        let readings = read_hid_group(io, &mut memory, group);
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = readings.clone();
         readings
     }
@@ -468,11 +598,13 @@ pub(crate) mod fake {
         pub sent: RefCell<Vec<(String, Sent)>>,
         /// Where each usage's value sits in its report.
         pub usage_offsets: HashMap<u16, usize>,
+        pub running_processes: HashSet<String>,
+        pub idle_devices: HashSet<String>,
     }
 
     impl FakeHid {
         pub fn new(collections: Vec<HidCollectionInfo>, respond: impl FnMut(&str, &Sent) -> Vec<Vec<u8>> + 'static) -> Self {
-            Self { collections, respond: RefCell::new(Box::new(respond)), sent: RefCell::default(), usage_offsets: HashMap::new() }
+            Self { collections, respond: RefCell::new(Box::new(respond)), sent: RefCell::default(), usage_offsets: HashMap::new(), running_processes: HashSet::new(), idle_devices: HashSet::new() }
         }
 
         pub fn read(&self) -> Vec<DeviceReading> {
@@ -523,7 +655,7 @@ pub(crate) mod fake {
         }
         fn set_feature(&mut self, data: &[u8]) -> bool {
             self.last_set = data.to_vec();
-            self.io.send(&self.paths[0], Sent::SetFeature(data.to_vec()));
+            self.queue.extend(self.io.send(&self.paths[0], Sent::SetFeature(data.to_vec())));
             true
         }
         fn get_input(&mut self, report_id: u8, _len: usize) -> Option<Vec<u8>> {
@@ -549,6 +681,12 @@ pub(crate) mod fake {
                 queue: self.send(&collection.path, Sent::ReadInput).into(),
                 last_set: Vec::new(),
             }))
+        }
+        fn process_running(&self, name: &str) -> bool {
+            self.running_processes.iter().any(|process| process.eq_ignore_ascii_case(name))
+        }
+        fn used_since(&self, collection: &HidCollectionInfo, _kind: DeviceKind, _asked_at: Instant) -> bool {
+            !self.idle_devices.contains(&collection.device_id())
         }
         fn sleep(&self, _duration: Duration) {}
     }
@@ -605,6 +743,20 @@ mod tests {
 
         let woken = read_all_hid(&aerox(Some(vec![0, 0xD2, 5])), &mut memory);
         assert_eq!(woken[0].battery, Some(20));
+    }
+
+    #[test]
+    fn a_known_idle_mouse_keeps_its_level_until_used_again() {
+        let mut memory = HidMemory::default();
+        let first = aerox(Some(vec![0, 0xD2, 11]));
+        assert_eq!(read_all_hid(&first, &mut memory)[0].battery, Some(50));
+        let mut idle = aerox(Some(vec![0, 0xD2, 10]));
+        idle.idle_devices.insert(idle.collections[0].device_id());
+        assert_eq!(read_all_hid(&idle, &mut memory)[0].battery, Some(50));
+        assert!(idle.writes().is_empty());
+        let used = aerox(Some(vec![0, 0xD2, 10]));
+        assert_eq!(read_all_hid(&used, &mut memory)[0].battery, Some(45));
+        assert_eq!(used.writes().len(), 1);
     }
 
     #[test]
