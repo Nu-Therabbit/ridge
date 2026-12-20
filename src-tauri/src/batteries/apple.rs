@@ -3,6 +3,11 @@
 //! Copyright the BrimDeck authors; modified for Ridge.
 //! Apple's proximity advertisement includes each bud's and case's level. A short, passive,
 //! filtered read with a cooldown avoids keeping the Bluetooth radio on a continuous scan.
+//!
+//! The advertisement carries no address to match: it comes from a random address that rotates, which Windows cannot resolve to
+//! AirPods paired over classic Bluetooth. As in BrimDeck, it is read for one connected AirPods or Beats device only, and only
+//! from a strong signal (the buds next to the PC) of the family its name tells. A neighbour's AirPods of the same family at
+//! arm's length could be read instead; the signal threshold keeps it to that.
 
 use serde::Serialize;
 
@@ -40,6 +45,8 @@ pub struct AppleBattery {
 }
 
 const COMPANY: u16 = 0x004c;
+/// The weakest signal read: about arm's length (BrimDeck's StrongSignal).
+const STRONG_SIGNAL: i16 = -60;
 
 fn family(name: &str) -> Option<bool> {
     let name = name.to_ascii_lowercase();
@@ -141,27 +148,46 @@ pub fn parse(company: u16, data: &[u8], target: &str) -> Option<AppleBattery> {
     })
 }
 
-pub fn accepts(d: &super::DeviceReading) -> bool {
-    d.connected
-        && !d.address.is_empty()
-        && (family(&d.name).is_some()
-            || (d.categories.iter().any(|c| c.starts_with("Audio."))
-                && d.id.to_ascii_lowercase().contains("vid&0002004c")))
+/// A connected AirPods or Beats device: by its name, or for one the user renamed, by Apple's vendor id in its hardware ids
+/// (BrimDeck's AppleAdvert.Owns).
+fn accepts(d: &mut super::DeviceReading, seam: &dyn super::DeviceSeam) -> bool {
+    if !d.connected || d.address.is_empty() {
+        return false;
+    }
+    if family(&d.name).is_some() {
+        return true;
+    }
+    if !d.categories.iter().any(|c| c.starts_with("Audio.")) {
+        return false;
+    }
+    if d.hardware.is_none() {
+        d.hardware = seam.read_hardware(d);
+    }
+    d.hardware.is_some_and(|(vendor, _)| vendor == COMPANY)
 }
 
-/// Read each connected, paired identity separately. A rotated or otherwise unassociated address is
-/// never assigned to a nearby device.
+/// The advertisement is read for one connected Apple device: one whose name tells its family first, the more certain of two,
+/// then the lowest key, so the notice worker and the quick panel, which list devices in different orders, read the same one.
 pub fn enrich(readings: &mut [super::DeviceReading], seam: &dyn super::DeviceSeam) {
-    for target in readings.iter_mut().filter(|d| accepts(d)) {
-        if let Some(parsed) = seam
-            .read_apple_advertisement(target)
-            .and_then(|raw| parse(COMPANY, &raw, &target.name))
-        {
-            target.parts = parsed.parts;
-            if parsed.battery.is_some() {
-                target.battery = parsed.battery;
-                target.charging = parsed.charging;
-            }
+    let mut chosen: Option<usize> = None;
+    for i in 0..readings.len() {
+        if !accepts(&mut readings[i], seam) {
+            continue;
+        }
+        let rank = |d: &super::DeviceReading| (family(&d.name).is_none(), d.key.clone());
+        if chosen.is_none_or(|c| rank(&readings[i]) < rank(&readings[c])) {
+            chosen = Some(i);
+        }
+    }
+    let Some(target) = chosen.map(|i| &mut readings[i]) else { return };
+    if let Some(parsed) = seam
+        .read_apple_advertisement(target)
+        .and_then(|raw| parse(COMPANY, &raw, &target.name))
+    {
+        target.parts = parsed.parts;
+        if parsed.battery.is_some() {
+            target.battery = parsed.battery;
+            target.charging = parsed.charging;
         }
     }
 }
@@ -178,17 +204,23 @@ pub fn read_cached(target: &super::DeviceReading) -> Option<Vec<u8>> {
     if crate::standby::asleep() {
         return None;
     }
-    let mut cache = CACHE.get_or_init(Mutex::default).lock().ok()?;
-    if let Some(old) = cache
-        .get(&target.key)
-        .filter(|c| c.at.elapsed() < Duration::from_secs(45))
+    let cache = CACHE.get_or_init(Mutex::default);
     {
-        return old.data.clone();
+        let mut cache = cache.lock().ok()?;
+        if let Some(old) = cache
+            .get(&target.key)
+            .filter(|c| c.at.elapsed() < Duration::from_secs(45))
+        {
+            return old.data.clone();
+        }
+        // The quick panel and notice worker share the same per-device cooldown. The scan's start counts as a read, so the
+        // other one takes the last reading at once instead of waiting for the scan or starting its own.
+        cache.retain(|_, entry| entry.at.elapsed() < Duration::from_secs(300));
+        let last = cache.get(&target.key).and_then(|c| c.data.clone());
+        cache.insert(target.key.clone(), Cache { at: Instant::now(), data: last });
     }
-    // The quick panel and notice worker share the same per-device cooldown.
-    cache.retain(|_, entry| entry.at.elapsed() < Duration::from_secs(300));
     let data = scan(target);
-    cache.insert(
+    cache.lock().ok()?.insert(
         target.key.clone(),
         Cache {
             at: Instant::now(),
@@ -226,16 +258,6 @@ fn scan(target: &super::DeviceReading) -> Option<Vec<u8>> {
         .Append(&pattern)
         .ok()?;
     let name = target.name.clone();
-    let exact: std::collections::HashSet<u64> = target
-        .macs
-        .iter()
-        .chain(std::iter::once(&target.address))
-        .filter_map(|s| super::bluetooth::normalize_mac(s))
-        .filter_map(|s| u64::from_str_radix(&s, 16).ok())
-        .collect();
-    if exact.is_empty() {
-        return None;
-    }
     let seen = Arc::new(Mutex::new(None::<Vec<u8>>));
     let output = seen.clone();
     let token = watcher
@@ -243,9 +265,8 @@ fn scan(target: &super::DeviceReading) -> Option<Vec<u8>> {
             move |_, args: Ref<BluetoothLEAdvertisementReceivedEventArgs>| {
                 let read = || -> Option<()> {
                     let args = args.as_ref()?;
-                    let address = args.BluetoothAddress().ok()?;
-                    // Report only an address already associated with the paired target. The same model nearby is not proof of identity.
-                    if !exact.contains(&address) {
+                    // The buds next to the PC only; `parse` then drops another family than the name tells.
+                    if args.RawSignalStrengthInDBm().ok()? < STRONG_SIGNAL {
                         return None;
                     }
                     let manufacturer = args.Advertisement().ok()?.ManufacturerData().ok()?;
@@ -284,8 +305,8 @@ fn scan(target: &super::DeviceReading) -> Option<Vec<u8>> {
     if !started {
         return None;
     }
+    // Nothing heard (the buds in their closed case, or too far): the system's single level stays.
     let seen = seen.lock().ok()?;
-    // Addresses that rotate without Windows resolving them to the paired identity keep the system battery reading.
     seen.clone()
 }
 
@@ -380,10 +401,63 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].parts.len(), 3);
         assert_eq!(list[0].battery, Some(50));
+        // With no address to match, two connected AirPods would both take the one heard: only one is read.
         let list = merge_and_read(&Seam { two: true });
         assert_eq!(list.len(), 2);
-        assert!(list.iter().all(|d| d.parts.len() == 3));
-        assert!(list.iter().any(|d| d.battery == Some(20)));
-        assert!(list.iter().any(|d| d.battery == Some(50)));
+        assert_eq!(list.iter().filter(|d| d.parts.len() == 3).count(), 1);
+        assert_eq!(list.iter().filter(|d| d.parts.is_empty()).count(), 1);
+    }
+
+    #[test]
+    fn a_renamed_apple_device_is_read_by_its_vendor_id_and_a_named_one_comes_first() {
+        struct Seam {
+            names: Vec<&'static str>,
+            asked: std::cell::RefCell<Vec<String>>,
+        }
+        impl DeviceSeam for Seam {
+            fn list_paired(&self) -> Vec<PairedNode> {
+                self.names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| PairedNode {
+                        id: format!("dev-{i}"),
+                        name: (*name).into(),
+                        categories: vec!["Audio.Headphone".into()],
+                        address: format!("AABBCCDDEE0{i}"),
+                        container: None,
+                        connected: true,
+                        is_le: false,
+                    })
+                    .collect()
+            }
+            fn read_devnode_battery(&self, _: &str, _: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+                None
+            }
+            fn read_ble_gatt(&self, _: &str, _: &str) -> Option<BleBatteryReport> {
+                None
+            }
+            fn read_hardware(&self, reading: &DeviceReading) -> Option<(u16, u16)> {
+                // Every headset here is Apple's; only a name that tells no family should need asking.
+                Some((if reading.name == "Sony" { 0x054c } else { COMPANY }, 0x2014))
+            }
+            fn read_apple_advertisement(&self, target: &DeviceReading) -> Option<Vec<u8>> {
+                self.asked.borrow_mut().push(target.name.clone());
+                Some(vec![7, 0x19, 0, 0x14, 0x20, 0x20, 0x85, 0x46])
+            }
+        }
+        let seam = Seam { names: vec!["Sony", "Pat's buds"], asked: Default::default() };
+        let list = merge_and_read(&seam);
+        assert_eq!(*seam.asked.borrow(), ["Pat's buds"]);
+        assert!(list.iter().any(|d| d.name == "Pat's buds" && d.parts.len() == 3));
+        let seam = Seam { names: vec!["Pat's buds", "AirPods Pro"], asked: Default::default() };
+        merge_and_read(&seam);
+        assert_eq!(*seam.asked.borrow(), ["AirPods Pro"]);
+        // Two named ones: the same one whatever the order they are listed in.
+        for names in [vec!["AirPods Max", "AirPods Pro"], vec!["AirPods Pro", "AirPods Max"]] {
+            let seam = Seam { names, asked: Default::default() };
+            let list = merge_and_read(&seam);
+            let read = list.iter().find(|d| d.name == seam.asked.borrow()[0]).unwrap();
+            assert_eq!(read.key, list.iter().map(|d| d.key.clone()).min().unwrap());
+        }
     }
 }

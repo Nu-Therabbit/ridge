@@ -18,6 +18,12 @@ test("AirPods bud and case batteries get distinct rows and rings", () => {
   assert.equal(btShown([d], "devices").length, 3);
 });
 
+test("with only the AirPods case heard, the buds' own level keeps its row", () => {
+  const d: BtDevice = { id: "buds", name: "AirPods Pro", categories: ["Audio.Headphone"], connected: true, battery: 30,
+    parts: [{ part: "case", battery: 60, charging: true }] };
+  assert.deepEqual(btPartRows([d]).map((p) => [p.id, p.name, p.battery, p.parts]), [["buds", "AirPods Pro", 30, undefined], ["buds:case", "AirPods Pro · Case", 60, undefined]]);
+});
+
 test("the Wi-Fi page says what keeps the list away before it lists", () => {
   const list = { state: "allowed" as const, networks: [net({})] };
   assert.equal(wifiView(false, list, null), "off");

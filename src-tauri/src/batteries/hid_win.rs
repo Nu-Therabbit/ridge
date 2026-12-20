@@ -380,99 +380,59 @@ pub struct WinHidIo;
 
 impl HidIo for WinHidIo {
     fn list_collections(&self) -> Vec<HidCollectionInfo> {
-        use windows::Win32::Devices::DeviceAndDriverInstallation::{
-            CM_Get_DevNode_PropertyW, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
-            SetupDiGetDeviceInterfaceDetailW, CR_SUCCESS, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
-            SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
-        };
+        use windows::Win32::Devices::DeviceAndDriverInstallation::{CM_Get_DevNode_PropertyW, CR_SUCCESS};
         use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_GUID};
 
         let mut out = Vec::new();
-        unsafe {
-            let guid = HidD_GetHidGuid();
-            let Ok(set) = SetupDiGetClassDevsW(Some(&guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
-                return out;
-            };
-            if set.is_invalid() {
-                return out;
+        for_each_interface(|path, dev_info| unsafe {
+            if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| super::hid_controllers::playstation(vid, pid)) {
+                // Listed by name only, so that a machine whose only HID devices are Bluetooth ones is not
+                // taken for a failed listing.
+                out.push(HidCollectionInfo { path, ..Default::default() });
+                return;
             }
-            for i in 0u32.. {
-                let mut data = SP_DEVICE_INTERFACE_DATA {
-                    cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
-                    ..Default::default()
-                };
-                if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut data).is_err() {
-                    break;
-                }
-                let mut needed = 0u32;
-                let _ = SetupDiGetDeviceInterfaceDetailW(set, &data, None, 0, Some(&mut needed), None);
-                if needed == 0 {
-                    continue;
-                }
-                // u32 elements keep the struct's alignment.
-                let mut buf = vec![0u32; (needed as usize).div_ceil(4)];
-                let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-                (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-                let mut dev_info = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-                if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, Some(&mut dev_info)).is_err() {
-                    continue;
-                }
-                let path_ptr = std::ptr::addr_of!((*detail).DevicePath).cast::<u16>();
-                let mut len = 0usize;
-                while *path_ptr.add(len) != 0 {
-                    len += 1;
-                }
-                let path = String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, len));
-                if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| super::hid_controllers::playstation(vid, pid)) {
-                    // Listed by name only, so that a machine whose only HID devices are Bluetooth ones is not
-                    // taken for a failed listing.
-                    out.push(HidCollectionInfo { path, ..Default::default() });
-                    continue;
-                }
-                let Some(handle) = open(&path, 0) else { continue };
-                let mut attrs = HIDD_ATTRIBUTES { Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
-                if !HidD_GetAttributes(handle, &mut attrs) {
-                    let _ = CloseHandle(handle);
-                    continue;
-                }
-                let mut info =
-                    HidCollectionInfo { path, vendor_id: attrs.VendorID, product_id: attrs.ProductID, ..Default::default() };
-                let mut container = GUID::zeroed();
-                let mut prop_type = DEVPROPTYPE(0);
-                let mut prop_size = std::mem::size_of::<GUID>() as u32;
-                if CM_Get_DevNode_PropertyW(
-                    dev_info.DevInst,
-                    &DEVPKEY_Device_ContainerId,
-                    &mut prop_type,
-                    Some(&mut container as *mut GUID as *mut u8),
-                    &mut prop_size,
-                    0,
-                ) == CR_SUCCESS
-                    && prop_type == DEVPROP_TYPE_GUID
-                    && prop_size as usize == std::mem::size_of::<GUID>()
-                    && container != GUID::zeroed()
-                    && container != INTERNAL_CONTAINER
-                {
-                    info.container = Some(super::bluetooth::guid_to_bytes(container));
-                }
-                let mut preparsed = PHIDP_PREPARSED_DATA::default();
-                if HidD_GetPreparsedData(handle, &mut preparsed) {
-                    describe(preparsed, &mut info);
-                    let _ = HidD_FreePreparsedData(preparsed);
-                }
-                let mut name = [0u16; 128];
-                if HidD_GetProductString(handle, name.as_mut_ptr().cast(), (name.len() * 2) as u32) {
-                    info.product_name = utf16_string(&name);
-                }
-                let mut serial = [0u16; 128];
-                if HidD_GetSerialNumberString(handle, serial.as_mut_ptr().cast(), (serial.len() * 2) as u32) {
-                    info.serial = utf16_string(&serial);
-                }
+            let Some(handle) = open(&path, 0) else { return };
+            let mut attrs = HIDD_ATTRIBUTES { Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32, ..Default::default() };
+            if !HidD_GetAttributes(handle, &mut attrs) {
                 let _ = CloseHandle(handle);
-                out.push(info);
+                return;
             }
-            let _ = SetupDiDestroyDeviceInfoList(set);
-        }
+            let mut info =
+                HidCollectionInfo { path, vendor_id: attrs.VendorID, product_id: attrs.ProductID, ..Default::default() };
+            let mut container = GUID::zeroed();
+            let mut prop_type = DEVPROPTYPE(0);
+            let mut prop_size = std::mem::size_of::<GUID>() as u32;
+            if CM_Get_DevNode_PropertyW(
+                dev_info.DevInst,
+                &DEVPKEY_Device_ContainerId,
+                &mut prop_type,
+                Some(&mut container as *mut GUID as *mut u8),
+                &mut prop_size,
+                0,
+            ) == CR_SUCCESS
+                && prop_type == DEVPROP_TYPE_GUID
+                && prop_size as usize == std::mem::size_of::<GUID>()
+                && container != GUID::zeroed()
+                && container != INTERNAL_CONTAINER
+            {
+                info.container = Some(super::bluetooth::guid_to_bytes(container));
+            }
+            let mut preparsed = PHIDP_PREPARSED_DATA::default();
+            if HidD_GetPreparsedData(handle, &mut preparsed) {
+                describe(preparsed, &mut info);
+                let _ = HidD_FreePreparsedData(preparsed);
+            }
+            let mut name = [0u16; 128];
+            if HidD_GetProductString(handle, name.as_mut_ptr().cast(), (name.len() * 2) as u32) {
+                info.product_name = utf16_string(&name);
+            }
+            let mut serial = [0u16; 128];
+            if HidD_GetSerialNumberString(handle, serial.as_mut_ptr().cast(), (serial.len() * 2) as u32) {
+                info.serial = utf16_string(&serial);
+            }
+            let _ = CloseHandle(handle);
+            out.push(info);
+        });
         out
     }
 
@@ -484,6 +444,81 @@ impl HidIo for WinHidIo {
     fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>> {
         Some(open_channel(&[collection], GENERIC_READ.0)?)
     }
+}
+
+/// Every present HID interface: its path and device node.
+fn for_each_interface(mut each: impl FnMut(String, &windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVINFO_DATA)) {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW,
+        DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA,
+    };
+    unsafe {
+        let guid = HidD_GetHidGuid();
+        let Ok(set) = SetupDiGetClassDevsW(Some(&guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
+            return;
+        };
+        if set.is_invalid() {
+            return;
+        }
+        for i in 0u32.. {
+            let mut data =
+                SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut data).is_err() {
+                break;
+            }
+            let mut needed = 0u32;
+            let _ = SetupDiGetDeviceInterfaceDetailW(set, &data, None, 0, Some(&mut needed), None);
+            if needed == 0 {
+                continue;
+            }
+            // u32 elements keep the struct's alignment.
+            let mut buf = vec![0u32; (needed as usize).div_ceil(4)];
+            let detail = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+            (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            let mut dev_info = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, Some(&mut dev_info)).is_err() {
+                continue;
+            }
+            let path_ptr = std::ptr::addr_of!((*detail).DevicePath).cast::<u16>();
+            let mut len = 0usize;
+            while *path_ptr.add(len) != 0 {
+                len += 1;
+            }
+            each(String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, len)), &dev_info);
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+}
+
+/// The product strings of the wired or 2.4 GHz HID collections with these ids, each opened with no access and asked once a run
+/// (BrimDeck's GamingBatteries.HidName): Windows.Gaming.Input names a pad on an Xbox 360 id as Windows' own, the collection as its maker.
+pub fn product_names(vendor: u16, product: u16) -> Vec<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let mut names = Vec::new();
+    let Ok(mut known) = NAMES.get_or_init(Mutex::default).lock() else { return names };
+    for_each_interface(|path, _| {
+        if is_bluetooth_path(&path) || path_ids(&path) != Some((vendor, product)) {
+            return;
+        }
+        if let Some(name) = known.get(&path) {
+            names.push(name.clone());
+            return;
+        }
+        let Some(handle) = open(&path, 0) else { return };
+        let mut name = [0u16; 128];
+        let read = unsafe { HidD_GetProductString(handle, name.as_mut_ptr().cast(), (name.len() * 2) as u32) };
+        let _ = unsafe { CloseHandle(handle) };
+        if read {
+            let name = utf16_string(&name);
+            if !name.is_empty() {
+                known.insert(path, name.clone());
+                names.push(name);
+            }
+        }
+    });
+    names
 }
 
 /// Windows USB and Bluetooth paths name their VID/PID as `vid_05ac&pid_...` or `vid&000205ac_pid&...`.
