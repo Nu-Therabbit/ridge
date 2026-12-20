@@ -323,7 +323,10 @@ interface Removed {
 }
 
 /** A base currency Ridge offers, or "" for the region's. */
-const normalizeBase = (b: unknown): string => (typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "");
+// A function, not a const: `migrate` runs above, as the module loads.
+function normalizeBase(b: unknown): string {
+  return typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "";
+}
 
 function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
   const known = new Set<string>(TOOL_IDS);
