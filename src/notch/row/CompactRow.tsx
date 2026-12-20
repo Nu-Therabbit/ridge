@@ -163,7 +163,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     } else if (id === "readings" && readings.length) {
       // useReadings already leaves the part out when it is off and gaming is not forcing it on.
       parts.push({
-        item: { id, kind: "carousel", items: readings.map((r) => readingWidth(r.id)), gap: READING_GAP },
+        item: { id, kind: "carousel", items: readings.map((r) => readingWidth(r.id, !!r.reserveTime)), gap: READING_GAP },
         draw: (p) => <Carousel items={readings.map((r) => <ReadingView key={r.id} reading={r} />)} gap={READING_GAP} window={p.window!} width={p.width} paused={hovered || covered} />,
       });
     }

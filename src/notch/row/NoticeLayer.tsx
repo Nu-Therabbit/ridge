@@ -9,6 +9,7 @@ import { elapsedAt, formatElapsed } from "../../features/capture/clock";
 import { openFile } from "../../platform/services";
 import { openOn } from "../nav";
 import { card as cardIn, content, fade, pulse, springs } from "../../design/motion";
+import { useStill } from "../../design/still";
 import { hueVar } from "../../features/themes/hues";
 import { useNowPlaying } from "../../platform/media";
 import type { UsageId } from "../../platform/services";
@@ -48,12 +49,12 @@ import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 
 const ICON = 17, GAP = 6, QUOTA_RING = 14, NAME_MAX = 76, REC_DOT = 8, THUMB_W = 56, THUMB_H = 32, LEVEL_BAR = 56, ROW_H = 30;
 const TONE = { normal: "var(--color-label)", warning: "var(--color-orange)", critical: "var(--color-red)" } as const;
-/** A status icon that changes in place (louder, muted, Caps Lock off) leaves and comes in with a little scale and blur. */
+/** A status icon that enters or changes in place (louder, muted, Caps Lock, charger) pops in using the active style's spring. */
 const ICON_SWAP = {
-  from: { opacity: 0, transform: "scale(0.6)", filter: "blur(2px)" },
-  to: { opacity: 1, transform: "scale(1)", filter: "blur(0px)" },
+  from: { opacity: 0, scale: 0.82, filter: "blur(1.5px)" },
+  to: { opacity: 1, scale: 1, filter: "blur(0px)" },
   // The presets themselves, not a copy made at import, so a change of Style reaches them (motion.ts setMotionDesign).
-  transition: { default: springs.snappy, opacity: fade, filter: fade },
+  transition: { default: springs.pop, opacity: fade, filter: fade },
 };
 
 /** The capture saved in the last SAVED.showMs (also one taken while the notch was open, for what is left of its time). */
@@ -132,6 +133,7 @@ function useTrackCaption(on: boolean): string | null {
  */
 export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = false, mono = false }: { max: number; scale: number; onSize: (content: { width: number; height: number; exact: boolean } | null) => void; urgentOnly: boolean; breakAnyway?: boolean; mono?: boolean }) {
   fontEpoch.use();
+  const still = useStill();
   const timerHover = useNoticeHover();
   const { closed, productivity } = settings.use();
   const finished = timer.use().finished;
@@ -272,9 +274,21 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     body = (
       <span className="flex h-full items-center" style={{ gap: GAP, color: TONE[status.tone] }}>
         <span className="relative shrink-0" style={{ width: iconW, height: ICON, color: ink }}>
-          <AnimatePresence initial={false}>
-            <motion.span key={`${status.icon}:${status.tone}`} className="absolute inset-0 flex" initial={ICON_SWAP.from} animate={ICON_SWAP.to} exit={ICON_SWAP.from} transition={ICON_SWAP.transition}>
-              {charge ? <BatteryGlyph percent={charge.percent} charging={charge.charging} tint={null} size={ICON} /> : <I size={ICON} weight="fill" />}
+          {/* Crisp pop-in/swap animation using motion.ts presets for every status notification (#199). */}
+          <AnimatePresence initial={!still}>
+            <motion.span
+              key={`${status.kind}:${status.icon}:${status.tone}`}
+              className="absolute inset-0 flex items-center justify-center"
+              initial={still ? false : ICON_SWAP.from}
+              animate={ICON_SWAP.to}
+              exit={still ? undefined : ICON_SWAP.from}
+              transition={ICON_SWAP.transition}
+            >
+              {charge ? (
+                <BatteryGlyph percent={charge.percent} charging={charge.charging} animate={charge.charging} tint={null} size={ICON} />
+              ) : (
+                <I size={ICON} weight="fill" />
+              )}
             </motion.span>
           </AnimatePresence>
         </span>

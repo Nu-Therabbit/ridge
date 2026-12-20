@@ -15,7 +15,13 @@ test("default values", () => {
   assert.deepEqual(CLOSED_DEFAULTS.readings, { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false });
   assert.equal(CLOSED_DEFAULTS.clockSeconds, false); assert.equal(CLOSED_DEFAULTS.lineProgress, true); assert.equal(CLOSED_DEFAULTS.quotaAlerts, true); assert.equal(CLOSED_DEFAULTS.downloadAlerts, true);
   assert.equal(CLOSED_DEFAULTS.clockDate, false);
+  assert.equal(CLOSED_DEFAULTS.batteryTime, false);
   assert.equal(CLOSED_DEFAULTS.eyes, false);
+});
+test("battery time setting defaults off and keeps a saved boolean (#199)", () => {
+  assert.equal(normalizeClosed(undefined).batteryTime, false);
+  assert.equal(normalizeClosed({ batteryTime: true }).batteryTime, true);
+  assert.equal(normalizeClosed({ batteryTime: "yes" }).batteryTime, false);
 });
 test("the eyes keep a saved switch and are off otherwise", () => {
   assert.equal(normalizeClosed({ eyes: true }).eyes, true);

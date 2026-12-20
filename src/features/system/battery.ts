@@ -1,6 +1,7 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/BatteryModel.cs.
 // The machine's own battery (all of its batteries together, as Windows' aggregate report gives them).
 
+import { formatLeftMinutes } from "../overview/awake.ts";
 import type { Level } from "./levels.ts";
 
 export interface BatteryRaw {
@@ -84,3 +85,11 @@ export function batteryLevel(b: BatterySample | null): Level {
 
 /** A worn battery: under 80 % of its design capacity is elevated, under 60 % critical. */
 export const healthLevel = (health: number | null): Level => (health === null ? 0 : health < 0.6 ? 2 : health < 0.8 ? 1 : 0);
+
+/** Compact time remaining (discharging) or time to full charge (charging) as `H:MM` (formatLeftMinutes) for the closed notch (#199). */
+export function batteryTimeText(b: BatterySample | null): string | null {
+  if (!b) return null;
+  const mins = b.state === "charging" ? b.toFull : b.state === "discharging" ? b.left : null;
+  if (mins === null || !Number.isFinite(mins) || mins < 1) return null;
+  return formatLeftMinutes(mins * 60_000);
+}
