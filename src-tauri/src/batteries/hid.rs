@@ -510,11 +510,12 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
             !entry.silent && entry.reading.as_ref().is_some_and(|cached| cached.id == reading.id)
         });
         (known_live && reading.battery.is_some()).then(|| collections.iter().find(|c| c.path == reading.id)).flatten()
+            .map(|col| (col, reading.charging == Some(true)))
     }).collect();
     out.retain(|(_, reading)| {
         let Some(receiver) = collections.iter().find(|c| c.path == reading.id) else { return true };
-        !fresh_cables.iter().any(|cable| {
-            receiver.path != cable.path && hid_dongles::cable_wins(receiver, cable)
+        !fresh_cables.iter().any(|(cable, charging)| {
+            receiver.path != cable.path && hid_dongles::cable_wins(receiver, cable, *charging)
         })
     });
     let readings = merge(out);

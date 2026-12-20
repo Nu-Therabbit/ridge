@@ -3493,7 +3493,11 @@ fn fallback(c: &HidCollectionInfo, protocol: Protocol) -> &'static str {
 }
 
 /// Explicit receiver/cable pairs in BrimDeck's Dongles.CableWins catalog.
-pub(super) fn cable_wins(receiver: &HidCollectionInfo, cable: &HidCollectionInfo) -> bool {
+pub(super) fn cable_wins(
+    receiver: &HidCollectionInfo,
+    cable: &HidCollectionInfo,
+    charging: bool,
+) -> bool {
     let r = (receiver.vendor_id, receiver.product_id);
     let c = (cable.vendor_id, cable.product_id);
     if !receiver.serial.is_empty() && !cable.serial.is_empty() && receiver.serial != cable.serial {
@@ -3518,6 +3522,14 @@ pub(super) fn cable_wins(receiver: &HidCollectionInfo, cable: &HidCollectionInfo
         | ((0x36A7, 0xA887), (0x36A7, 0xA884)) => true,
         ((0x19F5, 0x2620), (0x19F5, p @ 0x1026..=0x10FF)) => {
             ![0x103D, 0x103E, 0x1041, 0x1045].contains(&p)
+        }
+        ((0x36A7, 0xA882) | (0x373E, 0x0065), (0x36A7, p @ 0xA800..=0xA8FF)) => {
+            let models = || {
+                F83_MODELS
+                    .iter()
+                    .filter(|m| m.vendor == 0x36A7 && m.product == p)
+            };
+            !models().any(|model| !model.cable) && (charging || models().any(|model| model.cable))
         }
         (_, (0x36A7, p)) => F83_MODELS.iter().any(|model| {
             model.vendor == 0x36A7
@@ -3593,13 +3605,19 @@ mod tests {
     fn known_cable_twins_do_not_hide_different_serial_numbers() {
         let mut receiver = collection(0x1532, 0x0577, 1, 0xFF00, 1, 1);
         let mut cable = collection(0x1532, 0x0576, 1, 0xFF00, 1, 2);
-        assert!(cable_wins(&receiver, &cable));
+        assert!(cable_wins(&receiver, &cable, false));
         receiver.serial = "receiver-a".into();
         cable.serial = "cable-b".into();
-        assert!(!cable_wins(&receiver, &cable));
+        assert!(!cable_wins(&receiver, &cable, false));
         cable.serial = receiver.serial.clone();
-        assert!(cable_wins(&receiver, &cable));
-        assert!(!cable_wins(&cable, &receiver));
+        assert!(cable_wins(&receiver, &cable, false));
+        assert!(!cable_wins(&cable, &receiver, false));
+        let receiver = collection(0x36A7, 0xA882, 1, 0xFFFF, 1, 1);
+        let unknown_cable = collection(0x36A7, 0xA8FE, 1, 0xFFFF, 1, 2);
+        let another_receiver = collection(0x36A7, 0xA880, 1, 0xFFFF, 1, 3);
+        assert!(cable_wins(&receiver, &unknown_cable, true));
+        assert!(!cable_wins(&receiver, &unknown_cable, false));
+        assert!(!cable_wins(&receiver, &another_receiver, true));
     }
 
     #[test]
