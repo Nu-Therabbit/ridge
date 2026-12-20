@@ -423,7 +423,7 @@ impl HidIo for WinHidIo {
                     len += 1;
                 }
                 let path = String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, len));
-                if is_bluetooth_path(&path) {
+                if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| super::hid_controllers::playstation(vid, pid)) {
                     // Listed by name only, so that a machine whose only HID devices are Bluetooth ones is not
                     // taken for a failed listing.
                     out.push(HidCollectionInfo { path, ..Default::default() });
@@ -484,6 +484,16 @@ impl HidIo for WinHidIo {
     fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>> {
         Some(open_channel(&[collection], GENERIC_READ.0)?)
     }
+}
+
+/// Windows USB and Bluetooth paths name their VID/PID as `vid_05ac&pid_...` or `vid&000205ac_pid&...`.
+fn path_ids(path: &str) -> Option<(u16, u16)> {
+    let lower = path.to_ascii_lowercase();
+    let (_, ids) = lower.split_once("vid").filter(|(_, rest)| rest.starts_with(['_', '&']))?;
+    let (vendor, product) = ids.trim_start_matches(['_', '&']).split_once("pid")?;
+    let vendor = vendor.trim_end_matches(['_', '&']);
+    let product = product.trim_start_matches(['_', '&']);
+    Some((u16::from_str_radix(vendor.get(vendor.len().checked_sub(4)?..)?, 16).ok()?, u16::from_str_radix(product.get(..4)?, 16).ok()?))
 }
 
 fn open_channel(collections: &[&HidCollectionInfo], access: u32) -> Option<Box<WinChannel>> {

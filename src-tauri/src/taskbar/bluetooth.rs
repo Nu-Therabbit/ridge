@@ -24,6 +24,8 @@ pub struct BtRow {
     time_left_mins: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time_to_full_mins: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    parts: Vec<crate::batteries::apple::PartBattery>,
 }
 
 impl BtRow {
@@ -37,6 +39,7 @@ impl BtRow {
             charging: d.charging,
             time_left_mins: d.time_left_mins,
             time_to_full_mins: d.time_to_full_mins,
+            parts: d.parts,
         }
     }
 }
@@ -138,7 +141,8 @@ mod tests {
                 battery: Some(40),
                 charging: None,
                 time_left_mins: None,
-                time_to_full_mins: None
+                time_to_full_mins: None,
+                parts: Vec::new(),
             }]
         );
     }

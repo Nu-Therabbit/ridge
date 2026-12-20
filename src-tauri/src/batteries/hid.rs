@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{hid_corsair, hid_headset, hid_logitech, hid_razer, hid_standard, hid_steelseries};
+use super::{hid_controllers, hid_corsair, hid_headset, hid_logitech, hid_razer, hid_standard, hid_steelseries};
 use super::DeviceReading;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,9 +379,9 @@ pub fn read_all_hid(io: &dyn HidIo, memory: &mut HidMemory) -> Vec<DeviceReading
     if collections.is_empty() {
         return memory.readings();
     }
-    collections.retain(|c| !c.is_bluetooth());
-
     let mut pass = Pass { memory, seen: HashMap::new(), out: Vec::new() };
+    hid_controllers::poll(&collections, io, &mut pass);
+    collections.retain(|c| !c.is_bluetooth());
     hid_logitech::poll(&collections, io, &mut pass);
     hid_razer::poll(&collections, io, &mut pass);
     hid_corsair::poll(&collections, io, &mut pass);
