@@ -229,23 +229,22 @@ impl Slot<'_, '_> {
         Ok(String::from_utf8_lossy(&name).trim().to_owned())
     }
 
-    /// The first battery feature the device has that gives a level.
-    fn battery(&mut self, product_id: u16) -> Result<Option<Level>, Failure> {
-        if let Some(level) = self.call(UNIFIED_BATTERY, 1, &[])?.and_then(|r| unified(&r)) {
-            return Ok(Some(level));
+    /// The working battery feature and its index. A cached index is used only for the same identified unit.
+    fn battery(&mut self, product_id: u16, hint: Option<(u16, u8)>) -> Result<Option<(Level, (u16, u8))>, Failure> {
+        if let Some((feature, index)) = hint {
+            let function = u8::from(feature == UNIFIED_BATTERY);
+            if let Ok(params) = self.request(index, function, &[], REQUEST) {
+                if let Some(value) = decode_battery(feature, product_id, &params) { return Ok(Some((value, (feature, index)))); }
+            }
         }
-        if let Some(level) = self.call(BATTERY_STATUS, 0, &[])?.and_then(|r| level_status(&r)) {
-            return Ok(Some(level));
+        for feature in [UNIFIED_BATTERY, BATTERY_STATUS, BATTERY_VOLTAGE, ADC_MEASUREMENT] {
+            let index = self.request(0, 0, &feature.to_be_bytes(), REQUEST)?[0];
+            if index == 0 { continue; }
+            let function = u8::from(feature == UNIFIED_BATTERY);
+            let params = self.request(index, function, &[], REQUEST)?;
+            if let Some(value) = decode_battery(feature, product_id, &params) { return Ok(Some((value, (feature, index)))); }
         }
-        if let Some(level) = self.call(BATTERY_VOLTAGE, 0, &[])?.and_then(|r| voltage(&r, r[2] & 0x80 != 0, &CURVE)) {
-            return Ok(Some(level));
-        }
-        // Flag bit 0: the headset is connected (without it there is no reading), bit 1: charging.
-        let curve: &[(u32, u32)] = if product_id == G535 { &G535_CURVE } else { &CURVE };
-        Ok(self
-            .call(ADC_MEASUREMENT, 0, &[])?
-            .filter(|r| r[2] & 0x01 != 0)
-            .and_then(|r| voltage(&r, r[2] & 0x02 != 0, curve)))
+        Ok(None)
     }
 
     /// A HID++ 1.0 register, read with a short report on the short collection.
@@ -286,8 +285,7 @@ impl Slot<'_, '_> {
     }
 
     /// A HID++ 2.0 device that answered its ping; `None` when it gives no level.
-    fn read(&mut self, col: &HidCollectionInfo) -> Result<Option<Found>, Failure> {
-        let Some((percent, charging)) = self.battery(col.product_id)? else { return Ok(None) };
+    fn read(&mut self, col: &HidCollectionInfo, previous_key: Option<&str>, hint: Option<(u16, u8)>) -> Result<Option<(Found, (u16, u8))>, Failure> {
         let unit: String = self
             .call(DEVICE_INFO, 0, &[])?
             .filter(|r| r.len() >= 5)
@@ -299,6 +297,8 @@ impl Slot<'_, '_> {
         } else {
             hid_device_key(VENDOR_ID, col.product_id, &format!("{}:{}", col.device_id(), self.index))
         };
+        let same_unit = previous_key == Some(key.as_str()) && (self.index == 0xFF || (!unit.is_empty() && unit != "00000000"));
+        let Some(((percent, charging), battery_hint)) = self.battery(col.product_id, same_unit.then_some(hint).flatten())? else { return Ok(None) };
         let mut name = self.name()?;
         if name.is_empty() {
             name = if self.index == 0xFF && !col.product_name.is_empty() {
@@ -314,14 +314,50 @@ impl Slot<'_, '_> {
         if kind == DeviceKind::Other {
             kind = if headset_name(col.product_id).is_some() { DeviceKind::Headphones } else { DeviceKind::named(&name) };
         }
-        Ok(Some(Found {
+        Ok(Some((Found {
             key,
             name,
             kind,
             container: if self.index == 0xFF { col.container } else { None },
             percent: Some(percent),
             charging: Some(charging),
-        }))
+        }, battery_hint)))
+    }
+}
+
+fn decode_battery(feature: u16, product: u16, params: &[u8]) -> Option<Level> {
+    if params.len() < 3 { return None; }
+    match feature {
+        UNIFIED_BATTERY => unified(params),
+        BATTERY_STATUS => level_status(params),
+        BATTERY_VOLTAGE => voltage(params, params[2] & 0x80 != 0, &CURVE),
+        ADC_MEASUREMENT if params[2] & 1 != 0 => voltage(params, params[2] & 2 != 0, if product == G535 { &G535_CURVE } else { &CURVE }),
+        _ => None,
+    }
+}
+
+/// A long HID++ 2.0 battery event with software ID and event number zero.
+fn battery_event(report: &[u8], index: u8, feature: u16, feature_index: u8) -> Option<Level> {
+    if !matches!(feature, UNIFIED_BATTERY | BATTERY_STATUS) || report.len() < LONG_LEN
+        || report[..4] != [LONG_REPORT, index, feature_index, 0] || !(1..0x40).contains(&feature_index) { return None; }
+    decode_battery(feature, 0, &report[4..LONG_LEN])
+}
+
+fn previous_kind(reading: &super::DeviceReading) -> DeviceKind {
+    [DeviceKind::Mouse, DeviceKind::Keyboard, DeviceKind::Headphones, DeviceKind::Controller]
+        .into_iter().find(|kind| reading.categories.iter().any(|value| value == kind.category())).unwrap_or_default()
+}
+
+/// Turn on only the receiver's wireless-notification flag; preserve every other flag byte.
+fn enable_wireless_notifications(channel: &mut dyn HidChannel) {
+    channel.flush();
+    if !channel.write(1, &[SHORT_REPORT, 0xFF, 0x81, 0, 0, 0, 0]) { return; }
+    let Some(flags) = super::hid::receive(channel, Duration::from_millis(500), |r| {
+        (r.len() >= 7 && r[..4] == [SHORT_REPORT, 0xFF, 0x81, 0]).then(|| [r[4], r[5], r[6]])
+    }) else { return };
+    if flags[1] & 1 != 0 { return; }
+    if channel.write(1, &[SHORT_REPORT, 0xFF, 0x80, 0, flags[0], flags[1] | 1, flags[2]]) {
+        let _ = super::hid::receive(channel, Duration::from_millis(500), |r| (r.len() >= 4 && r[1] == 0xFF && matches!(r[2], 0x80 | 0x8F)).then_some(()));
     }
 }
 
@@ -332,10 +368,36 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             .iter()
             .find(|c| c.vendor_id == VENDOR_ID && c.usage_page == 0xFF00 && c.usage == 0x0001 && c.device_id() == device_id);
         let opened: Vec<&HidCollectionInfo> = std::iter::once(long).chain(short).collect();
+        let events: Vec<Vec<u8>> = opened.iter().flat_map(|col| io.input_events(col)).collect();
         let mut channel = io.open(&opened, true);
+        if is_receiver(long) && short.is_some() {
+            let source = format!("logitech-notices:{device_id}");
+            if pass.was_silent(&source) { pass.keep(source, long); }
+            else if let Some(channel) = channel.as_deref_mut() {
+                enable_wireless_notifications(channel);
+                pass.silent(source, long, None);
+            }
+        }
         let indices: &[u8] = if is_receiver(long) { &[1, 2, 3, 4, 5, 6] } else { &[0xFF] };
         for &index in indices {
             let source = format!("logitech:{device_id}:{index}");
+            let previous = pass.previous(&source).cloned();
+            let changed = events.iter().any(|r| r.len() >= 5 && matches!(r[0], SHORT_REPORT | LONG_REPORT) && r[1] == index && r[2] == 0x41);
+            let hint = if changed { None } else { pass.logitech_hint(&source) };
+            if let (Some(previous), Some((feature, feature_index))) = (&previous, hint) {
+                if let Some((percent, charging)) = events.iter().rev().find_map(|r| battery_event(r, index, feature, feature_index)) {
+                    pass.answered(source.clone(), long, Found { key: previous.key.clone(), name: previous.name.clone(), kind: previous_kind(previous), container: previous.container, percent: Some(percent), charging: Some(charging) });
+                    pass.remember_logitech_hint(&source, hint);
+                    continue;
+                }
+            }
+            if !changed && previous.is_some() && pass.asked_within(&source, Duration::from_secs(30)) {
+                pass.keep(source, long);
+                continue;
+            }
+            if !changed && !is_receiver(long) && pass.reuse_if_idle(io, &source, long) {
+                continue;
+            }
             let Some(channel) = channel.as_deref_mut() else {
                 pass.silent(source, long, Some(KEEP_ASLEEP));
                 continue;
@@ -345,14 +407,20 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             let wait = if pass.was_silent(&source) { REQUEST } else { PING };
             let found = match slot.request(0x00, 1, &[0, 0, 0x5A], wait) {
                 Ok(version) if version[0] < 2 => continue,
-                Ok(_) => slot.read(long).ok().flatten(),
-                Err(Failure::Error(INVALID_SUB_ID)) => slot.legacy(long),
+                Ok(_) => slot.read(long, previous.as_ref().map(|r| r.key.as_str()), hint).ok().flatten().map(|(found,hint)|(found,Some(hint))),
+                Err(Failure::Error(INVALID_SUB_ID)) => slot.legacy(long).map(|found|(found,None)),
                 // Asleep, switched off, or nothing paired: what was there keeps its last reading a while.
                 Err(_) => None,
             };
             match found {
-                Some(found) => pass.answered(source, long, found),
-                None => pass.silent(source, long, Some(KEEP_ASLEEP)),
+                Some((found, hint)) => {
+                    pass.answered(source.clone(), long, found);
+                    pass.remember_logitech_hint(&source, hint);
+                }
+                None => {
+                    pass.silent(source.clone(), long, Some(KEEP_ASLEEP));
+                    if changed { pass.remember_logitech_hint(&source, None); }
+                }
             }
         }
     }
@@ -419,6 +487,25 @@ mod tests {
         assert_eq!(list[0].key, "hid:046d:0000:A1B2C3D4");
         assert_eq!(list[0].container, None);
         assert_eq!((list[0].battery, list[0].charging), (Some(73), Some(false)));
+    }
+
+    #[test]
+    fn an_unsolicited_battery_event_updates_the_identified_slot() {
+        use super::super::hid::{read_all_hid, HidMemory};
+        let mut memory = HidMemory::default();
+        let initial = device(vec![(UNIFIED_BATTERY, vec![73, 8, 0])]);
+        let readings = read_all_hid(&initial, &mut memory);
+        assert_eq!(readings[0].battery, Some(73));
+        let expected_key = readings[0].key.clone();
+        let events = FakeHid::new(receiver(), |path, sent| match sent {
+            Sent::ReadInput if path.contains("ff000002") => vec![long_reply(1, 1, 0, &[45, 4, 1])],
+            _ => Vec::new(),
+        });
+        let readings = read_all_hid(&events, &mut memory);
+        assert_eq!(readings.len(), 1);
+        assert_eq!(readings[0].key, expected_key);
+        assert_eq!((readings[0].battery, readings[0].charging), (Some(45), Some(true)));
+        assert!(!events.writes().iter().any(|request| request.get(1) == Some(&1)));
     }
 
     #[test]

@@ -271,8 +271,15 @@ fn read_collection(channel: &mut dyn HidChannel, model: Model) -> Option<Answer>
 pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
     for (device_id, device) in by_device(collections, |c| find(c.vendor_id, c.product_id).is_some()) {
         let Some(model) = find(device[0].vendor_id, device[0].product_id) else { continue };
-        let candidates: Vec<&HidCollectionInfo> = device.iter().copied().filter(|c| model.reads(c)).collect();
+        let source = format!("headset:{device_id}");
+        let mut candidates: Vec<&HidCollectionInfo> = device.iter().copied().filter(|c| model.reads(c)).collect();
+        if model == Model::NovaPro {
+            if let Some(previous) = pass.previous(&source) {
+                candidates.sort_by_key(|col| col.path != previous.id);
+            }
+        }
         let Some(&first) = candidates.first() else { continue };
+        if pass.reuse_if_idle(io, &source, first) { continue; }
         let answer = candidates.iter().find_map(|&col| {
             // The Cloud III S may answer on another collection of the interface than the one asked.
             let siblings = device.iter().copied().filter(|other| {
@@ -285,7 +292,6 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             let mut channel = io.open(&opened, true)?;
             Some((col, read_collection(channel.as_mut(), model)?))
         });
-        let source = format!("headset:{device_id}");
         match answer {
             Some((col, Answer::Level(Level::Read(percent, charging)))) => pass.answered(
                 source,
@@ -310,6 +316,29 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
 mod tests {
     use super::*;
     use crate::batteries::hid::fake::{collection, FakeHid, Sent};
+
+    #[test]
+    fn nova_pro_reuses_the_previously_answering_interface() {
+        use crate::batteries::hid::{read_all_hid, HidMemory};
+        let first = collection(STEELSERIES, 0x12E0, 3, 0xFFC0, 1, 1);
+        let second = collection(STEELSERIES, 0x12E0, 4, 0xFFC0, 1, 1);
+        let second_path = second.path.clone();
+        let io = FakeHid::new(vec![first, second], move |path, sent| match sent {
+            Sent::Write(request) if path == second_path && request.starts_with(&[6, 0xB0]) => {
+                let mut reply = vec![0; 16];
+                reply[0] = 6;
+                reply[6] = 6;
+                reply[15] = 8;
+                vec![reply]
+            }
+            _ => vec![],
+        });
+        let mut memory = HidMemory::default();
+        assert_eq!(read_all_hid(&io, &mut memory)[0].battery, Some(75));
+        io.sent.borrow_mut().clear();
+        assert_eq!(read_all_hid(&io, &mut memory)[0].battery, Some(75));
+        assert_eq!(io.writes().len(), 1);
+    }
 
     /// A headset whose dongle answers each request starting with `prefix` with `reply` (as Windows hands an
     /// input report over).

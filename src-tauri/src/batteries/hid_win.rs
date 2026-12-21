@@ -4,6 +4,8 @@
 //! The Windows side of `HidIo`: SetupDi enumeration, and overlapped reads, writes and feature IOCTLs, each
 //! with a timeout so that a sleeping device cannot hold the others' readings.
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::core::{GUID, PCWSTR};
@@ -12,7 +14,7 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GE
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForMultipleObjects, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject};
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
 
 use super::hid::{is_bluetooth_path, BatteryReportType, HidBatteryField, HidChannel, HidCollectionInfo, HidIo};
@@ -336,6 +338,16 @@ unsafe fn describe(preparsed: PHIDP_PREPARSED_DATA, info: &mut HidCollectionInfo
             let mut n = value_count;
             let mut values = vec![HIDP_VALUE_CAPS::default(); value_count as usize];
             if unsafe { HidP_GetValueCaps(kind, values.as_mut_ptr(), &mut n, preparsed) }.is_ok() {
+                if kind == HidP_Feature && button_count == 0 && n == value_count && (1..=32).contains(&n) {
+                    let mut sizes = HashMap::new();
+                    let plain = values.iter().all(|cap| {
+                        !cap.IsAlias && cap.BitSize == 8 && cap.ReportCount > 0
+                            && sizes.insert(cap.ReportID, usize::from(cap.ReportCount) + 1).is_none()
+                    });
+                    if plain && sizes.values().copied().max() == Some(info.feature_len) {
+                        info.feature_sizes = sizes;
+                    }
+                }
                 for cap in &values[..n as usize] {
                     ids.insert(cap.ReportID);
                     let (min, max) = unsafe {
@@ -385,7 +397,9 @@ impl HidIo for WinHidIo {
 
         let mut out = Vec::new();
         for_each_interface(|path, dev_info| unsafe {
-            if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| super::hid_controllers::playstation(vid, pid)) {
+            if is_bluetooth_path(&path) && !path_ids(&path).is_some_and(|(vid, pid)| {
+                super::hid_controllers::playstation(vid, pid) || super::hid_mice_extra::takes_bluetooth_product(vid, pid)
+            }) {
                 // Listed by name only, so that a machine whose only HID devices are Bluetooth ones is not
                 // taken for a failed listing.
                 out.push(HidCollectionInfo { path, ..Default::default() });
@@ -444,6 +458,116 @@ impl HidIo for WinHidIo {
     fn open_input<'a>(&'a self, collection: &HidCollectionInfo) -> Option<Box<dyn HidChannel + 'a>> {
         Some(open_channel(&[collection], GENERIC_READ.0)?)
     }
+
+    fn serial_exchange(&self, collection: &HidCollectionInfo, request: super::hid_serial::SerialRequest) -> Option<Vec<u8>> {
+        serial_paths(collection).iter().find_map(|path| ask_serial(path, request))
+    }
+
+    fn prepare_device_use(&self, collections: &[HidCollectionInfo]) {
+        super::device_use::refresh(collections);
+    }
+
+    fn used_since(&self, collection: &HidCollectionInfo, kind: super::hid::DeviceKind, asked_at: Instant) -> bool {
+        super::device_use::used_since(collection, kind, asked_at)
+    }
+
+    fn process_running(&self, name: &str) -> bool {
+        use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+            let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+            let mut found = false;
+            while more {
+                if utf16_string(&entry.szExeFile).eq_ignore_ascii_case(name) {
+                    found = true;
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+            found
+        }
+    }
+
+    fn retain_input_events(&self, collections: &[HidCollectionInfo]) {
+        let mut listeners = event_listeners().lock().unwrap_or_else(PoisonError::into_inner);
+        listeners.retain(|path, _| collections.iter().any(|col| col.path == *path));
+    }
+
+    fn input_events(&self, col: &HidCollectionInfo) -> Vec<Vec<u8>> {
+        let mut listeners = event_listeners().lock().unwrap_or_else(PoisonError::into_inner);
+        if listeners.get(&col.path).is_some_and(|listener| listener.thread.is_finished()) {
+            listeners.remove(&col.path);
+        }
+        if !listeners.contains_key(&col.path) {
+            let Some(listener) = InputListener::start(col) else { return Vec::new() };
+            listeners.insert(col.path.clone(), listener);
+        }
+        let Some(listener) = listeners.get(&col.path) else { return Vec::new() };
+        *listener.last_requested.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        let reports = listener.reports.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
+        reports
+    }
+}
+
+/// A Windows event can be waited on from another thread. Its handle stays open until the last owner drops it.
+struct StopEvent(usize);
+
+impl StopEvent {
+    fn handle(&self) -> HANDLE { HANDLE(self.0 as *mut _) }
+}
+
+impl Drop for StopEvent {
+    fn drop(&mut self) {
+        unsafe { let _ = CloseHandle(self.handle()); }
+    }
+}
+
+/// A passive device gets its own read-only handle, never sharing the command/reply handle used to ask for a battery.
+/// The thread waits on an overlapped read and a stop event, with a lease so closing all battery views leaves no workers.
+struct InputListener {
+    stop: Arc<StopEvent>,
+    reports: Arc<Mutex<VecDeque<Vec<u8>>>>,
+    last_requested: Arc<Mutex<Instant>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl InputListener {
+    fn start(col: &HidCollectionInfo) -> Option<Self> {
+        let stop = Arc::new(StopEvent(unsafe { CreateEventW(None, true, false, None) }.ok()?.0 as usize));
+        let reports = Arc::new(Mutex::new(VecDeque::new()));
+        let last_requested = Arc::new(Mutex::new(Instant::now()));
+        let (signal, queue, lease) = (stop.clone(), reports.clone(), last_requested.clone());
+        let col = col.clone();
+        let thread = std::thread::Builder::new().name("ridge-hid-events".into()).spawn(move || {
+            let Some(mut device) = open(&col.path, GENERIC_READ.0).and_then(|handle| Device::new(handle, col.input_len, col.output_len)) else { return };
+            loop {
+                if !device.arm() { break; }
+                let result = unsafe { WaitForMultipleObjects(&[signal.handle(), device.overlapped.0.hEvent], false, 30_000) };
+                if result == WAIT_OBJECT_0 { break; }
+                if result.0 == WAIT_OBJECT_0.0 + 1 {
+                    let Some(report) = device.take_report() else { break };
+                    let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
+                    if queue.len() >= 64 { queue.pop_front(); }
+                    queue.push_back(report);
+                } else if result != windows::Win32::Foundation::WAIT_TIMEOUT { break; }
+                if lease.lock().unwrap_or_else(PoisonError::into_inner).elapsed() > Duration::from_secs(300) { break; }
+            }
+        }).ok()?;
+        Some(Self { stop, reports, last_requested, thread })
+    }
+}
+
+impl Drop for InputListener {
+    fn drop(&mut self) {
+        unsafe { let _ = SetEvent(self.stop.handle()); }
+    }
+}
+
+fn event_listeners() -> &'static Mutex<HashMap<String, InputListener>> {
+    static LISTENERS: OnceLock<Mutex<HashMap<String, InputListener>>> = OnceLock::new();
+    LISTENERS.get_or_init(Mutex::default)
 }
 
 /// Every present HID interface: its path and device node.
@@ -591,4 +715,85 @@ mod tests {
             let _ = CloseHandle(server);
         }
     }
+}
+
+/// A present COM interface on the same physical USB device as the enumerated HID collection.
+fn serial_paths(collection: &HidCollectionInfo) -> Vec<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+    use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_GUID};
+    let Some(expected_container) = collection.container else { return Vec::new() };
+    let guid = GUID::from_u128(0x86e0d1e0_8089_11d0_9ce4_08003e301f73);
+    let hardware = format!("vid_{:04x}&pid_{:04x}", collection.vendor_id, collection.product_id);
+    let mut paths = Vec::new();
+    unsafe {
+        let Ok(set) = SetupDiGetClassDevsW(Some(&guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else { return paths };
+        if set.is_invalid() { return paths; }
+        for index in 0u32.. {
+            let mut data = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInterfaces(set, None, &guid, index, &mut data).is_err() { break; }
+            let mut needed = 0;
+            let _ = SetupDiGetDeviceInterfaceDetailW(set, &data, None, 0, Some(&mut needed), None);
+            if needed == 0 { continue; }
+            let mut buf = vec![0u32; (needed as usize).div_ceil(4)];
+            let detail = buf.as_mut_ptr().cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+            (*detail).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            let mut info = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if SetupDiGetDeviceInterfaceDetailW(set, &data, Some(detail), needed, None, Some(&mut info)).is_err() { continue; }
+            let ptr = std::ptr::addr_of!((*detail).DevicePath).cast::<u16>();
+            let mut len = 0;
+            while *ptr.add(len) != 0 { len += 1; }
+            let path = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+            if !path.to_ascii_lowercase().contains(&hardware) { continue; }
+            let mut container = GUID::zeroed();
+            let mut prop_type = DEVPROPTYPE(0);
+            let mut size = std::mem::size_of::<GUID>() as u32;
+            if CM_Get_DevNode_PropertyW(info.DevInst, &DEVPKEY_Device_ContainerId, &mut prop_type,
+                Some((&mut container as *mut GUID).cast()), &mut size, 0) == CR_SUCCESS
+                && prop_type == DEVPROP_TYPE_GUID && size as usize == std::mem::size_of::<GUID>()
+                && super::bluetooth::guid_to_bytes(container) == expected_container
+            {
+                paths.push(path);
+            }
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+    }
+    paths
+}
+
+fn ask_serial(path: &str, request: super::hid_serial::SerialRequest) -> Option<Vec<u8>> {
+    use windows::Win32::Devices::Communication::*;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE};
+    struct Port(HANDLE);
+    impl Drop for Port { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
+    let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    let port = Port(unsafe { CreateFileW(PCWSTR(wide.as_ptr()), GENERIC_READ.0 | GENERIC_WRITE.0,
+        FILE_SHARE_MODE(0), None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) }.ok()?);
+    let mut config = DCB { DCBlength: std::mem::size_of::<DCB>() as u32, ..Default::default() };
+    unsafe { GetCommState(port.0, &mut config) }.ok()?;
+    config.BaudRate = request.baud();
+    config.ByteSize = 8;
+    config.Parity = NOPARITY;
+    config.StopBits = ONESTOPBIT;
+    // Binary mode, no flow control. EPOS requires DTR and RTS enabled, ATK leaves them off.
+    config._bitfield = 1 | if request.modem_lines() { (1 << 4) | (1 << 12) } else { 0 };
+    unsafe { SetCommState(port.0, &config) }.ok()?;
+    let timeouts = COMMTIMEOUTS { ReadIntervalTimeout: u32::MAX, ReadTotalTimeoutMultiplier: u32::MAX,
+        ReadTotalTimeoutConstant: 100, WriteTotalTimeoutMultiplier: 0, WriteTotalTimeoutConstant: 1000 };
+    unsafe { SetCommTimeouts(port.0, &timeouts) }.ok()?;
+    std::thread::sleep(request.settle());
+    unsafe { PurgeComm(port.0, PURGE_RXCLEAR) }.ok()?;
+    let data = request.data();
+    let mut written = 0;
+    unsafe { WriteFile(port.0, Some(&data), Some(&mut written), None) }.ok()?;
+    if written as usize != data.len() { return None; }
+    let deadline = Instant::now() + request.timeout();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 256];
+    while Instant::now() < deadline && bytes.len() < 4096 {
+        let mut read = 0;
+        unsafe { ReadFile(port.0, Some(&mut chunk), Some(&mut read), None) }.ok()?;
+        bytes.extend_from_slice(&chunk[..read as usize]);
+        if request.parse(&bytes).is_some() { return Some(bytes); }
+    }
+    None
 }

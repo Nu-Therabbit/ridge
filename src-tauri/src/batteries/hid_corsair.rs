@@ -190,6 +190,8 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             .collect();
         candidates.sort_by_key(|c| !(c.usage_page == 0xFF42 && c.usage == 0x0001));
         let Some(&first) = candidates.first() else { continue };
+        let source = format!("corsair:{device_id}");
+        if pass.reuse_if_idle(io, &source, first) { continue; }
 
         let deadline = Instant::now() + BUDGET;
         let mut answer = None;
@@ -206,7 +208,6 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             break;
         }
 
-        let source = format!("corsair:{device_id}");
         match answer {
             Some((col, (level, on_charger))) => pass.answered(
                 source,
