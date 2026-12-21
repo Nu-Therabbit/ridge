@@ -2,45 +2,26 @@
   <img src="assets/logo/ridge-icon.svg" alt="Ridge logo" width="112" height="112" />
 </p>
 
-<h1 align="center">Crest</h1>
+<h1 align="center">Ridge</h1>
+
+<p align="center"><b>A desktop notch and customizable taskbar for Windows.</b></p>
+<p align="center">Windows x64 · ARM64 · English UI</p>
 
 <p align="center">
-  <b>A Dynamic Island for the top of your screen on Windows and macOS, and a taskbar of its own on Windows.</b>
+  <a href="https://github.com/Nu-Therabbit/ridge/releases">Releases</a> ·
+  <a href="https://github.com/Nu-Therabbit/ridge/issues">Issues</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
-<p align="center">
-  <a href="https://apps.microsoft.com/detail/9N2KXJ2924KS?referrer=appbadge&mode=full"><img src="docs/media/store/get-it-from-microsoft-dark.svg" width="161" height="44" alt="Get it from Microsoft"></a>
-  <a href="https://github.com/andrealo20/crest/releases/latest"><img src="docs/media/badges/platforms-store.svg" width="161" height="44" alt="Platforms: Windows, Windows on Arm, macOS"></a>
-</p>
+## Ridge desktop
 
-<p align="center">
-  <a href="https://github.com/andrealo20/crest/releases/latest"><img src="https://img.shields.io/github/v/release/andrealo20/crest?style=flat&label=release&color=7B61FF&logo=github&logoColor=white" alt="Latest release" /></a>
-  <a href="https://github.com/andrealo20/crest/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcrestisland.app%2Fapi%2Fdownloads&query=%24.total&cacheSeconds=3600&style=flat&label=downloads&color=2EA44F&logo=github&logoColor=white" alt="Total downloads" /></a>
-  <a href="https://github.com/andrealo20/crest/stargazers"><img src="https://img.shields.io/github/stars/andrealo20/crest?style=flat&color=FFD700&logo=github&logoColor=white" alt="GitHub stars" /></a>
-  <a href="src/i18n"><img src="https://img.shields.io/badge/languages-EN%20%C2%B7%20zh--CN%20%C2%B7%20zh--TW%20%C2%B7%20ES%20%C2%B7%20HI%20%C2%B7%20AR%20%C2%B7%20FR%20%C2%B7%20PT%20%C2%B7%20RU%20%C2%B7%20JA%20%C2%B7%20DE%20%C2%B7%20IT%20%C2%B7%20UK-D9480F?style=flat&logo=googletranslate&logoColor=white" alt="Languages: English, Simplified Chinese, Traditional Chinese, Spanish, Hindi, Arabic, French, Portuguese, Russian, Japanese, German, Italian, Ukrainian" /></a>
-  <a href="https://github.com/sponsors/andrealo20"><img src="https://img.shields.io/badge/sponsor-GitHub%20Sponsors-E0559E?style=flat&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
-</p>
+<p align="center"><img src="docs/media/features/ridge-desktop.png" alt="Ridge desktop demo with its notch and taskbar, including the Glacier Blue horizon mark" width="960" /></p>
+<p align="center"><em>Ridge desktop demo with sample data.</em></p>
 
-<p align="center">
-  <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0078D4?style=flat" alt="简体中文 README" /></a>
-    <a href="README.zh-TW.md"><img src="https://img.shields.io/badge/README-%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-4CA0E0?style=flat" alt="繁體中文 README" /></a>
-</p>
+## Upstream Crest documentation
 
-<p align="center">
-  <a href="https://crestisland.app/"><b>Website</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/andrealo20/crest/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="#features"><b>Features</b></a>
-  &nbsp;·&nbsp;
-  <a href="#your-data-stays-on-your-pc"><b>Privacy</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/andrealo20/crest/issues/new/choose"><b>Suggest an idea</b></a>
-</p>
-
-<p align="center">
-  <a href="https://crestisland.app/"><img src="https://img.shields.io/badge/try%20it-in%20your%20browser-FFC75F?style=for-the-badge&labelColor=0F1015" alt="Try Crest in your browser" /></a>
-</p>
+The release notes, feature descriptions, videos and screenshots below document the original [Crest](https://github.com/andrealo20/crest) project and its historical releases. Ridge has a different feature set and its own branding.
 
 https://github.com/user-attachments/assets/173a5d5a-a930-4bba-ab91-0a4b0269fbba
 

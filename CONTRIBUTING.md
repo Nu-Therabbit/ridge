@@ -22,6 +22,7 @@ npm run tauri dev  # the real app, run it in PowerShell
 npm test           # frontend tests
 npm run typecheck  # before every commit
 npm run i18n       # finds German text outside t() and German ids missing from en.json (add --fix for TODO entries)
+npm run icons      # regenerate the app's SVG, PNG and ICO assets after editing src/ui/ridgeArtwork.ts
 cd src-tauri && cargo test   # backend tests
 ```
 

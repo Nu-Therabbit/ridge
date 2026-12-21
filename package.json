@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "i18n": "node scripts/i18n-check.mjs",
+    "icons": "node scripts/ridge-icons.mjs",
     "bump": "node scripts/bump.mjs",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "test": "node --test \"src/**/*.test.ts\"",

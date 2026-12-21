@@ -1,5 +1,6 @@
 import { RocketLaunch, Sparkle, Star } from "../../../ui/iconset";
 import { RidgeMark } from "../../../ui/RidgeMark";
+import { RIDGE_ARTWORK } from "../../../ui/ridgeArtwork";
 import { WindowsMark } from "../../../ui/WindowsMark";
 import type { StartIcon } from "../model";
 
@@ -9,7 +10,7 @@ const GLYPH = { rocket: RocketLaunch, sparkle: Sparkle, star: Star } as const;
 export function StartMark({ icon, size, className }: { icon: StartIcon; size: number; className?: string }) {
   if (icon === "windows") return <WindowsMark size={size} className={className} />;
   // The horizon mark's own bounds, centred in a square so it fills the box as the Windows mark does.
-  if (icon === "crest") return <RidgeMark size={size} className={className} viewBox="240 255 780 780" />;
+  if (icon === "crest") return <RidgeMark size={size} className={className} viewBox={RIDGE_ARTWORK.startViewBox} />;
   if (icon === "dots")
     return (
       <svg width={size} height={size} viewBox="0 0 12 12" className={className} aria-hidden fill="currentColor">

@@ -2,45 +2,26 @@
   <img src="assets/logo/ridge-icon.svg" alt="Ridge 標誌" width="112" height="112" />
 </p>
 
-<h1 align="center">Crest</h1>
+<h1 align="center">Ridge</h1>
+
+<p align="center"><b>適用於 Windows 的桌面瀏海區與自訂工作列。</b></p>
+<p align="center">Windows x64 · ARM64 · 英文介面</p>
 
 <p align="center">
-  <b>Windows 與 macOS 螢幕頂端的動態島；Windows 另有專屬工作列。</b>
+  <a href="https://github.com/Nu-Therabbit/ridge/releases">發行版本</a> ·
+  <a href="https://github.com/Nu-Therabbit/ridge/issues">問題回報</a> ·
+  <a href="README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<p align="center">
-  <a href="https://apps.microsoft.com/detail/9N2KXJ2924KS?referrer=appbadge&mode=full"><img src="docs/media/store/get-it-from-microsoft-dark.svg" width="161" height="44" alt="從 Microsoft 取得"></a>
-  <a href="https://github.com/andrealo20/crest/releases/latest"><img src="docs/media/badges/platforms-store.svg" width="161" height="44" alt="支援平台：Windows、Windows ARM、macOS"></a>
-</p>
+## Ridge 桌面
 
-<p align="center">
-  <a href="https://github.com/andrealo20/crest/releases/latest"><img src="https://img.shields.io/github/v/release/andrealo20/crest?style=flat&label=release&color=7B61FF&logo=github&logoColor=white" alt="最新版本" /></a>
-  <a href="https://github.com/andrealo20/crest/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fcrestisland.app%2Fapi%2Fdownloads&query=%24.total&cacheSeconds=3600&style=flat&label=downloads&color=2EA44F&logo=github&logoColor=white" alt="總下載次數" /></a>
-  <a href="https://github.com/andrealo20/crest/stargazers"><img src="https://img.shields.io/github/stars/andrealo20/crest?style=flat&color=FFD700&logo=github&logoColor=white" alt="GitHub 星號數" /></a>
-  <a href="src/i18n"><img src="https://img.shields.io/badge/語言-EN%20%C2%B7%20zh--CN%20%C2%B7%20zh--TW%20%C2%B7%20ES%20%C2%B7%20HI%20%C2%B7%20AR%20%C2%B7%20FR%20%C2%B7%20PT%20%C2%B7%20RU%20%C2%B7%20JA%20%C2%B7%20DE%20%C2%B7%20IT-D9480F?style=flat&logo=googletranslate&logoColor=white" alt="語言：英文、簡體中文、繁體中文、西班牙文、印地文、阿拉伯文、法文、葡萄牙文、俄文、日文、德文、義大利文" /></a>
-  <a href="https://github.com/sponsors/andrealo20"><img src="https://img.shields.io/badge/贊助-GitHub%20贊助-E0559E?style=flat&logo=githubsponsors&logoColor=white" alt="在 GitHub Sponsors 贊助"></a>
-</p>
+<p align="center"><img src="docs/media/features/ridge-desktop.png" alt="Ridge 桌面示範，包含瀏海區、工作列與冰川藍山脊標誌" width="960" /></p>
+<p align="center"><em>Ridge 桌面示範，使用範例資料。</em></p>
 
-<p align="center">
-  <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0078D4?style=flat" alt="簡體中文 README" /></a>
-  <a href="README.md"><img src="https://img.shields.io/badge/README-English-7B61FF?style=flat" alt="English README" /></a>
-</p>
+## 上游 Crest 文件
 
-<p align="center">
-  <a href="https://crestisland.app/"><b>官方網站</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/andrealo20/crest/releases/latest"><b>下載</b></a>
-  &nbsp;·&nbsp;
-  <a href="#features"><b>功能</b></a>
-  &nbsp;·&nbsp;
-  <a href="#your-data-stays-on-your-pc"><b>隱私權</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/andrealo20/crest/issues/new/choose"><b>提出點子</b></a>
-</p>
-
-<p align="center">
-  <a href="https://crestisland.app/"><img src="https://img.shields.io/badge/try%20it-in%20your%20browser-FFC75F?style=for-the-badge&labelColor=0F1015" alt="在瀏覽器試用 Crest" /></a>
-</p>
+下列發行說明、功能介紹、影片與截圖記錄原始 [Crest](https://github.com/andrealo20/crest) 專案及其歷史版本。Ridge 擁有不同的功能與獨立的品牌識別。
 
 https://github.com/user-attachments/assets/173a5d5a-a930-4bba-ab91-0a4b0269fbba
 
