@@ -33,5 +33,5 @@ test("the pixels are squares a pixel apart, on the same grid as the band's rows"
 });
 
 test("the pixels take Ridge's own colours, the mark's, across the box", () => {
-  assert.equal(GLOW_COLOURS, "linear-gradient(to right, #ffc75f, #ff9a4d, #ff6b6b, #e0559e, #7b61ff)");
+  assert.equal(GLOW_COLOURS, "linear-gradient(to right, #466173, #77d6ff, #466173)");
 });

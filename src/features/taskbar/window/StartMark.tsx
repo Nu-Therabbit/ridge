@@ -1,5 +1,6 @@
 import { RocketLaunch, Sparkle, Star } from "../../../ui/iconset";
-import { CrestMark } from "../../../ui/CrestMark";
+import { RidgeMark } from "../../../ui/RidgeMark";
+import { RIDGE_ARTWORK } from "../../../ui/ridgeArtwork";
 import { WindowsMark } from "../../../ui/WindowsMark";
 import type { StartIcon } from "../model";
 
@@ -8,8 +9,8 @@ const GLYPH = { rocket: RocketLaunch, sparkle: Sparkle, star: Star } as const;
 /** The Start button's icon, in the text colour and in the box of `size` the Windows mark fills, so the bar does not move when it changes. */
 export function StartMark({ icon, size, className }: { icon: StartIcon; size: number; className?: string }) {
   if (icon === "windows") return <WindowsMark size={size} className={className} />;
-  // The C's own bounds (cells 233..791 x 160..864), so it fills the box as the Windows mark does.
-  if (icon === "crest") return <CrestMark size={size} className={className} viewBox="160 160 704 704" />;
+  // The horizon mark's own bounds, centred in a square so it fills the box as the Windows mark does.
+  if (icon === "crest") return <RidgeMark size={size} className={className} viewBox={RIDGE_ARTWORK.startViewBox} />;
   if (icon === "dots")
     return (
       <svg width={size} height={size} viewBox="0 0 12 12" className={className} aria-hidden fill="currentColor">

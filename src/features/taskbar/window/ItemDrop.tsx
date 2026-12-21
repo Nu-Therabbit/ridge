@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { partInfo } from "../../../notch/row/partInfo";
 import { settings } from "../../../settings/store";
-import { CrestMark } from "../../../ui/CrestMark";
+import { RidgeMark } from "../../../ui/RidgeMark";
 import { NetGlyph } from "../../../ui/glyphs";
 import { dropPlace, moveBefore, type BarEdge, type BarItem, type DropSlot, type Zone, type ZoneBox } from "../model";
 import { itemDrag } from "../panel";
@@ -57,7 +57,7 @@ function trashAt(bar: HTMLElement | null, id: BarItem, edge: BarEdge, off: numbe
 /** What the ghost shows: the widget's, the tool's or the Windows button's icon, Stato's Wi-Fi glyph, Ridge's mark. */
 function Ghost({ id, size }: { id: BarItem; size: number }) {
   if (id === "status") return <NetGlyph glyph="wifi-3" size={size} />;
-  if (id === "crest") return <CrestMark size={size} />;
+  if (id === "crest") return <RidgeMark size={size} />;
   const I = isWidget(id) ? partInfo[id].icon : isTool(id) ? toolInfo[toolOf(id)]?.icon : isSys(id) ? SYS_INFO[sysOf(id)].icon : undefined;
   return I ? <I size={size} weight="regular" /> : null;
 }

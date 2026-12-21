@@ -40,6 +40,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run i18n
+      - name: Verify generated Ridge icons
+        if: matrix.os == 'windows-latest'
+        run: npm run icons -- --check
       # --bins too, so the command-line tool's own tests run.
       - name: Rust tests
         working-directory: src-tauri

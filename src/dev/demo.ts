@@ -87,8 +87,6 @@ const post = (msg: Record<string, unknown>) => {
 const pick = <T>(list: T[], i: number): T => list[i % list.length];
 
 export function startDemo() {
-  // The site's icon, one folder up; otherwise the browser asks the host's root for /favicon.ico.
-  document.head.append(Object.assign(document.createElement("link"), { rel: "icon", type: "image/svg+xml", href: "../crest-icon.svg" }));
   updateSettings((s): Partial<Settings> => ({
     openMode: pinOpen ? "click" : "hover",
     hoverDelay: "normal",
