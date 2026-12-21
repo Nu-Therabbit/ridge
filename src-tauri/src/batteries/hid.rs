@@ -311,15 +311,16 @@ struct Remembered {
 /// Unanswered passes in a row before a receiver gives way to the cable that reads its mouse.
 const TWIN_MISSES: u32 = 2;
 
-/// Where 0 % and not charging is a level: Logitech, Corsair and Sony say apart that a device is away, and the rest are the
-/// devices themselves on their cables (BrimDeck's HidBatteries.UsbCable). A receiver of any other brand says it for a device
-/// asleep or switched off. The standard usages are theirs too (hid_standard's sources).
+/// Where 0 % and not charging is a level. Any other receiver says it for a device asleep or switched off. The readers of
+/// Logitech's and Corsair's own protocols are told apart that a device is away (Corsair's gives tenths of a percent and
+/// refuses 0), as are Sony's controllers and PULSE 3D; the standard usages speak for the device itself, and so do the ids
+/// (BrimDeck's HidBatteries.UsbCable). By reader and not by brand: hid_dongles reads Corsair receivers too.
 fn reports_empty(source: &str, col: &HidCollectionInfo) -> bool {
-    source.starts_with("standard:")
+    ["standard:", "logitech:", "corsair:"].iter().any(|reader| source.starts_with(reader))
+        || col.vendor_id == 0x054C && (source.starts_with("controller:") || source.starts_with("push:"))
         || matches!(
             (col.vendor_id, col.product_id),
-            (0x046D | 0x1B1C | 0x054C, _)
-                | (0x3151, 0x4015)
+            (0x3151, 0x4015)
                 | (0x0BDA, 0xFFD4)
                 | (0x258A, 0x0136)
                 | (0x391D, 0x1023..=0x1026 | 0x103C | 0x103D | 0x1042 | 0x1043 | 0x1045)
@@ -332,6 +333,8 @@ fn reports_empty(source: &str, col: &HidCollectionInfo) -> bool {
 #[derive(Default)]
 pub struct HidMemory {
     sources: HashMap<String, Remembered>,
+    /// The collections of the last pass.
+    paths: HashSet<String>,
     last_readings: Vec<DeviceReading>,
 }
 
@@ -345,6 +348,8 @@ impl HidMemory {
 pub struct Pass<'m> {
     memory: &'m mut HidMemory,
     seen: HashMap<String, Remembered>,
+    /// A device came or went since the last pass: every device is asked, used or not.
+    changed: bool,
     /// Readings, each with whether the device answered this pass.
     out: Vec<(bool, DeviceReading)>,
 }
@@ -360,6 +365,8 @@ impl Pass<'_> {
     pub fn reuse_if_idle(&mut self, io: &dyn HidIo, source: &str, col: &HidCollectionInfo) -> bool {
         let Some(entry) = self.memory.sources.get(source) else { return false };
         let Some(reading) = entry.reading.as_ref() else { return false };
+        // One that just missed an answer is asked once more, used or not, to tell a busy moment from a device gone quiet.
+        if self.changed || (1..TWIN_MISSES).contains(&entry.missed) { return false; }
         if reading.charging != Some(false) || entry.device_id != col.device_id() { return false; }
         let kind = if reading.categories.iter().any(|c| c == DeviceKind::Mouse.category()) {
             DeviceKind::Mouse
@@ -389,7 +396,7 @@ impl Pass<'_> {
             if let Some(entry) = self.memory.sources.get_mut(&source) {
                 entry.reading.take_if(|last| last.battery == Some(0));
             }
-            return self.silent(source, col, None);
+            return self.silent(source, col, (found.kind == DeviceKind::Controller).then_some(hid_controllers::KEEP_SILENT));
         }
         let percent = found.percent.or_else(|| {
             let previous = self.memory.sources.get(&source)?.reading.as_ref()?;
@@ -429,6 +436,8 @@ impl Pass<'_> {
     /// The device did not answer (asleep or off): it stays listed with its last level, not charging,
     /// for `keep` after it last answered (`None`: as long as its collections are there).
     pub fn silent(&mut self, source: String, col: &HidCollectionInfo, keep: Option<Duration>) {
+        // Told already in this pass, by another of the device's collections.
+        if self.seen.contains_key(&source) { return; }
         let before = self.memory.sources.remove(&source);
         let now = Instant::now();
         let mut entry = before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint: None, logitech_hint: None, missed: 0 });
@@ -521,7 +530,10 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
         HidGroup::Other => c.vendor_id != hid_corsair::VENDOR_ID,
     });
 
-    let mut pass = Pass { memory, seen: HashMap::new(), out: Vec::new() };
+    let paths: HashSet<String> = collections.iter().map(|c| c.path.clone()).collect();
+    let changed = memory.paths != paths;
+    memory.paths = paths;
+    let mut pass = Pass { memory, seen: HashMap::new(), changed, out: Vec::new() };
     hid_controllers::poll(&collections, io, &mut pass);
     collections.retain(|c| !c.is_bluetooth() || hid_mice_extra::takes_bluetooth(c));
     hid_logitech::poll(&collections, io, &mut pass);
@@ -539,7 +551,7 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
     // Last: the standard usages only speak for devices no brand reader listed.
     hid_standard::poll(&collections, io, &mut pass);
 
-    let Pass { memory, seen, mut out } = pass;
+    let Pass { memory, seen, mut out, .. } = pass;
     memory.sources = seen;
     // A model with both USB and 2.4 GHz paths should show the fresh cable reading.
     // Keep the receiver's memory so unplugging the cable does not lose its last level.
@@ -862,6 +874,76 @@ mod tests {
         assert_eq!(levels(read_all_hid(&pair(false), &mut memory)), [Some(50), Some(70)]);
         assert_eq!(levels(read_all_hid(&pair(false), &mut memory)), [Some(70)]);
         assert_eq!(levels(read_all_hid(&pair(true), &mut memory)), [Some(50), Some(70)]);
+    }
+
+    #[test]
+    fn an_idle_receiver_still_gives_way_to_a_cable_plugged_in() {
+        // The mouse was left alone before the cable came, or used up to then: the receiver is idle from there on.
+        for used_before in [false, true] {
+            let answers = |path: &str, sent: &Sent, awake: bool| match sent {
+                Sent::Write(_) if path.contains("pid_183a") => vec![vec![0, 0x92, 0x80 | 15]],
+                Sent::Write(_) if awake => vec![vec![0, 0xD2, 11]],
+                _ => Vec::new(),
+            };
+            let mut receiver = collection(0x1038, 0x1838, 3, 0xFFC0, 1, 1);
+            let mut cable = collection(0x1038, 0x183A, 3, 0xFFC0, 1, 2);
+            (receiver.output_len, cable.output_len) = (65, 65);
+            let id = receiver.device_id();
+            let alone = FakeHid::new(vec![receiver.clone()], move |path, sent| answers(path, sent, true));
+            let mut both = FakeHid::new(vec![receiver, cable], move |path, sent| answers(path, sent, false));
+            if !used_before {
+                both.idle_devices.insert(id.clone());
+            }
+            let mut memory = HidMemory::default();
+            read_all_hid(&alone, &mut memory);
+            assert_eq!(read_all_hid(&both, &mut memory).len(), 2, "one miss");
+            both.idle_devices.insert(id);
+            for _ in 0..3 {
+                let list = read_all_hid(&both, &mut memory);
+                assert_eq!(list.iter().map(|r| r.battery).collect::<Vec<_>>(), [Some(70)]);
+            }
+            // Two asks of the receiver, and then it is left alone.
+            let asked = both.sent.borrow().iter().filter(|(path, sent)| path.contains("pid_1838") && matches!(sent, Sent::Write(_))).count();
+            read_all_hid(&both, &mut memory);
+            let again = both.sent.borrow().iter().filter(|(path, sent)| path.contains("pid_1838") && matches!(sent, Sent::Write(_))).count();
+            assert!(asked > 0 && asked == again);
+        }
+    }
+
+    #[test]
+    fn a_corsair_mouse_on_a_shared_receiver_is_asleep_at_zero() {
+        let sabre = |level: u8| {
+            let mut col = collection(0x1B1C, 0x2B2A, 1, 0xFF02, 2, 1);
+            (col.input_len, col.output_len, col.feature_len) = (17, 17, 0);
+            FakeHid::new(vec![col], move |_, sent| match sent {
+                Sent::Write(_) => {
+                    let mut r = vec![8, 4, 0, 0, 0, 2, level, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                    r.push(0x55u8.wrapping_sub(r.iter().fold(0, |sum: u8, b| sum.wrapping_add(*b))));
+                    vec![r]
+                }
+                _ => Vec::new(),
+            })
+        };
+        let mut memory = HidMemory::default();
+        assert_eq!(read_all_hid(&sabre(64), &mut memory)[0].battery, Some(64));
+        assert_eq!(read_all_hid(&sabre(0), &mut memory)[0].battery, Some(64));
+        assert!(sabre(0).read().is_empty());
+    }
+
+    #[test]
+    fn a_device_told_silent_keeps_its_level_when_another_collection_says_zero() {
+        let col = collection(0x37D7, 0x2401, 1, 0xFFA0, 1, 1);
+        let found = |percent| Found { key: "k".into(), name: "Pad".into(), kind: DeviceKind::Controller, container: None, percent: Some(percent), charging: Some(false) };
+        let mut memory = HidMemory::default();
+        let mut pass = Pass { memory: &mut memory, seen: HashMap::new(), changed: false, out: Vec::new() };
+        pass.answered("controller:k".into(), &col, found(60));
+        let seen = pass.seen;
+        memory.sources = seen;
+        let mut pass = Pass { memory: &mut memory, seen: HashMap::new(), changed: false, out: Vec::new() };
+        pass.silent("controller:k".into(), &col, Some(hid_controllers::KEEP_SILENT));
+        pass.answered("controller:k".into(), &col, found(0));
+        assert_eq!((pass.out.len(), pass.seen["controller:k"].missed), (1, 1));
+        assert_eq!(pass.previous("controller:k").unwrap().battery, Some(60));
     }
 
     #[test]

@@ -371,7 +371,7 @@ fn read(c: &HidCollectionInfo, io: &dyn HidIo) -> Option<Level> {
 /// How long a controller that stops answering keeps its last level: longer than the two minutes between the notice worker's
 /// reads (sysevents.rs `BT_POLL_MS`), so one missed answer (its maker's app asking on the same channel, the Steam puck's report
 /// falling outside the listening window) neither hides it nor announces a disconnect and a connect.
-const KEEP_SILENT: Duration = Duration::from_secs(300);
+pub const KEEP_SILENT: Duration = Duration::from_secs(300);
 
 pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
     let mut done = std::collections::HashSet::new();

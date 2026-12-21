@@ -1723,7 +1723,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
         let mut skipped = false;
         let mut passive_only = true;
         let mut reported_asleep = false;
-        'device: for col in cols {
+        for col in cols {
             let Some(family) = extra_family(col) else {
                 continue;
             };
@@ -1748,10 +1748,10 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             for way in &family.ways {
                 passive_only &= matches!(way.transport, Transport::Listen);
                 if let Some(reading) = way.read(io, col) {
-                    // The receiver says its device is asleep: nothing else is asked of it.
+                    // The receiver says its device is asleep: nothing else is asked of this collection.
                     if reading.asleep {
                         reported_asleep = true;
-                        break 'device;
+                        break;
                     }
                     answered = Some((col, family.name, family.kind, reading));
                     break;
