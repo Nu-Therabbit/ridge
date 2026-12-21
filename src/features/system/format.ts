@@ -1,4 +1,5 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/MonitorFormat.cs.
+// BrimDeck's file follows ftop by Nongfsq (MIT, github.com/Nongfsq/ftop, licenses/ftop-MIT.txt).
 // Number formatting for the Hardware tool and the closed row's readings, and the check of the public IP the tool asks for. Numbers and units come apart because the
 // tool draws units smaller and lighter than their numbers. Pure, so it is tested without the app.
 

@@ -1,5 +1,7 @@
 // Partly translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/SystemMonitor.cs
-// (ReadingLevels, MemorySample.Level). How loaded a reading is, and the colour each scheme gives that level.
+// (ReadingLevels, MemorySample.Level).
+// BrimDeck's file follows ftop by Nongfsq (MIT, github.com/Nongfsq/ftop, licenses/ftop-MIT.txt).
+// How loaded a reading is, and the colour each scheme gives that level.
 
 /** 0 normal, 1 elevated, 2 critical. */
 export type Level = 0 | 1 | 2;

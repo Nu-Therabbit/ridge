@@ -1,3 +1,6 @@
+//! Translated in part from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
+//! src/BrimDeck.Core/Devices.cs (how readings of one device are merged). Copyright the BrimDeck authors; modified for Ridge.
+//!
 //! Device battery readers and notice tracking for Bluetooth and BLE peripherals.
 //!
 //! Uses Windows' paired device store (`DeviceInformationKind::Device`) and already-connected
