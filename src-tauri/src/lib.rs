@@ -27,6 +27,8 @@ mod display;
 #[cfg(windows)]
 mod drop;
 #[cfg(windows)]
+mod environment;
+#[cfg(windows)]
 mod file_search;
 #[cfg(windows)]
 mod fps;
@@ -415,6 +417,7 @@ pub fn run() {
             display::display_rescale,
             display::display_screen,
             display::display_fullscreen,
+            display::display_fullscreen_any,
             display::display_raise,
             display::display_alert,
             display::display_island,
@@ -483,6 +486,7 @@ pub fn run() {
             translate::translate_status,
             translate::translate_download,
             translate::translate_remove,
+            translate::translate_deepl,
             translate::translate_file,
             phone_share::phone_share_start,
             phone_share::phone_share_stop,
@@ -807,6 +811,9 @@ pub fn run() {
             // bar's first hide, which runs it first when it comes earlier.
             #[cfg(windows)]
             std::thread::spawn(taskbar::explorer::restore_at_start);
+            // Seed the tracked environment keys so variables deleted before the first app launch are removed too (#222).
+            #[cfg(windows)]
+            std::thread::spawn(environment::refresh);
             // Keep room for the notch (#63); its first round also removes the strips a run that ended without it left.
             #[cfg(windows)]
             notch_strip::start();
@@ -815,6 +822,7 @@ pub fn run() {
             taskbar::ownpins::load(app.handle());
 
             enable_autostart_once(app.handle());
+            startup::refresh(app.handle());
             build_tray(app)?;
             Ok(())
         })
@@ -1247,6 +1255,7 @@ mod tests {
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));
         assert!(!ok("taskbar", "taskbar_apply") && !ok("taskbar", "secret_set") && !ok("taskbar", "launcher_shortcuts") && !ok("taskbar", "set_hit_rect"));
+        assert!(!ok("taskbar", "translate_deepl"));
         assert!(!ok("settings", "taskbar_apply") && !ok("settings", "taskbar_hit_rects") && ok("notch", "taskbar_apply"));
         // Only the notch follows Windows' pins and remembers them.
         assert!(!ok("settings", "taskbar_windows_pins") && ok("notch", "taskbar_windows_pins"));

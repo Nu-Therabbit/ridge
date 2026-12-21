@@ -1,7 +1,8 @@
 //! The window previews over the bar's card (design part B, fallback 2B). One small Win32 popup per thumbnail, owned by the bar
 //! and made, moved and destroyed on the main thread by a sync command, so no thread of its own. The popups are layered and
-//! click-through as find.rs's highlight, so the pointer reaches the bar's page below them, and always out of captures: where
-//! that cannot be set, the slot gets no thumbnail at all. DWM composes the live thumbnail on the GPU; the page draws the card.
+//! click-through as find.rs's highlight, so the pointer reaches the bar's page below them, and copy their owner bar's display
+//! affinity so they stay out of captures whenever Hide Ridge or the bar's Glass excludes the bar (#221). DWM composes the live
+//! thumbnail on the GPU; the page draws the card.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -18,10 +19,10 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowDisplayAffinity, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, GW_OWNER, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_ERASEBKGND,
+    WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use super::{bar, tasks};
@@ -172,8 +173,17 @@ pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>) -> Result<Vec<Op
     Ok(answers)
 }
 
-/// A popup over the bar (`owner`) with `source`'s thumbnail registered in it, or None, with no popup left, when any step fails:
-/// no thumbnail ever shows that captures would see.
+/// Reads the owner bar's display affinity so the popup matches it (keeping it excluded if the read fails, #221).
+unsafe fn owner_affinity(owner: HWND) -> WINDOW_DISPLAY_AFFINITY {
+    let mut flag = 0u32;
+    if unsafe { GetWindowDisplayAffinity(owner, &mut flag) }.is_ok() {
+        WINDOW_DISPLAY_AFFINITY(flag)
+    } else {
+        WDA_EXCLUDEFROMCAPTURE
+    }
+}
+
+/// A popup over the bar (`owner`) with `source`'s thumbnail registered in it, or None, with no popup left, when any step fails.
 fn make(owner: HWND, source: HWND) -> Option<Thumb> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
@@ -181,11 +191,14 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS, ..Default::default() });
         });
         let hwnd = CreateWindowExW(POPUP_EX, CLASS, w!("Ridge preview"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(instance.into()), None).ok()?;
-        let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA).and_then(|_| SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)).and_then(|_| {
-            let corner = DWMWCP_ROUNDSMALL;
-            let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
-            DwmRegisterThumbnail(hwnd, source)
-        });
+        let affinity = owner_affinity(owner);
+        let thumb = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)
+            .and_then(|_| if affinity != WDA_NONE { SetWindowDisplayAffinity(hwnd, affinity) } else { Ok(()) })
+            .and_then(|_| {
+                let corner = DWMWCP_ROUNDSMALL;
+                let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const _, size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32);
+                DwmRegisterThumbnail(hwnd, source)
+            });
         match thumb {
             Ok(thumb) => Some(Thumb { hwnd: hwnd.0 as isize, thumb }),
             Err(_) => {
@@ -262,6 +275,22 @@ fn drop_thumb(t: Thumb) -> Option<Shown> {
 pub(crate) fn clear(label: &str) {
     for t in SHOWN.with_borrow_mut(|m| m.remove(label)).into_iter().flat_map(HashMap::into_values) {
         drop_thumb(t);
+    }
+}
+
+/// Syncs display affinity of any currently visible preview popups with their owner bar window (#221).
+/// Main thread only, where the popups live.
+pub(crate) fn sync_affinity() {
+    let hwnds: Vec<isize> = SHOWN.with_borrow(|m| m.values().flat_map(|t| t.values().map(|x| x.hwnd)).collect());
+    for hwnd in hwnds {
+        let popup = HWND(hwnd as _);
+        let affinity = unsafe {
+            match GetWindow(popup, GW_OWNER) {
+                Ok(owner) if !owner.0.is_null() => owner_affinity(owner),
+                _ => WDA_EXCLUDEFROMCAPTURE,
+            }
+        };
+        let _ = unsafe { SetWindowDisplayAffinity(popup, affinity) };
     }
 }
 

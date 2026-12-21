@@ -137,7 +137,7 @@ function ReadingsSource() {
   // The part forced on: the bar shows readings with the notch's part off; the network's line reads the network with NET off too.
   // The battery goes while the bar shows it in the Battery widget or Stato (useReadings). No gaming: the bar hides over full-screen apps.
   const readings = { ...closed.readings, net: closed.readings.net || v === "net" };
-  useSlice("readings", useReadings({ ...closed, parts: { ...closed.parts, readings: true }, readings }, false));
+  useSlice("readings", useReadings({ ...closed, parts: { ...closed.parts, readings: true }, readings }, false, true));
   const { cpu, down, up } = system.use().history;
   // The history is filled linearly once a second when only the bar asks, every 2 to 3 s (design 2D); gaps go as null, since NaN crosses the bridge as JSON null.
   const last30 = (h: number[]) => h.slice(-30).map((x) => (Number.isNaN(x) ? null : Math.round(x)));

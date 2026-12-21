@@ -1,23 +1,29 @@
 import { useEffect } from "react";
 import { createStore } from "../../lib/store";
 import { display, fetchFps } from "../../platform/services";
-import { settings, type Settings } from "../../settings/store";
+import { settings } from "../../settings/store";
+import { gamingKeepsVisible, gamingLive, normalizeGamingMonitor, type GamingMonitor } from "./gamingRules";
+
+export { gamingKeepsVisible, gamingLive, normalizeGamingMonitor, type GamingMonitor };
 
 /** Fullscreen app on the notch's monitor (from display.rs). */
 export const fullscreen = createStore(false);
+/** Fullscreen app on any monitor (from display.rs). */
+export const fullscreenAny = createStore(false);
 
 export function startGamingWatch() {
   display.onFullscreen((on) => fullscreen.set(on));
+  display.onFullscreenAny((on) => fullscreenAny.set(on));
   // Ridge may start under a fullscreen app, whose event came before the listener.
   void display.fullscreen().then((on) => on && fullscreen.set(on));
+  void display.fullscreenAny().then((on) => on && fullscreenAny.set(on));
 }
-
-/** Gaming mode is live: always, or while an app is fullscreen. */
-export const gamingLive = (mode: Settings["gaming"]["mode"], full: boolean) => mode === "on" || (mode === "fullscreen" && full);
 
 /** Is the closed notch showing FPS and load right now? */
 export function useGamingLive(): boolean {
-  return gamingLive(settings.use().gaming.mode, fullscreen.use());
+  const s = settings.use();
+  const target = s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor;
+  return gamingLive(s.gaming.mode, fullscreen.use(), target, fullscreenAny.use());
 }
 
 export const fps = createStore<{ value: number | null; error: string | null }>({ value: null, error: null });

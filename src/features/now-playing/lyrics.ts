@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { livePosition, media, type NowPlaying } from "../../platform/media";
 import { isNative } from "../../platform/native";
@@ -6,7 +6,7 @@ import { isNotchWindow } from "../../lib/windowKind";
 import { demo } from "../../dev/showcase-data";
 import { settings } from "../../settings/store";
 import { barShows, onBarShows } from "../taskbar/barPanels";
-import { LEAD, cacheKey, closedIndex, closedLine, foundOf, lineAt, lookupAllowed, lyricsOf, pickRecord, searchTerms, untilNext, withExtra, type Found, type LrclibRecord, type LyricLine, type Lyrics } from "./lrc";
+import { LEAD, cacheKey, closedIndex, closedLinePair, foundOf, lineAt, lookupAllowed, lyricsOf, pickRecord, searchTerms, untilNext, withExtra, type ClosedLyricPair, type Found, type LrclibRecord, type LyricLine, type Lyrics } from "./lrc";
 import { CACHE_PREFIX, createLyricsCache, type CacheEntry } from "./lyricsCache";
 import { enabledSources, firstFound, type LyricSourceId } from "./lyricSources";
 import { lang } from "../../i18n";
@@ -260,14 +260,26 @@ export function useLyricIndex(lines: { time: number }[] | null | undefined, np: 
  * Text of the current line, for the closed notch: in a short pause the line before it (closedIndex); null before the
  * first line, in a pause of SHORT_GAP or more, after the last line, or without lyrics. With `show.translation` the line
  * comes translated where its source has a translation, with `show.roman` in Latin letters where it has a
- * romanisation; otherwise as sung.
+ * romanisation; otherwise as sung. With `show.both`, pairs the translated line with the original underneath (#211).
  */
-export function useLyricLine(np: NowPlaying | null, enabled: boolean, show: { roman: boolean; translation: boolean } = { roman: false, translation: false }): string | null {
+export function useClosedLyric(
+  np: NowPlaying | null,
+  enabled: boolean,
+  show: { roman: boolean; translation: boolean; both?: boolean } = { roman: false, translation: false },
+): ClosedLyricPair | null {
   const offline = settings.use().music.offlineTranslation === true;
   const translated = useOfflineTranslation(np, linesOf(useLyrics(np, enabled)), enabled && show.translation && offline);
   const lines = useRomanized(translated, enabled && show.roman);
   const i = useLyricIndex(lines, np);
-  return closedLine(lines && i >= 0 ? lines[closedIndex(lines, i)] : null, show);
+  const pair = closedLinePair(lines && i >= 0 ? lines[closedIndex(lines, i)] : null, show);
+  const main = pair?.main ?? null;
+  const sub = pair?.sub ?? null;
+  return useMemo(() => (main === null ? null : { main, sub }), [main, sub]);
+}
+
+/** Text of the current line for single-line surfaces (such as the taskbar). */
+export function useLyricLine(np: NowPlaying | null, enabled: boolean, show: { roman: boolean; translation: boolean } = { roman: false, translation: false }): string | null {
+  return useClosedLyric(np, enabled, show)?.main ?? null;
 }
 
 const CJK = /[ぁ-ゖァ-ヺ㐀-䶿一-鿿가-힣]/;

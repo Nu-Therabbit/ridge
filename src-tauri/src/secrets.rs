@@ -14,7 +14,7 @@ use windows::Win32::Security::Credentials::{
 };
 
 /// Allowed names, so the frontend can't create arbitrary entries.
-const ALLOWED: &[&str] = &["ai.openrouter", "usage.deepseek", "usage.zai", "usage.claude-web"];
+const ALLOWED: &[&str] = &["ai.openrouter", "translate.deepl", "usage.deepseek", "usage.zai", "usage.claude-web"];
 
 const PREFIX: &str = "Ridge/";
 

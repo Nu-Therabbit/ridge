@@ -51,6 +51,16 @@ export function powerAlert(prev: PowerState | null, next: PowerState, low: LowBa
   return fresh && level && p !== null ? { kind: "power", icon: "battery", text: tr("Akku {p} %", { p }), tone: level, charge: { percent: p, charging: false } } : null;
 }
 
+/**
+ * Windows often sets `ac` before the battery's `charging` bit arrives: if the visible alert is still the idle plug notice,
+ * upgrade it in place once `charging` flips true (#199).
+ */
+export function upgradePlugAlert(live: StatusAlert | null, next: PowerState, tr: Tr): StatusAlert | null {
+  if (live?.kind !== "power" || live.icon !== "plug" || !live.charge || live.charge.charging || !next.ac || !next.charging) return null;
+  const p = next.percent;
+  return { ...live, text: p === null ? tr("Lädt") : tr("Lädt · {p} %", { p }), accent: "green", charge: { percent: p, charging: true } };
+}
+
 /** Since when the charger is in (ms, 0 when out) and whether this charge already said it was done. */
 export interface Charge { since: number; done: boolean }
 

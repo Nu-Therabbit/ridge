@@ -456,12 +456,15 @@ fn open(app: AppRef, target: Target, monitor: Option<isize>) -> Result<(), Strin
                 None => launcher::execute(&path, None, None, monitor),
             }
         }
-        Target::Link(bytes) => launcher::on_sta(move || unsafe {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-            invoke_link(&bytes)
-        })
-        .flatten()
-        .ok_or_else(|| "failed".into()),
+        Target::Link(bytes) => {
+            crate::environment::refresh();
+            launcher::on_sta(move || unsafe {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                invoke_link(&bytes)
+            })
+            .flatten()
+            .ok_or_else(|| "failed".into())
+        }
     }
 }
 

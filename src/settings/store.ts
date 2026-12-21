@@ -1,7 +1,7 @@
 import { createStore, setAside } from "../lib/store";
 import type { LinePeek } from "../notch/preview";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
-import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
+import { CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, normalizeClosed, normalizeHideWhenPaused, type ClosedSettings, type HideWhenPaused } from "../notch/row/parts";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
 import { normalizeFocusSound, type FocusSound } from "../features/timer/focusSound";
 import { BRIGHTNESS_STEP_DEFAULT, normalizeBrightnessStep, type BrightnessStep } from "../features/overview/brightness";
@@ -16,7 +16,9 @@ import { normalizeFavorites, normalizeIconSize, type Favorite, type LauncherIcon
 import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../features/notices/rules";
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
 import { DOCK_DEFAULTS, dockBesideBar, normalizeDock, type Dock } from "../notch/edge";
-import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
+import { normalizeMonitorBehavior, normalizeMonitorMode, type MonitorBehavior, type MonitorMode } from "../notch/follow";
+import { FULLSCREEN_HOLD_MS, normalizeFullscreenHoldMs, normalizeFullscreenOpen, type FullscreenOpen } from "../notch/focusRules";
+import { normalizeGamingMonitor, type GamingMonitor } from "../features/system/gamingRules";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
@@ -32,8 +34,10 @@ export interface Settings {
   /** Open on hover or only on click. */
   openMode: "hover" | "click";
   hoverDelay: "fast" | "normal" | "patient";
-  /** With Open on hover, a click opens the notch while a full-screen app is in front, such as a game (focusRules.ts openModeNow, #213). Windows only. */
-  fullscreenClick: boolean;
+  /** With Open on hover, how the notch opens while a full-screen app is in front: normal, hold, or click only (focusRules.ts, #213). Windows only. */
+  fullscreenOpen: FullscreenOpen;
+  /** How long (ms) to hold the pointer on the notch in full screen when `fullscreenOpen === "hold"` (500 to 3000, default 1500, #213). */
+  fullscreenHoldMs: number;
   /** Order = order in the tool bar. */
   tools: { id: string; enabled: boolean }[];
   /** The base currency of the Converter, the Calculator and the bar's search ("" = not chosen yet: the region's, convert/rates.ts effectiveBase). */
@@ -58,6 +62,8 @@ export interface Settings {
     monitor: string | null;
     /** "chosen": on `monitor`; "follow": where the pointer is while closed; "all": a closed copy on every other monitor (src/notch/monitor.ts). */
     monitorMode: MonitorMode;
+    /** With "all": whether each monitor follows its own window rules ("independent") or mirrors the active notch's behavior ("same"). */
+    monitorBehavior: MonitorBehavior;
     offset: number;
     /** Focus mode look: half transparent (as before) or shrunk to a thin line at the edge. */
     focusStyle: "dim" | "line";
@@ -88,8 +94,8 @@ export interface Settings {
   closed: ClosedSettings;
   /** Size of the closed notch, capsule and line, and the line's distance from the edge (src/notch/collapsed.ts). */
   closedSize: ClosedSize;
-  /** Gaming mode: FPS + load in the closed notch: off, only in fullscreen, or always. */
-  gaming: { mode: "off" | "fullscreen" | "on" };
+  /** Gaming mode: FPS + load in the closed notch: off, only in fullscreen, or always; `monitor` chooses which screen shows it in multi-monitor setups. */
+  gaming: { mode: "off" | "fullscreen" | "on"; monitor: GamingMonitor };
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
   alarm: { sound: AlarmSound; volume: number; duration: AlarmDuration };
@@ -123,6 +129,10 @@ export interface Settings {
     notchLyrics: boolean;
     /** The closed notch's lyrics only while the lyrics button in Music is on (`lyricsOpen`, row/parts.ts lyricsButtonAllows, #209). */
     closedFollowsButton: boolean;
+    /** Hide non-music parts (clock, weather, etc.) in the closed notch while music is playing, leaving cover and lyrics (#208). */
+    closedMusicOnly: boolean;
+    /** Which music details are hidden in the closed notch while playback is paused (#210). */
+    hideWhenPaused: HideWhenPaused;
     pinned: string | null;
     lyricSources: LyricSourceSetting[];
     lyricWords: boolean;
@@ -134,6 +144,8 @@ export interface Settings {
     coverBackground: boolean;
     /** The closed notch's lyric line translated instead of as sung, where the song has a translation. */
     closedTranslation: boolean;
+    /** Show the original line smaller directly under the translated line in the closed notch (#211). */
+    closedTranslationOriginal: boolean;
     /** Lyrics translated on this computer into Ridge's language, with downloaded models (offline.ts). */
     offlineTranslation: boolean;
     /** The time right of the Music tool's progress bar: the song's whole length instead of what is left, switched by a click on it (#192). */
@@ -182,8 +194,8 @@ export interface Settings {
   clipPaste: boolean;
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
-  /** Translate tool: the target language ("" = Ridge's own). It translates only with the models on this PC. */
-  translate: { target: string };
+  /** Translate tool: the target language ("" = Ridge's own) and whether DeepL translates, with a saved API key (#207). Off by default: the text would leave the PC. */
+  translate: { target: string; deepl: boolean };
   /** Ridge's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Resource mode: Saver, Balanced (default), or Smooth. */
@@ -193,7 +205,8 @@ export interface Settings {
 const defaults: Settings = {
   openMode: "hover",
   hoverDelay: "normal",
-  fullscreenClick: false,
+  fullscreenOpen: "normal",
+  fullscreenHoldMs: FULLSCREEN_HOLD_MS,
   tools: TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) })),
   currency: { base: "" },
   usage: { claude: true, codex: true, gemini: true, cursor: false, openrouter: false, deepseek: false, zai: false },
@@ -201,10 +214,10 @@ const defaults: Settings = {
   customProviders: [],
   weather: null,
   rainRadius: 15,
-  display: { visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
+  display: { visibility: "always", monitor: null, monitorMode: "chosen", monitorBehavior: "independent", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
   closed: CLOSED_DEFAULTS,
   closedSize: CLOSED_SIZE_DEFAULTS,
-  gaming: { mode: "off" },
+  gaming: { mode: "off", monitor: "fullscreen" },
   privacyDots: false,
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
   units: regionUnits(),
@@ -218,6 +231,8 @@ const defaults: Settings = {
     titleLoop: false,
     notchLyrics: false,
     closedFollowsButton: false,
+    closedMusicOnly: false,
+    hideWhenPaused: HIDE_WHEN_PAUSED_DEFAULTS,
     pinned: null,
     lyricSources: LYRIC_SOURCE_DEFAULTS,
     lyricWords: true,
@@ -226,6 +241,7 @@ const defaults: Settings = {
     closedRoman: false,
     coverBackground: false,
     closedTranslation: false,
+    closedTranslationOriginal: false,
     offlineTranslation: false,
     timeTotal: false,
     offlineTarget: "",
@@ -246,7 +262,7 @@ const defaults: Settings = {
   clipChips: true,
   clipPaste: false,
   noteLists: false,
-  translate: { target: "" },
+  translate: { target: "", deepl: false },
   taskbar: TASKBAR_DEFAULTS,
   resourceMode: DEFAULT_RESOURCE_MODE,
 };
@@ -328,7 +344,7 @@ function normalizeBase(b: unknown): string {
   return typeof b === "string" && (BASES as readonly string[]).includes(b) ? b : "";
 }
 
-function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, ...s }: Settings & Removed): Settings {
+function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, trading, wallpapers: _wallpapers, files: _files, pomelo: _pomelo, discord: _discord, github: _github, leetcode: _leetcode, cloudflare: _cloudflare, screenTime: _screenTime, fullscreenClick: legacyFullscreenClick, ...s }: Settings & Removed & { fullscreenClick?: unknown }): Settings {
   const known = new Set<string>(TOOL_IDS);
   // Tools Ridge no longer has go, plugins' (`plugin:<id>`) among them.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id));
@@ -341,7 +357,8 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
   return besideBar({
     ...defaults,
     ...s,
-    fullscreenClick: s.fullscreenClick === true,
+    fullscreenOpen: normalizeFullscreenOpen(s.fullscreenOpen, legacyFullscreenClick),
+    fullscreenHoldMs: normalizeFullscreenHoldMs(s.fullscreenHoldMs),
     tools,
     // Until it moved here, the base currency was the Depot's.
     currency: { base: normalizeBase(s.currency ? s.currency.base : trading?.base) },
@@ -360,8 +377,8 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
       bounce: s.display?.bounce !== false,
       brightnessAll: s.display?.brightnessAll === true,
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
-      y: fitCapsuleTop(s.display?.y), monitorMode: normalizeMonitorMode(s.display?.monitorMode) },
-    gaming: { ...defaults.gaming, ...s.gaming },
+      y: fitCapsuleTop(s.display?.y), monitorMode: normalizeMonitorMode(s.display?.monitorMode), monitorBehavior: normalizeMonitorBehavior(s.display?.monitorBehavior) },
+    gaming: { ...defaults.gaming, ...s.gaming, monitor: normalizeGamingMonitor(s.gaming?.monitor) },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
@@ -384,7 +401,7 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
       overview: normalizeOverviewParts(s.productivity?.overview),
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
-    music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
+    music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources), hideWhenPaused: normalizeHideWhenPaused(s.music?.hideWhenPaused) },
     // Coloured icons moved from Hardware (closed-row readings only) to Themes (the whole app).
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),
     system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest, interval: normalizeInterval(rest.interval), rowInterval: normalizeRowInterval(rest.rowInterval) }))(s.system ?? {}),
@@ -403,7 +420,8 @@ function migrate({ language: _old, lang: _lang, ask: _ask, terminal: _terminal, 
     closed: normalizeClosed(s.closed),
     closedSize: normalizeClosedSize(s.closedSize),
     notices: normalizeNotices(s.notices),
-    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "" },
+    // Only an explicit true sends text to DeepL.
+    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", deepl: s.translate?.deepl === true },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.

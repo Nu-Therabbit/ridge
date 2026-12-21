@@ -206,6 +206,8 @@ fn posix_rule(c: &Comp) -> Option<String> {
         (1..=4, []) => n,
         // The older style: BYMONTHDAY=8,9,…,14;BYDAY=SU for the second Sunday.
         (0, days) if days.len() == 7 && days[0] > 0 && (days[0] - 1) % 7 == 0 => (days[0] - 1) / 7 + 1,
+        // ... and the month's last seven days, BYMONTHDAY=25,26,…,31;BYDAY=SU, for the last Sunday (Lotus Notes, Domino).
+        (0, days) if days.len() == 7 && days.windows(2).all(|w| w[1] == w[0] + 1) && Date::new(2001, rule.by_month[0], 1).ok()?.days_in_month() == days[6] => 5,
         _ => return None,
     };
     let start = datetime_value(&c.prop("DTSTART")?.value)?.0;
@@ -581,6 +583,34 @@ mod tests {
         let c = parse("BEGIN:VTIMEZONE\r\nTZID:X\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0530\r\nTZOFFSETTO:+0530\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n");
         let tz = vtimezone(&c[0]).unwrap();
         assert_eq!(tz.to_offset(ts("2026-11-01T00:00:00Z")).seconds(), 19_800);
+    }
+
+    #[test]
+    fn vtimezone_last_week_by_month_day() {
+        // Lotus Notes / Domino write "the last Sunday" as the last seven days of the month.
+        let zone = |month_days: &str| {
+            let text = format!(
+                concat!(
+                    "BEGIN:VTIMEZONE\r\nTZID:Notes\r\n",
+                    "BEGIN:STANDARD\r\nDTSTART:19501029T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n",
+                    "RRULE:FREQ=YEARLY;BYMINUTE=0;BYHOUR=3;BYDAY=SU;BYMONTHDAY={};BYMONTH=10\r\nEND:STANDARD\r\n",
+                    "BEGIN:DAYLIGHT\r\nDTSTART:19500326T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n",
+                    "RRULE:FREQ=YEARLY;BYMINUTE=0;BYHOUR=2;BYDAY=SU;BYMONTHDAY=25,26,27,28,29,30,31;BYMONTH=3\r\nEND:DAYLIGHT\r\n",
+                    "END:VTIMEZONE\r\n"
+                ),
+                month_days
+            );
+            vtimezone(&parse(&text)[0]).unwrap()
+        };
+        let tz = zone("25,26,27,28,29,30,31");
+        // Summer time from 29 March 2026 01:00 UTC to 25 October 2026 01:00 UTC, as in Berlin.
+        assert_eq!(tz.to_offset(ts("2026-03-29T00:59:59Z")).seconds(), 3_600);
+        assert_eq!(tz.to_offset(ts("2026-03-29T01:00:00Z")).seconds(), 7_200);
+        assert_eq!(tz.to_offset(ts("2026-07-01T12:00:00Z")).seconds(), 7_200);
+        assert_eq!(tz.to_offset(ts("2026-10-25T00:59:59Z")).seconds(), 7_200);
+        assert_eq!(tz.to_offset(ts("2026-10-25T01:00:00Z")).seconds(), 3_600);
+        // Seven days that do not end the month are a fourth weekday, not the last: no rule POSIX can say, so a fixed offset.
+        assert_eq!(zone("24,25,26,27,28,29,30").to_offset(ts("2026-07-01T12:00:00Z")).seconds(), 3_600);
     }
 
     #[test]

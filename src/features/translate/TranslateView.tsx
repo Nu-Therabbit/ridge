@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ArrowsLeftRight, Check, Copy, Trash, X } from "../../ui/iconset";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { createStore } from "../../lib/store";
 import { isNative } from "../../platform/native";
+import { secrets } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { Button, Select } from "../../ui/controls";
-import { lang, locale, t } from "../../i18n";
+import { lang, locale, t, tBackend } from "../../i18n";
 import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { LANGS, MAX_CHARS, joinLines, linesOf, plan, sourceOf, targetOf } from "./logic";
 
@@ -21,7 +23,7 @@ interface Draft {
   /** "" follows Settings > Tools > Translate. */
   to: string;
 }
-/** The text and the languages, saved as they change (localStorage, nothing leaves the PC). */
+/** The text and the languages, saved as they change (localStorage, on this PC). */
 const draft = createStore<Draft>({ text: "", from: "auto", to: "" }, { persist: "translate" });
 draft.set((d) => ({
   text: typeof d?.text === "string" ? d.text : "",
@@ -30,7 +32,7 @@ draft.set((d) => ({
 }));
 
 /** The last translation and what it was made from, so reopening the tool does not translate the same text again. */
-const result = createStore<{ key: string; text: string }>({ key: "", text: "" });
+const result = createStore<{ key: string; text: string; via: "local" | "deepl" | null }>({ key: "", text: "", via: null });
 
 /** A pause after the last keystroke before the local models translate on their own. */
 const AUTO_MS = 600;
@@ -57,8 +59,18 @@ export function TranslateView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<"busy" | "failed" | null>(null);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
+  const [deeplOn, setDeeplOn] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const run = useRef<AbortController | null>(null);
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    void secrets.has("translate.deepl").catch(() => false).then((key) => live && setDeeplOn(isNative && key));
+    return () => {
+      live = false;
+    };
+  }, [s.translate.deepl]);
 
   useEffect(() => {
     area.current?.focus({ preventScroll: true });
@@ -67,24 +79,43 @@ export function TranslateView() {
 
   const to = targetOf(pickedTo, s.translate.target, lang());
   const from = sourceOf(pickedFrom, text);
-  const p = plan(text, from, to, status);
+  const useDeepl = s.translate.deepl && deeplOn;
+  const p = plan(text, from, to, status, useDeepl);
   const key = `${from ?? "auto"}|${to}|${text}`;
 
   const translate = async () => {
-    if (p.kind !== "local") return;
+    if (busyRef.current && p.kind !== "local") return;
+    if (p.kind !== "local" && p.kind !== "deepl") return;
+    if (p.kind === "deepl" && done.via === "deepl" && done.key === key && done.text) return;
     run.current?.abort();
     const stop = (run.current = new AbortController());
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      const { lines, at } = linesOf(text);
-      const out = await translateOffline(p.pairs, lines);
-      if (!stop.signal.aborted) result.set({ key, text: joinLines(text, at, out) });
-    } catch {
+      if (p.kind === "local") {
+        const { lines, at } = linesOf(text);
+        const out = await translateOffline(p.pairs, lines);
+        if (!stop.signal.aborted) result.set({ key, text: joinLines(text, at, out), via: "local" });
+      } else {
+        const out = await invoke<string>("translate_deepl", { text, from: p.from, to });
+        if (!stop.signal.aborted) result.set({ key, text: out, via: "deepl" });
+      }
+    } catch (e) {
       if (stop.signal.aborted) return;
-      setError(t("Übersetzung fehlgeschlagen"));
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(
+        msg === "no-key"
+          ? t("Kein API-Schlüssel für {p} – in den Einstellungen eintragen.", { p: "DeepL" })
+          : p.kind === "local"
+            ? t("Übersetzung fehlgeschlagen")
+            : tBackend(msg),
+      );
     } finally {
-      if (run.current === stop) setBusy(false);
+      if (run.current === stop) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -127,6 +158,7 @@ export function TranslateView() {
     }
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
+      if (e.repeat || busy) return;
       void translate();
     }
   };
@@ -161,7 +193,7 @@ export function TranslateView() {
           </>
         );
       default:
-        return null;
+        return done.via === "deepl" && shown ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span> : null;
     }
   })();
 
@@ -225,7 +257,7 @@ export function TranslateView() {
         <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
           {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>
-        <Button primary disabled={busy || p.kind !== "local"} onClick={() => void translate()}>
+        <Button primary disabled={busy || (p.kind !== "local" && p.kind !== "deepl")} onClick={() => void translate()}>
           <span title={`${t("Strg")} + Enter`}>{t("Übersetzen")}</span>
         </Button>
       </div>

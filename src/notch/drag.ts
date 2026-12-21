@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { display } from "../platform/services";
 import { barEdge, settings, updateSettings } from "../settings/store";
+import { gamingKeepsVisible } from "../features/system/gamingRules";
 import { effectiveIdleStyle } from "../features/window/store";
 import { toPageCss, toSaved } from "../features/window/panelSize";
 import { capsuleY, snapCapsule, windowYFor } from "./capsule";
@@ -94,10 +95,11 @@ export function applyDisplay(offset = pageCss(settings.get().display.offset), y?
   display.apply({
     monitor: placedMonitor(),
     mode: mode === "chosen" ? "" : mode,
+    monitorBehavior: s.display.monitorBehavior,
     spots,
     offset,
     y: here.y,
-    gaming: s.gaming.mode !== "off",
+    gaming: gamingKeepsVisible(s.gaming.mode, s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor),
     rules: { ...b.rules, apps: b.apps },
     zoom: b.scale / 100,
     edge,

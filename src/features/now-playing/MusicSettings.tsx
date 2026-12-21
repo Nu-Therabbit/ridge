@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CaretUp } from "../../ui/iconset";
 import { settings } from "../../settings/store";
 import { isNative } from "../../platform/native";
-import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
+import { Button, Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
 import { sourceName } from "./sources";
 import { LYRIC_SOURCES } from "./lyricSources";
 import { setMusic } from "./music";
@@ -37,6 +37,11 @@ export function MusicSettings() {
             <Switch label={t("Übersetzung in der geschlossenen Notch")} checked={music.closedTranslation} onChange={(closedTranslation) => setMusic({ closedTranslation })} />
           </Row>
         )}
+        {(music.notchLyrics || music.titleLyrics) && music.closedTranslation && (
+          <Row icon="translate" label={t("Original unter der Übersetzung")} hint={t("Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch")}>
+            <Switch label={t("Original unter der Übersetzung")} checked={music.closedTranslationOriginal} onChange={(closedTranslationOriginal) => setMusic({ closedTranslationOriginal })} />
+          </Row>
+        )}
         {(music.notchLyrics || music.titleLyrics) && (
           <Row icon="record_voice_over" label={t("Lautschrift in der geschlossenen Notch")} hint={t("Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile")}>
             <Switch label={t("Lautschrift in der geschlossenen Notch")} checked={music.closedRoman} onChange={(closedRoman) => setMusic({ closedRoman })} />
@@ -47,6 +52,22 @@ export function MusicSettings() {
             <Switch label={t("Mit der Songtext-Taste")} checked={music.closedFollowsButton} onChange={(closedFollowsButton) => setMusic({ closedFollowsButton })} />
           </Row>
         )}
+        {(music.notchLyrics || music.titleLyrics) && (
+          <Row icon="visibility_off" label={t("Beim Abspielen nur Cover und Songtext")} hint={t("Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet")}>
+            <Switch label={t("Beim Abspielen nur Cover und Songtext")} checked={music.closedMusicOnly === true} onChange={(closedMusicOnly) => setMusic({ closedMusicOnly })} />
+          </Row>
+        )}
+        <Row icon="visibility_off" label={t("Bei Pause ausblenden")} hint={t("Ausgewählte Musik-Details werden in der geschlossenen Notch bei Pause ausgeblendet")}>
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <SubSwitch label={t("Cover")} checked={music.hideWhenPaused.cover} onChange={(cover) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, cover } })} />
+            {s.closed.parts.title && (
+              <SubSwitch label={t("Titel")} checked={music.hideWhenPaused.title} onChange={(title) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, title } })} />
+            )}
+            {(music.notchLyrics || music.titleLyrics) && (
+              <SubSwitch label={t("Songtext")} checked={music.hideWhenPaused.lyrics} onChange={(lyrics) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, lyrics } })} />
+            )}
+          </div>
+        </Row>
         {<Row icon="equalizer" label={t("Equalizer-Stil")} hint={t("Im Musik-Tool; die geschlossene Notch behält ihre vier Balken")}>
             <Segmented
               id="music-eq-style"

@@ -1,7 +1,7 @@
 import { t } from "../../i18n";
 import type { ReadingKey } from "../../notch/row/parts";
 import { settings, updateSettings } from "../../settings/store";
-import { Group, Row, Segmented, Select, Switch } from "../../ui/controls";
+import { Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { COLOR_SCHEMES, schemeColor, type ColorScheme } from "./levels";
 import { system } from "./store";
@@ -84,7 +84,16 @@ export function SystemSettings() {
       <Row icon="monitoring" label={t("In der geschlossenen Notch")} hint={t("Zusätzliche Werte im Teil „Auslastung“")} />
       {extras.map((e) => (
         <Row key={e.key} icon={e.symbol} label={t(e.label)} hint={t(e.hint)}>
-          <Switch label={t(e.label)} checked={s.closed.readings[e.key]} onChange={(on) => setReading(e.key, on)} />
+          <div className="flex items-center gap-2">
+            {e.key === "battery" && s.closed.readings.battery && (
+              <SubSwitch
+                label={t("Akku-Restzeit")}
+                checked={s.closed.batteryTime}
+                onChange={(batteryTime) => updateSettings((cur) => ({ closed: { ...cur.closed, batteryTime } }))}
+              />
+            )}
+            <Switch label={t(e.label)} checked={s.closed.readings[e.key]} onChange={(on) => setReading(e.key, on)} />
+          </div>
         </Row>
       ))}
     </Group>
