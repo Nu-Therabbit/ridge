@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/crest-icon.svg" alt="Crest logo" width="112" height="112" />
+  <img src="assets/logo/ridge-icon.svg" alt="Ridge logo" width="112" height="112" />
 </p>
 
 <h1 align="center">Crest</h1>

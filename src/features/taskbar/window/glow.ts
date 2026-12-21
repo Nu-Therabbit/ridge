@@ -1,7 +1,7 @@
 // The search box's pixels (SearchGlow.tsx): what is pure about them, so it runs under the tests.
 
-/** Ridge's own colours, the mark's (assets/logo/crest-mark.svg), across the box. */
-export const GLOW_COLOURS = "linear-gradient(to right, #ffc75f, #ff9a4d, #ff6b6b, #e0559e, #7b61ff)";
+/** Ridge's Glacier Blue colours (assets/logo/ridge-mark.svg) across the box. */
+export const GLOW_COLOURS = "linear-gradient(to right, #466173, #77d6ff, #466173)";
 
 /** One pixel, CSS px at 100 %: a square of 3 and the gap of 1 after it. */
 export const GLOW_PIXEL = 4;

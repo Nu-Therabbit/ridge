@@ -12,7 +12,7 @@ import { BarRest } from "./BarRest";
 import { postFiles } from "../../../platform/drop";
 import { launcher, systemControls, taskbar } from "../../../platform/services";
 import { settings } from "../../../settings/store";
-import { CrestMark } from "../../../ui/CrestMark";
+import { RidgeMark } from "../../../ui/RidgeMark";
 import { AppIcon } from "../../launcher/AppIcon";
 import { useIcons } from "../../launcher/store";
 import { useThemedAccent } from "../../themes/store";
@@ -956,7 +956,7 @@ export function TaskbarWindow() {
           onPointerDown={dragFrom(id)}
           onContextMenu={openCrestMenu}
         >
-          <CrestMark size={size} />
+          <RidgeMark size={size} />
         </Item>
       );
     return id satisfies never;
