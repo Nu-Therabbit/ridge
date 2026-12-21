@@ -10,6 +10,8 @@ import { ProviderList } from "../ProviderList";
 import { refreshUsage } from "../store";
 import { ProviderLogo } from "./look";
 import { cleanName, hostList, moveProvider, newProvider, removeProvider, renameProvider, reorderProviders, usageIdOf, type CustomProvider } from "./model";
+// The template is adapted from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
+// src/BrimDeck.Core/ProviderScripts.cs. Copyright the BrimDeck authors; modified for Ridge.
 import template from "./template.js?raw";
 
 interface DraftState {

@@ -207,6 +207,8 @@ Crest 免費使用，沒有廣告或付費方案。如果你覺得好用，歡�
 
 ## 致謝與授權
 
+Ridge 是 Andrea Loroni 開發的 [Crest](https://github.com/andrealo20/crest)（GPL-3.0）修改版，並包含改寫自 [BrimDeck](https://github.com/MoFeng2223/BrimDeck)（Apache-2.0，[licenses/BrimDeck-LICENSE](licenses/BrimDeck-LICENSE)）的程式碼。裝置電量通訊協定所參考的專案及其授權聲明見 [licenses/DeviceBatteries-NOTICES.txt](licenses/DeviceBatteries-NOTICES.txt)。Ridge 是獨立專案，與上述作者無關，也未獲其背書。
+
 Crest 是 Linux5Real 開發的 [L4-Notchbar](https://github.com/Linux5Real/L4-Windows-NotchBar) 修改版，於 2026 年 10 月 31 日從 1.6.0 版分支而來。之後所有變更都列在提交紀錄中。
 
 - Antigravity 額度讀取器取自 [Fraustiz](https://github.com/Linux5Real/L4-Windows-NotchBar/pull/11) 提交至上游的 PR。

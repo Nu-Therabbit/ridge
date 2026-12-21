@@ -1,25 +1,24 @@
 import type { ReactNode } from "react";
 
 /*
- * Provider logos, single color (currentColor) like OmniNotch. These are the official
- * brand marks: Claude, ChatGPT (OpenAI), Gemini and Cursor exactly from simple-icons
- * (24×24), Grok from the official xAI SVG, normalized to 24×24.
+ * Provider logos, single color (currentColor) like OmniNotch. Only the services Ridge reads or shows notices for
+ * have one: Claude, ChatGPT (OpenAI), Gemini and Cursor exactly from simple-icons (CC0-1.0, 24×24). The marks
+ * are trademarks of their owners and only say which service something belongs to.
  */
-export type BrandId = "claude" | "codex" | "gemini" | "cursor" | "grok" | "openrouter" | "deepseek" | "zai";
+export type BrandId = "claude" | "codex" | "gemini" | "cursor" | "openrouter" | "deepseek" | "zai";
 
 export const brandName: Record<BrandId, string> = {
   claude: "Claude",
   codex: "ChatGPT",
   gemini: "Antigravity",
   cursor: "Cursor",
-  grok: "Grok",
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   zai: "Z.ai",
 };
 
 /** Ring colours in the closed row: Claude, ChatGPT and Cursor all start with C, so the colour tells them apart. */
-export const brandColor: Record<Exclude<BrandId, "grok">, string> = {
+export const brandColor: Record<BrandId, string> = {
   claude: "#D97757",
   codex: "#10A37F",
   gemini: "#4285F4",
@@ -38,10 +37,10 @@ export function BrandLogo({ id, size = 14, className }: { id: BrandId; size?: nu
 }
 
 /** The brand an app name belongs to ("Claude Code" is Claude), for notices that come without a logo of their own (ridge-notify). */
-export function brandFor(appName: string): Exclude<BrandId, "grok"> | null {
+export function brandFor(appName: string): BrandId | null {
   // Whole words only, so "Pizzaiolo" is not Z.ai.
   const words = appName.toLowerCase().split(/[^a-z0-9.]+/);
-  return (Object.keys(brandColor) as Exclude<BrandId, "grok">[]).find((id) => words.includes(id) || words.includes(brandName[id].toLowerCase())) ?? null;
+  return (Object.keys(brandColor) as BrandId[]).find((id) => words.includes(id) || words.includes(brandName[id].toLowerCase())) ?? null;
 }
 
 
@@ -70,11 +69,6 @@ const logos: Record<BrandId, ReactNode> = {
   ),
   cursor: (
     <path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23" />
-  ),
-  grok: (
-    <g transform="translate(-5.6876 -5.8877) scale(0.981291)">
-      <path d="M7.00488 14.6445L18.0771 30.4574H22.9984L11.9258 14.6445H7.00488Z M7 30.4575L11.9226 23.4272L14.3848 26.944L11.9246 30.4575H7Z M24.1238 6L15.6143 18.1529L18.0765 21.6693L29.0483 6H24.1238Z M25.0156 30.457V13.5188L29.0496 7.75793V30.457H25.0156Z" />
-    </g>
   ),
 };
 

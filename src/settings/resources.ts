@@ -1,5 +1,5 @@
 // Translated in part from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
-// src/BrimDeck/Services/MemoryModes.cs. Copyright the BrimDeck authors; modified for Ridge.
+// src/BrimDeck.Core/MemoryModes.cs. Copyright the BrimDeck authors; modified for Ridge.
 
 export const RESOURCE_MODES = ["saver", "balanced", "smooth"] as const;
 export type ResourceMode = (typeof RESOURCE_MODES)[number];

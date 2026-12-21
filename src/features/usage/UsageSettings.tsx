@@ -85,9 +85,7 @@ export function UsageSettings() {
         />
         <Row icon="cloud"
           label={
-            <span className="flex items-center gap-2 text-label-3">
-              <BrandLogo id="grok" size={14} /> {brandName.grok}
-            </span>
+            <span className="text-label-3">Grok</span>
           }
           hint={t("xAI bietet keinen Abruf der Abo-Limits")}
         >
