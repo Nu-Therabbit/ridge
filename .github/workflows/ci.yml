@@ -81,3 +81,8 @@ jobs:
           foreach ($exe in 'ridge.exe', 'ridge-notify.exe') {
             if (-not (Test-Path (Join-Path $dir $exe))) { Write-Error "$exe is missing from the installed folder"; exit 1 }
           }
+      # The nine cases of the spec's upgrade table, on this real installer: hooks kept, removed, restored or asked about.
+      - name: Agent hooks across install, upgrade and uninstall
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./scripts/test-hooks-lifecycle.ps1 -Setup (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName -InstallDir (Join-Path $env:RUNNER_TEMP 'ridge-install')
