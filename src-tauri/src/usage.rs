@@ -895,7 +895,7 @@ fn find_jwt_after(bytes: &[u8], key: &[u8]) -> Option<String> {
 }
 
 // ---------- API-key providers ----------
-// Endpoints and fields as BrimDeck reads them (src/BrimDeck.Core/ProviderScripts.cs), each
+// Endpoints and fields as BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck) reads them, src/BrimDeck.Core/ProviderScripts.cs, each
 // checked against the provider's documentation named there. Read-only GET requests.
 
 fn key(name: &str) -> Result<String, Fail> {

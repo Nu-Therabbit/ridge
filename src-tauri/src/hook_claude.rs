@@ -1,6 +1,6 @@
 //! Hook payload reduction and reply formatting for `ridge-notify hook <agent>` (Claude Code, Codex, Antigravity, Cursor).
 //! What each agent's events mean follows BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck),
-//! src/BrimDeck.Core/Agents/AgentHook.cs (commit 8a7ba429). Copyright the BrimDeck authors; modified for Ridge.
+//! src/BrimDeck.Protocol/AgentHook.cs (commit 8a7ba429). Copyright the BrimDeck authors; modified for Ridge.
 
 use std::collections::HashSet;
 

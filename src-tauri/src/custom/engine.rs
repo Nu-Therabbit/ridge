@@ -1,7 +1,8 @@
 //! Runs a Custom provider's script in QuickJS and reads what it returns.
 //!
-//! The script contract follows BrimDeck v1.4.2 (`src/BrimDeck.Core/.../ScriptProvider.cs` and `UsageMetric.cs`, Apache-2.0,
-//! Copyright the BrimDeck authors), so scripts written for it run unchanged: a global `fetchUsage(ctx)`, sync or async,
+//! The script contract follows BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
+//! src/BrimDeck.Core/ScriptProvider.cs and src/BrimDeck.Core/UsageMetric.cs. Copyright the BrimDeck authors; modified for Ridge.
+//! So scripts written for it run unchanged: a global `fetchUsage(ctx)`, sync or async,
 //! returning an array of text items or an object with typed `metrics`. An object with a `plan` and text `items` works too.
 
 use std::sync::atomic::{AtomicBool, Ordering};

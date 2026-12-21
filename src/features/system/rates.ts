@@ -1,4 +1,5 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/SystemMonitor.cs (MonitorMetrics.Rate).
+// BrimDeck's file follows ftop by Nongfsq (MIT, github.com/Nongfsq/ftop, licenses/ftop-MIT.txt).
 // Rates from cumulative counters. A counter that went backwards (an adapter went away, the machine slept) or no time
 // passing gives no rate rather than a wrong one.
 

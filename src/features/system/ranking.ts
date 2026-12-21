@@ -1,4 +1,5 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck.Core/SteadyRanking.cs.
+// BrimDeck's file follows ftop by Nongfsq (MIT, github.com/Nongfsq/ftop, licenses/ftop-MIT.txt).
 // A ranking that does not jump: each entry keeps a level that rises at once with its reading but falls slowly, and an
 // entry only passes another when its level is clearly above the other's. A process that spikes for one reading climbs
 // at once; two processes at nearly the same load do not swap places every second.

@@ -1,5 +1,7 @@
-//! Device use is based on the identity in a raw input header, as in BrimDeck's DeviceUse.cs
-//! (Apache-2.0, v1.4.2, commit 8a7ba429; copyright the BrimDeck authors, modified for Ridge).
+//! Translated in part from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
+//! src/BrimDeck.Core/DeviceUse.cs and src/BrimDeck/Native/DeviceUse.cs. Copyright the BrimDeck authors; modified for Ridge.
+//!
+//! Device use is based on the identity in a raw input header.
 //! Mouse and keyboard collections are matched by the exact Windows device path. The report body
 //! is never read. If a registration or identity is unavailable, the battery reader continues to poll.
 

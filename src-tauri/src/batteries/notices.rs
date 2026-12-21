@@ -1,5 +1,5 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
-//! src/BrimDeck/Services/DeviceNotices.cs. Copyright the BrimDeck authors; modified for Ridge.
+//! src/BrimDeck.Core/DeviceArrivals.cs and src/BrimDeck/DeviceNotices.cs. Copyright the BrimDeck authors; modified for Ridge.
 
 use std::collections::{HashMap, HashSet};
 

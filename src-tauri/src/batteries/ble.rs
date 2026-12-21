@@ -1,5 +1,5 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck, v1.4.2 commit 8a7ba429),
-//! src/BrimDeck/Native/BleBatteries.cs. Copyright the BrimDeck authors; modified for Ridge.
+//! src/BrimDeck/Native/BluetoothBatteries.cs (the Bluetooth LE half). Copyright the BrimDeck authors; modified for Ridge.
 
 #[cfg(windows)]
 use windows::core::{GUID, HSTRING};
