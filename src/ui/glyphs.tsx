@@ -2,6 +2,9 @@
 // whole unit so it stays sharp at 100 % and 200 %; the shapes and their rules live in glyphModel.ts.
 
 import { useId, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { chargePulse } from "../design/motion";
+import { useStill } from "../design/still";
 import { viewMetrics } from "../notch/viewZoom";
 import {
   BATTERY_BOLT,
@@ -49,12 +52,12 @@ function Line({ d, opacity, width = 2 }: { d: string; opacity?: number; width?: 
 }
 
 /** `children` with each cut [path, width, filled] taken out, so what is drawn over a cut stands apart from it by a gap. */
-function Knock({ cuts, width = 16, children }: { cuts: [string, number, boolean][]; width?: number; children: ReactNode }) {
+export function Knock({ cuts, width = 16, height = 16, children }: { cuts: [string, number, boolean][]; width?: number; height?: number; children: ReactNode }) {
   const id = svgId("k", useId());
   return (
     <>
       <mask id={id}>
-        <rect width={width} height="16" fill="#fff" />
+        <rect width={width} height={height} fill="#fff" />
         {cuts.map(([d, w, filled]) => (
           <path key={d} d={d} fill={filled ? "#000" : "none"} stroke="#000" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
         ))}
@@ -131,16 +134,24 @@ export function SpeakerGlyph({ glyph, size }: { glyph: "muted" | "low" | "mid" |
  * on the right, and while charging a bolt across the body cut out of both with a gap. `tint` colours all of it (batteryTint), else
  * it takes the text's colour. The level's edge lies on a device pixel, so a scale change redraws it through viewMetrics.
  */
-export function BatteryGlyph({ percent, charging, tint, size }: { percent: number | null; charging: boolean; tint: BatteryTint; size: number }) {
+export function BatteryGlyph({ percent, charging, animate = false, tint, size }: { percent: number | null; charging: boolean; animate?: boolean; tint: BatteryTint; size: number }) {
   const { dpr } = viewMetrics.use();
+  const still = useStill();
   const [x0, y0, x1, y1] = BATTERY_FILL;
   const w = batteryFill(percent, size * dpr);
   const { shell, cap, cut } = batteryShape(size * dpr);
+  const fillPath = w ? strip(x0, y0, x1, y1, x0, x0 + w) : null;
+  const pulsing = charging && animate && !still;
   const shape = (
     <>
       <path d={shell} fillRule="evenodd" />
       <path d={cap} />
-      {!!w && <path d={strip(x0, y0, x1, y1, x0, x0 + w)} />}
+      {fillPath &&
+        (pulsing ? (
+          <motion.path d={fillPath} animate={{ opacity: [1, 0.4, 1] }} transition={chargePulse} />
+        ) : (
+          <path d={fillPath} />
+        ))}
     </>
   );
   return (
@@ -150,7 +161,11 @@ export function BatteryGlyph({ percent, charging, tint, size }: { percent: numbe
           <Knock cuts={[[BATTERY_BOLT, cut, true]]} width={BATTERY_W}>
             {shape}
           </Knock>
-          <path d={BATTERY_BOLT} />
+          {pulsing ? (
+            <motion.path d={BATTERY_BOLT} animate={{ opacity: [1, 0.4, 1] }} transition={chargePulse} />
+          ) : (
+            <path d={BATTERY_BOLT} />
+          )}
         </>
       ) : (
         shape

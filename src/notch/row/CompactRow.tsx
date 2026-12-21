@@ -5,16 +5,17 @@ import { useNowPlaying } from "../../platform/media";
 import { settings } from "../../settings/store";
 import { LiveArtwork } from "../../features/now-playing/LiveActivity";
 import { LIVE_LYRIC_MAX, LiveLyric } from "../../features/now-playing/LiveLyric";
-import { useLyricLine } from "../../features/now-playing/lyrics";
+import { useClosedLyric } from "../../features/now-playing/lyrics";
+import type { ClosedLyricPair } from "../../features/now-playing/lrc";
 import { Equalizer, RELEASE_CAPTURE_MS } from "../../features/now-playing/Equalizer";
 import { timer } from "../../features/timer/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
-import { besideLyric, lyricsButtonAllows, partTool, trackCaption } from "./parts";
+import { besideLyric, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
 import { useRowVisible } from "./visibility";
-import { fontEpoch, measureText } from "./measure";
+import { CAPTION_FONT, fontEpoch, measureText } from "./measure";
 import { Carousel } from "./Carousel";
 import { Marquee } from "./Marquee";
 import { RING, RING_GAP, Ring, ringProps, ringProviders } from "./parts/Rings";
@@ -44,10 +45,10 @@ export function useHeld(on: boolean, ms: number): boolean {
 }
 
 /** The line the row last showed, kept across the remount that comes with each close. */
-let lastLine: { song: string; line: string | null } | null = null;
+let lastLine: { song: string; line: ClosedLyricPair | null } | null = null;
 
 /** The lyrics take a moment to come back after a remount; for that moment the row keeps the line it had, instead of showing the title and then jumping to the line. */
-function useRememberedLyric(np: { title?: string; artist?: string } | null, live: string | null): string | null {
+function useRememberedLyric(np: { title?: string; artist?: string } | null, live: ClosedLyricPair | null): ClosedLyricPair | null {
   const song = np ? `${np.title}\n${np.artist}` : "";
   const [warm, setWarm] = useState(true);
   useEffect(() => {
@@ -85,32 +86,39 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const scripted = scriptParts.use();
   const bt = useBtPart(closed.parts.bluetooth);
   const [hovered, setHovered] = useState(false);
-  // The title stays while paused, like the cover; it only scrolls while playing.
+  // The title stays while paused, like the cover, unless hidden under Settings > Display > Music (#210); it only scrolls while playing.
   const music = s.music;
+  const shown = pausedMusicVisibility(playing, music.hideWhenPaused);
   // With its switch on, the lyrics button in Music shows and hides them here too (#209).
   const lyricsOn = lyricsButtonAllows(music);
-  const lyric = useRememberedLyric(np, useLyricLine(np, lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics), { roman: music.closedRoman === true, translation: music.closedTranslation === true }));
-  // Lyric mode of the title part: the current line while the song plays; the title before the first line, in long pauses,
-  // while paused and without lyrics.
-  const titleLyric = lyricsOn && music.titleLyrics && np?.isPlaying && lyric;
-  const caption = titleLyric ? lyric : np ? trackCaption(np.title ?? "", np.artist ?? "") : "";
-  // Lyrics in the closed notch: while a line is sung, cover and line (with a running timer or gaming mode's readings) replace the row,
+  const lyricsEnabled = lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics);
+  const lyric = useRememberedLyric(np, useClosedLyric(np, lyricsEnabled, { roman: music.closedRoman === true, translation: music.closedTranslation === true, both: music.closedTranslationOriginal === true }));
+  // Lyric mode of the title part: the current line while shown; the title before the first line, in long pauses,
+  // while paused (when lyrics are hidden on pause) and without lyrics.
+  const titleLyric = lyricsOn && music.titleLyrics && shown.lyrics && lyric ? lyric : null;
+  const caption = titleLyric ? titleLyric.main : (np && shown.title) ? trackCaption(np.title ?? "", np.artist ?? "") : "";
+  // Lyrics in the closed notch: while a line is sung (or kept visible on pause), cover and line (with a running timer or gaming mode's readings) replace the row,
   // which grows and shrinks with each line.
-  const lyricOnly = lyricsOn && music.notchLyrics && lyric && np?.isPlaying ? lyric : null;
+  const lyricOnly = lyricsOn && music.notchLyrics && lyric && shown.lyrics ? lyric : null;
+  // Only cover and lyrics while playing: keeps the rest of the row hidden before the first line, in long pauses and in songs without lyrics (#208).
+  const musicOnly = lyricsEnabled && !!np && playing && music.closedMusicOnly === true;
 
   const parts: { item: RowItem; draw: (p: PlacedPart) => ReactNode }[] = [];
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
-  if (np) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
-  // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line takes the row alone.
-  if (closed.eyes && !lyricOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
+  if (np && shown.cover) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
+  // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line or music-only mode takes the row alone.
+  if (closed.eyes && !lyricOnly && !musicOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
   if (lyricOnly) {
-    const text = measureText(lyricOnly);
-    fixed("lyric", Math.min(text, LIVE_LYRIC_MAX), () => <LiveLyric text={lyricOnly} textWidth={text} width={Math.min(text, LIVE_LYRIC_MAX)} paused={hovered || covered} />);
+    const text = measureText(lyricOnly.main);
+    const subText = lyricOnly.sub ? measureText(lyricOnly.sub, CAPTION_FONT) : 0;
+    const width = Math.min(Math.max(text, subText), LIVE_LYRIC_MAX);
+    fixed("lyric", width, () => <LiveLyric text={lyricOnly.main} textWidth={text} sub={lyricOnly.sub} subWidth={subText} width={width} paused={hovered || covered || !np?.isPlaying} />);
   }
   for (const id of closed.order) {
     if (!closed.parts[id] && id !== "readings") continue;
     // A running timer and gaming mode's readings stay next to the line; they only show while active anyway.
     if (lyricOnly && !besideLyric(id, gaming)) continue;
+    if (!lyricOnly && musicOnly && !shownWhileMusicOnly(id, gaming, !!titleLyric)) continue;
     if (id === "timer" && running) fixed(id, timerWidth(timer.get().duration), () => <TimerPart paused={covered} />);
     else if (id === "equalizer" && np && playing) fixed(id, 16, () => <Equalizer playing={np.isPlaying && !covered} />);
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
@@ -120,8 +128,9 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "clock") fixed(id, clockWidth(closed.clockSeconds, s.units.clock === "12", closed.clockDate), () => <Clock seconds={closed.clockSeconds} h12={s.units.clock === "12"} date={closed.clockDate} paused={covered} />);
     else if (id === "title" && caption) {
       const text = measureText(caption);
-      parts.push({ item: { id, kind: "title", text }, draw: (p) => titleLyric
-        ? <LiveLyric text={caption} textWidth={text} width={p.width} paused={hovered || covered} />
+      const subText = titleLyric?.sub ? measureText(titleLyric.sub, CAPTION_FONT) : 0;
+      parts.push({ item: { id, kind: "title", text: Math.max(text, subText) }, draw: (p) => titleLyric
+        ? <LiveLyric text={caption} textWidth={text} sub={titleLyric.sub} subWidth={subText} width={p.width} paused={hovered || covered || !np?.isPlaying} />
         : <Marquee key={caption} text={caption} textWidth={text} width={p.width} paused={hovered || covered || !np?.isPlaying} endless={music.titleLoop} /> });
     } else if (id === "rings" && rings.length) {
       parts.push({
@@ -131,7 +140,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     } else if (id === "readings" && readings.length) {
       // useReadings already leaves the part out when it is off and gaming is not forcing it on.
       parts.push({
-        item: { id, kind: "carousel", items: readings.map((r) => readingWidth(r.id)), gap: READING_GAP },
+        item: { id, kind: "carousel", items: readings.map((r) => readingWidth(r.id, !!r.reserveTime)), gap: READING_GAP },
         draw: (p) => <Carousel items={readings.map((r) => <ReadingView key={r.id} reading={r} />)} gap={READING_GAP} window={p.window!} width={p.width} paused={hovered || covered} />,
       });
     }

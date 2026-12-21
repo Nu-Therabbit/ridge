@@ -3,6 +3,7 @@ import { windowKind } from "../lib/windowKind";
 import { isNative, settingsWindow } from "../platform/native";
 import { navRoute } from "./navRoute";
 import { notchOpen, pinned, stayUntilVisit } from "./useNotchState";
+import { shouldArmVisitHold } from "./visitHold";
 
 /**
  * Which tool is open? Global so tools can link to each other
@@ -17,7 +18,7 @@ export const settingsQuery = createStore<string | null>(null);
 /** The browser demo draws a settings window over its desktop (src/dev/demoBar.tsx): the settings open there, not in the panel. */
 export const demoSettingsWindow = createStore(false);
 
-export function navigate(tabId: string, section: string | null = null) {
+export function navigate(tabId: string, section: string | null = null, stay = true) {
   const route = navRoute(tabId, windowKind, isNative, demoSettingsWindow.get());
   // The settings open in their window; the notch keeps the tool it shows. Inside the window, the section reaches the page
   // through Rust (settings/window/main.tsx). Unpinned first: the notch closes when the window takes the focus, and a pinned
@@ -30,7 +31,8 @@ export function navigate(tabId: string, section: string | null = null) {
   // A tool asked for from another window (a link in the settings) opens in the notch.
   if (route === "notch") return void settingsWindow.notchOpen(tabId);
   // Open, another tool may be smaller and leave the pointer outside it: that must not close the notch (#29).
-  if (notchOpen.get() && nav.get().tabId !== tabId) stayUntilVisit();
+  // Picking the starting tool as the notch opens (`stay = false`) only grows the panel and must not arm `stayUntilVisit`.
+  if (shouldArmVisitHold(notchOpen.get(), nav.get().tabId, tabId, stay)) stayUntilVisit();
   nav.set({ tabId, section });
 }
 

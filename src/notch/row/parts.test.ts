@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_ONLY, CLOSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, partTool, shownLoads, trackCaption } from "./parts.ts";
+import { BAR_ONLY, CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizeHideWhenPaused, partTool, pausedMusicVisibility, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
 
 test("defaults and upgrade", () => {
   assert.deepEqual(normalizeClosed(undefined), CLOSED_DEFAULTS);
@@ -15,7 +15,13 @@ test("default values", () => {
   assert.deepEqual(CLOSED_DEFAULTS.readings, { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false });
   assert.equal(CLOSED_DEFAULTS.clockSeconds, false); assert.equal(CLOSED_DEFAULTS.lineProgress, true); assert.equal(CLOSED_DEFAULTS.quotaAlerts, true);
   assert.equal(CLOSED_DEFAULTS.clockDate, false);
+  assert.equal(CLOSED_DEFAULTS.batteryTime, false);
   assert.equal(CLOSED_DEFAULTS.eyes, false);
+});
+test("battery time setting defaults off and keeps a saved boolean (#199)", () => {
+  assert.equal(normalizeClosed(undefined).batteryTime, false);
+  assert.equal(normalizeClosed({ batteryTime: true }).batteryTime, true);
+  assert.equal(normalizeClosed({ batteryTime: "yes" }).batteryTime, false);
 });
 test("the eyes keep a saved switch and are off otherwise", () => {
   assert.equal(normalizeClosed({ eyes: true }).eyes, true);
@@ -105,4 +111,29 @@ test("with its switch on, the lyrics button in Music also shows and hides the cl
   assert.equal(lyricsButtonAllows({ lyricsOpen: true, closedFollowsButton: false }), true);
   assert.equal(lyricsButtonAllows({ lyricsOpen: true, closedFollowsButton: true }), true);
   assert.equal(lyricsButtonAllows({ lyricsOpen: false, closedFollowsButton: true }), false);
+});
+
+test("only cover and lyrics while playing hides non-music parts and keeps live activities and active title lyrics (#208)", () => {
+  assert.equal(shownWhileMusicOnly("clock", false, false), false);
+  assert.equal(shownWhileMusicOnly("weather", false, false), false);
+  assert.equal(shownWhileMusicOnly("equalizer", false, false), false);
+  assert.equal(shownWhileMusicOnly("rings", false, false), false);
+  // Title only stays while it is showing a lyric line.
+  assert.equal(shownWhileMusicOnly("title", false, false), false);
+  assert.equal(shownWhileMusicOnly("title", false, true), true);
+  // A running timer and live gaming readings still stay beside music.
+  assert.equal(shownWhileMusicOnly("timer", false, false), true);
+  assert.equal(shownWhileMusicOnly("readings", true, false), true);
+  assert.equal(shownWhileMusicOnly("readings", false, false), false);
+});
+
+test("hide when paused normalizes saved values and toggles cover, title and lyrics only while paused (#210)", () => {
+  assert.deepEqual(normalizeHideWhenPaused(undefined), HIDE_WHEN_PAUSED_DEFAULTS);
+  assert.deepEqual(normalizeHideWhenPaused({ cover: true, title: "yes", lyrics: false }), { cover: true, title: false, lyrics: false });
+  // Playing always shows everything regardless of the pause switches.
+  assert.deepEqual(pausedMusicVisibility(true, { cover: true, title: true, lyrics: true }), { cover: true, title: true, lyrics: true });
+  // Paused hides only the selected elements.
+  assert.deepEqual(pausedMusicVisibility(false, HIDE_WHEN_PAUSED_DEFAULTS), { cover: true, title: true, lyrics: false });
+  assert.deepEqual(pausedMusicVisibility(false, { cover: true, title: true, lyrics: false }), { cover: false, title: false, lyrics: true });
+  assert.deepEqual(pausedMusicVisibility(false, { cover: true, title: true, lyrics: true }), { cover: false, title: false, lyrics: false });
 });

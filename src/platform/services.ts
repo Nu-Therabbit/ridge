@@ -31,7 +31,7 @@ import { demoFiles, demoPaste } from "./drop";
 
 // ---------- Secrets (Credential Manager) ----------
 
-export type SecretName = "ai.openrouter" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret | `usage.custom.${string}`;
+export type SecretName = "ai.openrouter" | "translate.deepl" | "usage.deepseek" | "usage.zai" | "usage.claude-web" | CalendarSecret | `usage.custom.${string}`;
 
 /** A calendar source's ICS link or CalDAV app password (src-tauri/src/calendar.rs). */
 export type CalendarSecret = `calendar.${string}`;
@@ -563,6 +563,7 @@ export const display = {
   apply: (config: {
     monitor: string | null;
     mode?: string;
+    monitorBehavior?: string;
     spots?: { monitor: string; line: number; y: number }[];
     offset: number;
     y?: number;
@@ -601,6 +602,7 @@ export const display = {
     if (isNative) void invoke("mirror_picture_set", { picture, rect });
   },
   fullscreen: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen") : Promise.resolve(false)),
+  fullscreenAny: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen_any") : Promise.resolve(false)),
   /**
    * While an indicator shows everywhere (status alerts), brings out the window that a rule or the hide shortcut keeps hidden, without
    * taking the focus or the pointer; false hides it again. Nothing happens while the window shows anyway.
@@ -616,6 +618,11 @@ export const display = {
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {
     if (!isNative) return () => {};
     const off = listen<boolean>("notch://fullscreen", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  onFullscreenAny: (handler: (on: boolean) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<boolean>("notch://fullscreen-any", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
 };

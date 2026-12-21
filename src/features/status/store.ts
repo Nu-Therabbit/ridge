@@ -13,7 +13,7 @@ import { presentingNow } from "../privacy/store";
 import { t } from "../../i18n";
 import {
   INDICATORS, STATUS, airplaneAlert, btAlert, chargedAlert, clipAlert, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, micAlert, modeAlert, netAlert, osdArmed, osdHidden,
-  outputAlert, powerAlert, saverAlert, mergeSeed, type Charge, type LowBattery, type PowerState, type StatusAlert,
+  outputAlert, powerAlert, saverAlert, upgradePlugAlert, mergeSeed, type Charge, type LowBattery, type PowerState, type StatusAlert,
 } from "../../notch/row/status";
 
 /** After the last indicator, the window a rule or the hide shortcut keeps hidden goes again once the HUD has shrunk away (springs.close). */
@@ -81,11 +81,14 @@ export function startStatusWatch() {
       power = next;
       powerState.set(next);
       const alerts = settings.get().closed.statusAlerts;
-      // One alert per reading: the charger or the battery first, then Energy saver (which can switch on with the 20 % warning), then a charged battery.
+      // One alert per reading: the charger or the battery first, then Energy saver (which can switch on with the 20 % warning), then an in-place plug upgrade or a charged battery.
       if (show(alert, alerts.power)) return;
       // A low-battery warning dropped for focus mode or a fullscreen app is not used up: the next reading gives it again.
       if (alerts.power && alert && alert.tone !== "normal") Object.assign(low, before);
-      if (!show(saver, alerts.saver)) show(charged, alerts.power);
+      if (show(saver, alerts.saver)) return;
+      const upgraded = upgradePlugAlert(statusAlert.get(), next, t);
+      if (upgraded) statusAlert.set(upgraded);
+      else show(charged, alerts.power);
     },
     net: (next) => {
       const alert = netAlert(online, next, t);

@@ -10,7 +10,7 @@ import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
 import { focusMode, setFocusMode } from "./focus";
-import { clickOpens, focusLine, openModeNow, startsOnNotch, togglesFocus } from "./focusRules";
+import { clickOpens, focusLine, hoverDelayNow, isFullscreenHold, openModeNow, startsOnNotch, togglesFocus } from "./focusRules";
 import { hitTestConfig, panelTakesKeyboard } from "./passthrough";
 import { passthroughActive } from "./passthroughStore";
 import { dragArea, edgeOf, placementKey, useDragToMove, viewLine, windowLength, windowY } from "./drag";
@@ -91,7 +91,7 @@ const BARE_FADE_S = 0.2;
 const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: number } | null>(null);
 
 export function Notch() {
-  const { status, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
+  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
   const focus = focusMode.use();
   const passthroughOn = passthroughActive.use();
   const openedByShortcut = useRef(false);
@@ -172,18 +172,20 @@ export function Notch() {
   useLayoutEffect(() => {
     if (status === "open" && prevStatus.current !== "open") {
       const resumed = Date.now() - closedAt.current < RESUME_MS;
-      const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS, settings.get().behavior.hoverParts);
+      const cur = settings.get();
+      const holdMs = isFullscreenHold(cur.openMode, cur.fullscreenOpen, fullscreen.get()) ? cur.fullscreenHoldMs : 0;
+      const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS + holdMs, cur.behavior.hoverParts);
       const asked = trayTab.current ?? takeOpenTarget();
       const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
       // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
       if (!asked && pick && "notice" in pick) pick.notice();
-      else if (target) navigate(target);
+      else if (target) navigate(target, null, false);
       // In the browser demo a fresh install opens on the setup until it is finished or skipped; the app shows it in the settings window.
-      else if (!isNative && !settings.get().setup.done) navigate(setupTab.id);
+      else if (!isNative && !settings.get().setup.done) navigate(setupTab.id, null, false);
       else {
         // The live activity's tool, the tool open last or the one chosen (Settings, Window: Opens on, #87).
         const start = startTool(settings.get().behavior.openOn, live.id ?? null, visible.map((t) => t.id), resumed);
-        if (start) navigate(start);
+        if (start) navigate(start, null, false);
       }
       trayTab.current = null;
     }
@@ -573,7 +575,11 @@ export function Notch() {
   // monitor with another scale they change after `place` has, and the zone, in physical px, is taken again for them.
   const view = viewMetrics.use();
   const reach = peekGeometry(surface, closedW, shapeH);
-  const at = { mid: view.width / 2 + (isNative ? 0 : drag.offset * viewZoom()), zoom: viewZoom(), dpr: view.dpr };
+  // WebView2 can briefly report the wrong width during a DPI change. Let the viewport centre the notch again
+  // as soon as it catches up, or when the handoff ends if the window was clamped.
+  const requested = view.dpiHandoff && edge === "top" ? windowLength(drag.dock) : undefined;
+  const handoffWidth = requested !== view.width ? requested : undefined;
+  const at = { mid: (handoffWidth ?? view.width) / 2 + (isNative ? 0 : drag.offset * viewZoom()), zoom: viewZoom(), dpr: view.dpr };
   const need = liveAllowed && status === "closed" ? liveNeed(reach, top, surface === "capsule", at) : null;
   const needKey = need && `${need.x},${need.y},${need.w},${need.h}`;
   useEffect(() => wantLive(need), [needKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -614,7 +620,8 @@ export function Notch() {
     if (!allowed) return;
     if (status === "peek") {
       const s = settings.get();
-      const id = window.setTimeout(() => requestSnapshot(), snapshotLead(openModeNow(s.openMode, s.fullscreenClick, fullscreen.get()), hoverDelayMs[s.hoverDelay]));
+      const fs = fullscreen.get();
+      const id = window.setTimeout(() => requestSnapshot(), snapshotLead(openModeNow(s.openMode, s.fullscreenOpen, fs), hoverDelayNow(hoverDelayMs[s.hoverDelay], s.fullscreenOpen, fs, s.fullscreenHoldMs)));
       return () => window.clearTimeout(id);
     }
     const now = snapshot.get();
@@ -674,6 +681,7 @@ export function Notch() {
         opacity: bare ? 0 : focus && !line ? 0.5 : 1,
         transform: frame ? [frame, slide].filter(Boolean).join(" ") : slide,
         ...(frame && { right: "auto", width: isNative ? windowLength(drag.dock) : side ? viewH : viewW, transformOrigin: "0 0" }),
+        ...(handoffWidth !== undefined && { right: "auto", width: handoffWidth }),
         // In the browser the layer stands in for the window Rust zooms natively.
         ...(!isNative && behavior.scale !== 100 && { zoom: behavior.scale / 100 }),
       }}
@@ -737,6 +745,17 @@ export function Notch() {
             </div>
             {lineIdle && status !== "open" && !hiddenForFullscreen && <LineProgress along={side ? "y" : "x"} />}
           </div>
+          {status === "peek" && hold !== null && (
+            <div className={`pointer-events-none absolute z-30 overflow-hidden rounded-full ${side ? (edge === "left" ? "inset-y-3 left-0 w-[2px]" : "inset-y-3 right-0 w-[2px]") : "inset-x-3 top-0 h-[2px]"}`}>
+              <motion.div
+                key={`${hold.run}:${hold.ms}`}
+                className="h-full w-full origin-center rounded-full bg-white/45"
+                initial={side ? { scaleY: 0, opacity: 0.7 } : { scaleX: 0, opacity: 0.7 }}
+                animate={side ? { scaleY: 1, opacity: 1 } : { scaleX: 1, opacity: 1 }}
+                transition={{ duration: hold.ms / 1000, ease: "linear" }}
+              />
+            </div>
+          )}
           {editing && status !== "open" && <ClosedResize style={style} edge={edge} widest={span} />}
           {/* Open they stand in the header. */}
           {status === "open" && !line && !idleLine && <PrivacyDots />}
@@ -1466,13 +1485,14 @@ function useNativeBridge(
     const offTop = top.on("change", () => frame.postRender(report));
     // A window that grows or shrinks moves the centred zone without resizing it, which the observer doesn't see either. A new page
     // scale can be Windows' Text size, which Rust has to read again to size the window and the hit test with it (issue #61).
-    let dpr = viewMetrics.get().dpr;
+    let previous = viewMetrics.get();
     const offMetrics = viewMetrics.subscribe(() => {
-      if (viewMetrics.get().dpr !== dpr) {
-        dpr = viewMetrics.get().dpr;
-        display.rescale();
-      }
-      report();
+      const next = viewMetrics.get();
+      if (next.dpr !== previous.dpr) display.rescale();
+      // Measure after React has applied or removed the temporary width, even if the hit zone itself never resized.
+      if (next.dpiHandoff || previous.dpiHandoff) frame.postRender(report);
+      else report();
+      previous = next;
     });
 
     const offHover = onNativeHover((inside) => (inside ? onEnter() : onLeave()));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHORT_GAP, cacheKey, closedIndex, closedLine, foundOf, lineAt, lookupAllowed, lyricsOf, parseLrc, pickRecord, searchTerms, untilNext, withExtra } from "./lrc.ts";
+import { SHORT_GAP, cacheKey, closedIndex, closedLine, closedLinePair, foundOf, lineAt, lookupAllowed, lyricsOf, parseLrc, pickRecord, searchTerms, untilNext, withExtra } from "./lrc.ts";
 
 test("parses stamps, repeats, offset and tags", () => {
   const lines = parseLrc("[ar:Someone]\n[ti:Song]\n[00:12.50]First\r\n[00:05.00][01:02.3]Chorus  again\n[00:20.000]\nno stamp\n[1:03:5]x");
@@ -149,6 +149,20 @@ test("the closed notch shows the line as sung, translated or romanised", () => {
   assert.equal(closedLine({ time: 1, text: "Hello" }, tr), "Hello");
   assert.equal(closedLine({ time: 1, text: "" }, roman), null);
   assert.equal(closedLine(null, tr), null);
+});
+
+test("closedLinePair pairs the translation with the smaller original underneath when enabled (#211)", () => {
+  const line = { time: 1, text: "夜に駆ける", roman: "yoru ni kakeru", translation: "Racing into the night" };
+  // Off: single line only.
+  assert.deepEqual(closedLinePair(line, { roman: false, translation: true, both: false }), { main: "Racing into the night", sub: null });
+  // On with translation: translated on top, original below.
+  assert.deepEqual(closedLinePair(line, { roman: false, translation: true, both: true }), { main: "Racing into the night", sub: "夜に駆ける" });
+  // On with translation + romanisation: translated on top, romanised original below.
+  assert.deepEqual(closedLinePair(line, { roman: true, translation: true, both: true }), { main: "Racing into the night", sub: "yoru ni kakeru" });
+  // Without a translation or when translation matches original: no duplicate sub line.
+  assert.deepEqual(closedLinePair({ time: 1, text: "Hello" }, { roman: false, translation: true, both: true }), { main: "Hello", sub: null });
+  assert.deepEqual(closedLinePair({ time: 1, text: "Hello", translation: "Hello" }, { roman: false, translation: true, both: true }), { main: "Hello", sub: null });
+  assert.equal(closedLinePair(null, { roman: false, translation: true, both: true }), null);
 });
 
 test("a short pause keeps the line sung before it in the closed notch, a long one does not (issue #37)", () => {

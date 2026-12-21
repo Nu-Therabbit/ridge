@@ -36,17 +36,20 @@ export type Plan =
   /** The language is unclear: the user picks it. */
   | { kind: "pick" }
   | { kind: "local"; pairs: [string, string][] }
+  /** DeepL API translation when enabled with a saved key (#207). `from` null: DeepL recognises the language itself. */
+  | { kind: "deepl"; from: string | null }
   /** A model is missing: `missing` pairs to download, and the engine with them when it is not there yet. */
   | { kind: "download"; pairs: [string, string][]; missing: number };
 
 /**
- * What translates the text: the models on this PC, and nothing else, so the text never leaves the PC. A missing model is offered
- * for download, never fetched by itself.
+ * What translates the text: the models on this PC, so the text never leaves it, or DeepL once the user switched it on and saved a key.
+ * A missing model is offered for download, never fetched by itself.
  */
-export function plan(text: string, from: string | null, to: string, status: Status): Plan {
+export function plan(text: string, from: string | null, to: string, status: Status, deepl = false): Plan {
   if (!text.trim()) return { kind: "empty" };
   if (text.length > MAX_CHARS) return { kind: "too-long" };
   if (from === to) return { kind: "same" };
+  if (deepl) return { kind: "deepl", from };
   if (from === null) return { kind: "pick" };
   const pairs = pairsFor(from, to);
   const missing = pairs.filter(([f, t]) => !status.pairs.some(([p]) => p === `${f}-${t}`)).length;

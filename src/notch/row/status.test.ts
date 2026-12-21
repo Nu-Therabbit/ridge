@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STATUS, airplaneAlert, btAlert, btIcon, chargedAlert, clipAlert, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, mergeSeed, micAlert, modeAlert, netAlert, osdArmed, osdHidden, outputAlert, powerAlert, saverAlert } from "./status.ts";
+import { STATUS, airplaneAlert, btAlert, btIcon, chargedAlert, clipAlert, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, mergeSeed, micAlert, modeAlert, netAlert, osdArmed, osdHidden, outputAlert, powerAlert, saverAlert, upgradePlugAlert } from "./status.ts";
 
 const tr = (k: string, v: Record<string, string | number> = {}) => k.replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
 const s = (ac: boolean, percent: number | null, battery = true, charging = ac) => ({ ac, percent, battery, charging });
@@ -56,6 +56,23 @@ test("power: plug and unplug without a percent", () => {
   assert.deepEqual(powerAlert(s(false, null), s(true, null), low, tr), { kind: "power", icon: "plug", text: "Lädt", tone: "normal", accent: "green", charge: { percent: null, charging: true } });
   assert.deepEqual(powerAlert(s(true, null), s(false, null), low, tr), { kind: "power", icon: "battery", text: "Am Akku", tone: "normal", charge: { percent: null, charging: false } });
   assert.equal(powerAlert(s(false, null), s(false, null), low, tr), null);
+});
+test("power: idle plug alert upgrades in place when charging arrives late (#199)", () => {
+  const low = { warned20: false, warned10: false };
+  const idle = powerAlert(s(false, 42), s(true, 42, true, false), low, tr)!;
+  assert.equal(idle.accent, undefined);
+  assert.deepEqual(upgradePlugAlert(idle, s(true, 42, true, true), tr), {
+    kind: "power", icon: "plug", text: "Lädt · 42 %", tone: "normal", accent: "green", charge: { percent: 42, charging: true },
+  });
+  assert.deepEqual(upgradePlugAlert(idle, s(true, null, true, true), tr), {
+    kind: "power", icon: "plug", text: "Lädt", tone: "normal", accent: "green", charge: { percent: null, charging: true },
+  });
+  // Already charging, still idle, unplugged, or a non-plug alert does not upgrade.
+  const already = powerAlert(s(false, 42), s(true, 42, true, true), low, tr)!;
+  assert.equal(upgradePlugAlert(already, s(true, 42, true, true), tr), null);
+  assert.equal(upgradePlugAlert(idle, s(true, 42, true, false), tr), null);
+  assert.equal(upgradePlugAlert(idle, s(false, 42, true, false), tr), null);
+  assert.equal(upgradePlugAlert(null, s(true, 42, true, true), tr), null);
 });
 test("net", () => {
   assert.equal(netAlert(null, false, tr), null);

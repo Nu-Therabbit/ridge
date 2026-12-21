@@ -81,10 +81,11 @@ import { checkForUpdate, installUpdate, update, updatesOn } from "../../lib/upda
 import { across } from "../../notch/edge";
 import { EdgeSettings } from "../../notch/EdgeSettings";
 import { SizeSettings } from "../../notch/SizeSettings";
+import { FULLSCREEN_HOLD_MAX, FULLSCREEN_HOLD_MIN, FULLSCREEN_HOLD_STEP } from "../../notch/focusRules";
 import { PortableNote } from "../portable/PortableNote";
 import { between, changelog, markSeen, useUnseen } from "../../lib/changelog";
 import { privacy, togglePresentation, usePresenting } from "../privacy/store";
-import { t, tBackend } from "../../i18n";
+import { locale, t, tBackend } from "../../i18n";
 import { ChangelogList } from "../whatsnew/ChangelogList";
 import { BRIGHTNESS_STEPS, normalizeBrightnessStep } from "../overview/brightness";
 import { ThemeSettings } from "../themes/ThemeSettings";
@@ -937,9 +938,33 @@ export function OpenRows() {
               />
             </Row>
             {/* Only Windows tells when an app is full screen (display.rs). */}
-            {<Row icon="sports_esports" label={t("Im Vollbild nur mit Klick")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel, öffnet nur ein Klick die Notch; beim Darüberfahren zeigt sie sich nur")}>
-                <Switch label={t("Im Vollbild nur mit Klick")} checked={s.fullscreenClick} onChange={(fullscreenClick) => updateSettings({ fullscreenClick })} />
-              </Row>}
+            <>
+              <Row icon="sports_esports" label={t("Im Vollbild öffnen")} hint={t("Solange eine App im Vollbild vorne ist, etwa ein Spiel: normal, erst nach Halten oder nur per Klick öffnen")}>
+                <Segmented
+                  id="fullscreen-open"
+                  label={t("Im Vollbild öffnen")}
+                  size="sm"
+                  value={s.fullscreenOpen}
+                  onChange={(fullscreenOpen) => updateSettings({ fullscreenOpen })}
+                  options={[
+                    { value: "normal", label: t("Normal") },
+                    { value: "hold", label: t("Halten") },
+                    { value: "click", label: t("Klick") },
+                  ]}
+                />
+              </Row>
+              {s.fullscreenOpen === "hold" && (() => {
+                const holdText = t("{n} s", { n: (s.fullscreenHoldMs / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+                return (
+                  <Row icon="hourglass_top" label={t("Haltedauer im Vollbild")} hint={t("Wie lange der Mauszeiger auf der Notch bleiben muss, bevor sie sich im Vollbild öffnet")}>
+                    <div className="flex w-44 items-center gap-2">
+                      <Slider label={t("Haltedauer im Vollbild")} value={s.fullscreenHoldMs} min={FULLSCREEN_HOLD_MIN} max={FULLSCREEN_HOLD_MAX} step={FULLSCREEN_HOLD_STEP} valueText={holdText} onChange={(fullscreenHoldMs) => updateSettings({ fullscreenHoldMs })} />
+                      <span className="tabular w-10 text-end text-caption text-label-2">{holdText}</span>
+                    </div>
+                  </Row>
+                );
+              })()}
+            </>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1102,6 +1127,25 @@ function Display() {
           />
         </Row>
       )}
+      {d.monitorMode === "all" && monitors.length > 1 && (
+        <Row
+          icon="desktop_windows"
+          label={t("Verhalten pro Monitor")}
+          hint={t("Unabhängig wendet Fensterregeln für jeden Bildschirm einzeln an; Gleich blendet die Kopien zusätzlich aus, wenn eine Regel auf dem Monitor der aktiven Notch greift")}
+        >
+          <Segmented
+            id="monitor-behavior"
+            label={t("Verhalten pro Monitor")}
+            size="sm"
+            value={d.monitorBehavior}
+            onChange={(monitorBehavior) => updateSettings((cur) => ({ display: { ...cur.display, monitorBehavior } }))}
+            options={[
+              { value: "independent", label: t("Unabhängig") },
+              { value: "same", label: t("Gleich") },
+            ]}
+          />
+        </Row>
+      )}
       {/* With one screen the switch shows only while on, so it can go off. */}
       {(monitors.length > 1 || d.brightnessAll) && (
         <Row icon="brightness_5" label={t("Gleiche Helligkeit auf allen Bildschirmen")} hint={t("Der Helligkeitsregler stellt jeden Bildschirm ein: externe Monitore über DDC/CI, den Laptop-Bildschirm über Windows")}>
@@ -1216,7 +1260,7 @@ function Display() {
               label={t("Gaming-Modus")}
               size="sm"
               value={s.gaming.mode}
-              onChange={(mode) => updateSettings({ gaming: { mode } })}
+              onChange={(mode) => updateSettings((cur) => ({ gaming: { ...cur.gaming, mode } }))}
               options={[
                 { value: "off", label: t("Aus") },
                 { value: "fullscreen", label: t("Bei Vollbild") },
@@ -1224,6 +1268,26 @@ function Display() {
               ]}
             />
           </Row>
+          {s.gaming.mode === "fullscreen" && d.monitorMode !== "all" && (monitors.length > 1 || s.gaming.monitor !== "fullscreen") && (
+            <Row
+              icon="desktop_windows"
+              label={t("FPS-Anzeige auf")}
+              hint={t("Wählt bei mehreren Bildschirmen, ob der Gaming-Modus auf dem Vollbild-Monitor, dem anderen oder beiden erscheint")}
+            >
+              <Segmented
+                id="gaming-monitor"
+                label={t("FPS-Anzeige auf")}
+                size="sm"
+                value={s.gaming.monitor}
+                onChange={(monitor) => updateSettings((cur) => ({ gaming: { ...cur.gaming, monitor } }))}
+                options={[
+                  { value: "fullscreen", label: t("Vollbild-Monitor") },
+                  { value: "other", label: t("Anderer Monitor") },
+                  { value: "both", label: t("Beide") },
+                ]}
+              />
+            </Row>
+          )}
           {fpsError === "no-admin" && <FpsUnlockRow />}
           {fpsError === "relogin" && (
             <Row icon="speed" label={t("FPS freischalten")} hint={t("Fertig: einmal ab- und wieder anmelden, dann laufen die FPS")}>

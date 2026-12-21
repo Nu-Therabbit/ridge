@@ -326,6 +326,8 @@ function sanitizeSettings(raw: Record<string, unknown>): Record<string, unknown>
   if (isRecord(s.translate)) {
     const translate: Record<string, unknown> = { ...s.translate };
     delete translate.provider;
+    // A key saved on this PC may outlive the switch: only the user turns on sending text to DeepL.
+    translate.deepl = false;
     s.translate = translate;
   }
 

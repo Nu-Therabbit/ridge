@@ -1,7 +1,11 @@
+import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, Fan, Lightning, LockSimple, SignOut, Thermometer, type Icon } from "../../../ui/iconset";
+import { Knock } from "../../../ui/glyphs";
 import { t } from "../../../i18n";
+import { chargePulse } from "../../../design/motion";
+import { useStill } from "../../../design/still";
 import { fps, useFpsPolling } from "../../../features/system/gaming";
-import { batteryLevel } from "../../../features/system/battery";
+import { batteryLevel, batteryTimeText } from "../../../features/system/battery";
 import { compactRate, compactWatts, WIDEST } from "../../../features/system/format";
 import { ofRate, ofShare, schemeColor, type Level } from "../../../features/system/levels";
 import { system } from "../../../features/system/store";
@@ -18,7 +22,7 @@ export type ReadingId = "fps" | "cpu" | "ram" | "gpu" | "down" | "up" | "power" 
  * `source`: which sensor a temperature or which fan a speed comes from; `estimate`: power summed from parts, not measured; `percent`: a fan
  * in percent of its top speed (NVML) rather than rpm.
  */
-export interface Reading { id: ReadingId; value: number | null; level: Level; source?: "cpu" | "gpu" | "case"; estimate?: boolean; percent?: boolean }
+export interface Reading { id: ReadingId; value: number | null; level: Level; source?: "cpu" | "gpu" | "case"; estimate?: boolean; percent?: boolean; charging?: boolean; detail?: string | null; reserveTime?: boolean }
 
 export const READING_GAP = 6;
 /** MARK: the C / G letter after the thermometer. */
@@ -38,7 +42,9 @@ const tabular = (id: ReadingId) => measureTabular(widest(id).replace(/[0-9]/g, "
 /** A fan's room holds its rpm or NVML's "100%", whichever is wider in the font. */
 export const digits = (id: ReadingId) => (id === "fan" ? Math.max(tabular("fan"), tabular("cpu")) : tabular(id));
 const lead = (id: ReadingId) => (id === "fps" ? measureText("FPS", CAPTION_FONT) : id === "battery" ? BATTERY_W : LETTER[id] ? DIAL : marked(id) ? GLYPH + MARK : GLYPH);
-export const readingWidth = (id: ReadingId) => lead(id) + DIAL_GAP + digits(id);
+const batteryTimeRoom = () => measureTabular(WIDEST.batteryTime);
+export const readingWidth = (id: ReadingId, batteryTime = false) =>
+  lead(id) + DIAL_GAP + digits(id) + (id === "battery" && batteryTime ? batteryTimeRoom() : 0);
 
 /** Once the GPU has answered with a number it has counters; before that (or never, without them) it stays out of the row. */
 let gpuSeen = false;
@@ -50,7 +56,7 @@ let gpuSeen = false;
  * none to give. The values come from the system store's own rhythms (GPU every 2 s while it is in the row); the ping is
  * never woken here.
  */
-export function useReadings(closed: ClosedSettings, gaming: boolean): Reading[] {
+export function useReadings(closed: ClosedSettings, gaming: boolean, noTime = false): Reading[] {
   useFpsPolling(gaming);
   const f = fps.use();
   const st = system.use();
@@ -72,7 +78,16 @@ export function useReadings(closed: ClosedSettings, gaming: boolean): Reading[] 
     list.push({ id: "up", value: st.net?.up ?? null, level: ofRate(st.net?.up ?? 0) });
   }
   if (on.power && st.power) list.push({ id: "power", value: st.power.watts, level: 0, estimate: st.power.estimate });
-  if (on.battery && st.battery && !widget) list.push({ id: "battery", value: st.battery.percent, level: batteryLevel(st.battery) });
+  if (on.battery && st.battery && !widget)
+    list.push({
+      id: "battery",
+      value: st.battery.percent,
+      level: batteryLevel(st.battery),
+      charging: st.battery.state === "charging",
+      // Side edges leave out the time (like the clock's date) so the narrow column stays compact.
+      reserveTime: !noTime && closed.batteryTime,
+      detail: !noTime && closed.batteryTime ? batteryTimeText(st.battery) : null,
+    });
   if (on.temp && st.cpuTemp !== null) list.push({ id: "temp", value: st.cpuTemp, level: tempLevel("cpu", st.cpuTemp), source: "cpu" });
   else if (on.temp && st.gpuTemp !== null) list.push({ id: "temp", value: st.gpuTemp, level: tempLevel("gpu", st.gpuTemp), source: "gpu" });
   return list;
@@ -100,28 +115,30 @@ function spoken(r: Reading): string | undefined {
   const name =
     r.id === "down" ? t("Download") : r.id === "up" ? t("Upload") : r.id === "power" ? t("Leistung") : r.id === "battery" ? t("Akku")
     : r.id === "temp" ? t(r.source === "gpu" ? "GPU-Temperatur" : "CPU-Temperatur") : r.id === "cpu" || r.id === "ram" || r.id === "gpu" ? r.id.toUpperCase() : null;
-  return name === null ? undefined : `${name} ${text(r)}`;
+  return name === null ? undefined : `${name} ${text(r)}${r.detail ? ` · ${r.detail}` : ""}`;
 }
 
 /** A dial open at the bottom with its letter, then the number; FPS as a word, the others with a small glyph. */
 export function ReadingView({ reading }: { reading: Reading }) {
-  const { id, value, level, source } = reading;
+  const { id, value, level, source, charging, detail, reserveTime } = reading;
   const { system: sys, themes: { iconColors } } = settings.use();
+  const still = useStill();
   const themedNotch = !!activeTheme.use().closedNotch;
-  const color = id === "fps" ? "var(--color-label)" : schemeColor(sys.colors, level);
+  const color = id === "fps" ? "var(--color-label)" : id === "battery" && charging ? "var(--color-green)" : schemeColor(sys.colors, level);
   // Fixed colours, not the theme's hues: the closed notch stays black on light themes too.
   const iconColor = iconColors && !themedNotch ? ICON_COLORS[id] : undefined;
   const G = GLYPHS[id];
   const label = spoken(reading);
+  const detailW = id === "battery" && reserveTime ? batteryTimeRoom() : 0;
   return (
-    <span className="flex shrink-0 items-center" style={{ gap: DIAL_GAP, width: readingWidth(id), color }} role={label ? "img" : undefined} aria-label={label}>
+    <span className="flex shrink-0 items-center" style={{ gap: DIAL_GAP, width: readingWidth(id, !!reserveTime), color }} role={label ? "img" : undefined} aria-label={label}>
       <span className="flex shrink-0 items-center" style={{ color: iconColor }}>
         {id === "fps" ? (
           <span className="text-caption font-medium text-label-3">FPS</span>
         ) : LETTER[id] ? (
           <Dial letter={LETTER[id]} value={value ?? 0} arc={iconColor ? color : undefined} />
         ) : id === "battery" ? (
-          <BatteryGlyph value={value ?? 0} />
+          <BatteryGlyph value={value ?? 0} charging={!!charging} still={still} />
         ) : G ? (
           <span className="flex shrink-0 items-center" aria-hidden>
             <G size={GLYPH} weight="bold" />
@@ -135,8 +152,9 @@ export function ReadingView({ reading }: { reading: Reading }) {
         ) : null}
       </span>
       {/* Left-aligned next to its own icon: the space left for wider figures falls before the next reading. */}
-      <span className="tabular text-left text-footnote font-medium transition-colors duration-300" style={{ width: digits(id) }} aria-hidden={label ? true : undefined}>
+      <span className="tabular whitespace-nowrap text-left text-footnote font-medium transition-colors duration-300" style={{ width: digits(id) + detailW }} aria-hidden={label ? true : undefined}>
         {id === "fps" ? <FpsValue /> : text(reading)}
+        {id === "battery" && detail && <span className="text-label-2">{` · ${detail}`}</span>}
       </span>
     </span>
   );
@@ -160,14 +178,46 @@ export function Dial({ letter, value, arc }: { letter: string; value: number; ar
 }
 
 const BATTERY_W = 17;
-/** A battery outline filled to its charge. */
-function BatteryGlyph({ value }: { value: number }) {
+const BATTERY_BOLT = "M8.7 1.3L5.6 5.4h2.1l-.8 3.3 3.1-4.1H7.9l.8-3.3z";
+/** Tracks plug-in across closed-row remounts so the charging pulse runs a few beats after plugging in, then rests (#199). */
+let lastCharging: boolean | null = null;
+let pulseUntil = 0;
+
+/** A battery outline filled to its charge, with a knocked-out bolt and a brief pulse right after plugging in (#199). */
+function BatteryGlyph({ value, charging, still }: { value: number; charging: boolean; still: boolean }) {
   const fill = (Math.min(100, Math.max(0, value)) / 100) * 11;
-  return (
-    <svg width={BATTERY_W} height={10} viewBox="0 0 17 10" className="shrink-0" aria-hidden>
+  if (lastCharging === false && charging) pulseUntil = Date.now() + 3500;
+  else if (!charging) pulseUntil = 0;
+  lastCharging = charging;
+  const pulsing = charging && !still && Date.now() < pulseUntil;
+  const body = (
+    <>
       <rect x="0.75" y="0.75" width="14" height="8.5" rx="2" fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth="1.5" />
       <rect x="15.5" y="3.5" width="1.5" height="3" rx="0.5" fill="currentColor" fillOpacity={0.5} />
-      {fill > 0 && <rect x="2.25" y="2.25" width={fill} height="5.5" rx="1" fill="currentColor" />}
+      {fill > 0 &&
+        (pulsing ? (
+          <motion.rect x="2.25" y="2.25" width={fill} height="5.5" rx="1" fill="currentColor" animate={{ opacity: [1, 0.4, 1] }} transition={chargePulse} />
+        ) : (
+          <rect x="2.25" y="2.25" width={fill} height="5.5" rx="1" fill="currentColor" />
+        ))}
+    </>
+  );
+  return (
+    <svg width={BATTERY_W} height={10} viewBox="0 0 17 10" className="shrink-0" aria-hidden>
+      {charging ? (
+        <>
+          <Knock cuts={[[BATTERY_BOLT, 1.4, true]]} width={BATTERY_W} height={10}>
+            {body}
+          </Knock>
+          {pulsing ? (
+            <motion.path d={BATTERY_BOLT} fill="currentColor" animate={{ opacity: [1, 0.4, 1] }} transition={chargePulse} />
+          ) : (
+            <path d={BATTERY_BOLT} fill="currentColor" />
+          )}
+        </>
+      ) : (
+        body
+      )}
     </svg>
   );
 }

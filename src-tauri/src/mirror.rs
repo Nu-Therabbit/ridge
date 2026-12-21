@@ -12,7 +12,8 @@
 //! copy of the closed notch. The notch window sends that copy (`mirror_picture_set`, src/notch/mirror.ts) while it is
 //! closed; it is kept here for mirrors that start later and passed on as `mirror://picture`. Hovering a mirror moves the
 //! notch onto it, where it opens as usual, and the mirror moves to the monitor the notch left. The mirrors hide with the
-//! hide hotkey, and each one on its own where a window on its monitor calls for a hiding or line rule.
+//! hide hotkey, each one on its own where a window on its monitor calls for a hiding or line rule, and (when "Same"
+//! behaviour is chosen) also whenever the notch's own monitor does.
 //!
 //! The thread also notices monitors being added, removed, rescaled or getting another taskbar (once a second): it places
 //! the notch and Ridge's bars again, emits `notch://monitors`, which makes the frontend read them again, then gives every

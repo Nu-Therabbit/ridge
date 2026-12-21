@@ -90,6 +90,9 @@ export const spin = { repeat: Infinity, duration: 0.9, ease: "linear" } satisfie
 /** Calm pulse for "ringing" (opacity back and forth). */
 export const pulse = { repeat: Infinity, repeatType: "reverse", duration: 0.7, ease: "easeInOut" } satisfies Transition;
 
+/** Finite charging pulse after plugging in: three calm beats on one shared period, then rests (#199). */
+export const chargePulse = { duration: 1.1 * slow, repeat: 2, ease: "easeInOut" } satisfies Transition;
+
 /** Content appears after the shape starts moving; disappears immediately. */
 export const content: Record<"enter" | "exit", Transition> = {
   enter: {

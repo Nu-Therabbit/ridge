@@ -6,6 +6,10 @@ import { edgeLine, type Dock } from "./edge.ts";
 export type MonitorMode = "chosen" | "follow" | "all";
 export const normalizeMonitorMode = (v: unknown): MonitorMode => (v === "follow" || v === "all" ? v : "chosen");
 
+/** With "All monitors": "independent" applies window rules per screen; "same" mirrors the active notch's hide/line behavior on every screen. */
+export type MonitorBehavior = "independent" | "same";
+export const normalizeMonitorBehavior = (v: unknown): MonitorBehavior => (v === "same" ? "same" : "independent");
+
 /**
  * Where the notch goes now: the monitor Rust last reported for the pointer (follow: where it stayed; all: whose copy it is over), once the notch
  * is closed and nothing holds it (`busy`: open, peeking, dragged or recording). null = it stays on `placed`.

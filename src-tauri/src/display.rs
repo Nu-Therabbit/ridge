@@ -93,7 +93,9 @@ pub struct DisplayState {
     behavior: AtomicU8,
     /// An app covers the notch's monitor in fullscreen right now, for `display_fullscreen`.
     fullscreen: AtomicBool,
-    /// The monitors (HMONITOR) of other screens where a window calls for hiding or the line, so their mirrors hide.
+    /// An app covers any monitor in fullscreen right now, for `display_fullscreen_any`.
+    fullscreen_any: AtomicBool,
+    /// The monitors (HMONITOR) of other screens whose mirrors (and floating timer) hide: where a window on that screen calls for hiding or the line, or also when "same" behaviour is chosen and the notch's own monitor does.
     pub(crate) mirror_block: Mutex<Vec<isize>>,
     /// A window on the floating timer's monitor calls for the line or hiding, so the timer hides like the notch.
     timer_block: AtomicBool,
@@ -124,6 +126,10 @@ pub struct Config {
     /// "follow" (the notch goes where the pointer is) or "all" (a mirror on every other monitor); empty = the chosen monitor.
     #[serde(default)]
     pub(crate) mode: String,
+    /// With "all": "independent" (default) applies window rules per monitor; "same" also hides every mirror (and floating timer on those monitors) whenever the notch's own monitor has a hide or line rule.
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    monitor_behavior: String,
     /// With "all": where the window goes on each monitor, worked out by the frontend from that monitor's size and taskbar.
     #[serde(default)]
     pub(crate) spots: Vec<Spot>,
@@ -186,6 +192,7 @@ impl Default for Config {
         Config {
             monitor: None,
             mode: String::new(),
+            monitor_behavior: String::new(),
             spots: Vec::new(),
             offset: 0.0,
             y: 0.0,
@@ -381,6 +388,12 @@ pub fn display_screen(state: State<'_, DisplayState>) -> &'static str {
 #[tauri::command]
 pub fn display_fullscreen(state: State<'_, DisplayState>) -> bool {
     state.fullscreen.load(Ordering::Relaxed)
+}
+
+/// Whether an app covers any monitor in fullscreen right now (for multi-monitor gaming mode placement).
+#[tauri::command]
+pub fn display_fullscreen_any(state: State<'_, DisplayState>) -> bool {
+    state.fullscreen_any.load(Ordering::Relaxed)
 }
 
 /// Whether the notch is hidden: by the hotkey, which wins, or by a "hide" rule or the notch off (#137), which give way while it is
@@ -792,23 +805,33 @@ pub(crate) fn put(window: &WebviewWindow, wanted: Option<&str>, c: &Config, line
         .and_then(|name| named_monitors(window).into_iter().find(|(n, _)| n == name).map(|(_, m)| m))
         .or(window.primary_monitor()?);
     let Some(monitor) = monitor else { return Ok(()) };
-    // Set twice: when moving to a monitor with different scaling, the window size
-    // only updates after the first move.
+    let logical = if side { (SIDE_DEPTH * zoom, along * zoom) } else { (along * zoom, DEPTH * zoom) };
+    let monitor_px = (monitor.size().width as i32, monitor.size().height as i32);
+    let at = Placement { edge, offset, y, line, keep: kept_along(along), scale: monitor.scale_factor() * zoom };
+    let move_to = |size| {
+        let (x, top) = at.position(monitor_px, size);
+        window.set_position(PhysicalPosition::new(monitor.position().x + x, monitor.position().y + top))
+    };
+    // The first move can change the window's DPI. Centre it for the size it will have there, not for its old monitor:
+    // otherwise the notch (and the mirror moving the other way) can jump out from under the pointer before the next pass.
+    if (window.scale_factor()? - monitor.scale_factor()).abs() > 0.001 {
+        move_to(physical_size(logical, monitor.scale_factor()))?;
+    }
+    // The move below can itself trigger the DPI change. Windows resizes from the top left, so centre again at the new size.
     for _ in 0..2 {
         let mut size = window.outer_size()?;
-        // Only resized when the orientation, the zoom or the closed notch's length changes, so the top edge at 100 % keeps its window as it was.
-        let (lw, lh) = (if side { SIDE_DEPTH } else { along } * zoom, if side { along } else { DEPTH } * zoom);
-        let dpi = window.scale_factor()?;
-        if (size.width as f64 - lw * dpi).abs() > 2.0 || (size.height as f64 - lh * dpi).abs() > 2.0 {
-            window.set_size(LogicalSize::new(lw, lh))?;
+        let (w, h) = physical_size(logical, window.scale_factor()?);
+        if (size.width as i32 - w).abs() > 2 || (size.height as i32 - h).abs() > 2 {
+            window.set_size(LogicalSize::new(logical.0, logical.1))?;
             size = window.outer_size()?;
         }
-        let monitor_px = (monitor.size().width as i32, monitor.size().height as i32);
-        let at = Placement { edge, offset, y, line, keep: kept_along(along), scale: monitor.scale_factor() * zoom };
-        let (x, top) = at.position(monitor_px, (size.width as i32, size.height as i32));
-        window.set_position(PhysicalPosition::new(monitor.position().x + x, monitor.position().y + top))?;
+        move_to((size.width as i32, size.height as i32))?;
     }
     Ok(())
+}
+
+fn physical_size((w, h): (f64, f64), dpi: f64) -> (i32, i32) {
+    ((w * dpi).round() as i32, (h * dpi).round() as i32)
 }
 
 /// The widest panel along its edge in CSS px (panelSize.ts MAX_SIZE), kept on the monitor when the notch is moved.
@@ -856,6 +879,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
     thread::spawn(move || {
         let Ok(own) = window.hwnd() else { return };
         let mut last_fullscreen = false;
+        let mut last_fullscreen_any = false;
         let mut last_behavior: Option<Behavior> = None;
         let mut last_foreground = HWND::default();
         // The window the rules read (`ruled_front`).
@@ -872,9 +896,9 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 continue;
             }
             let state = app.state::<DisplayState>();
-            let (rules, gaming, mirrors) = {
+            let (rules, gaming, mirrors, same_behavior) = {
                 let c = state.config.lock().unwrap();
-                (c.rules.clone(), c.gaming, c.mode == "all")
+                (c.rules.clone(), c.gaming, c.mode == "all", c.monitor_behavior == "same")
             };
             let foreground = unsafe { GetForegroundWindow() };
             ruled = ruled_front(foreground, own, crate::taskbar::screens::is_bar(foreground.0 as isize), ruled);
@@ -891,6 +915,15 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 state.fullscreen.store(fullscreen, Ordering::Relaxed);
                 let _ = app.emit("notch://fullscreen", fullscreen);
             }
+            let ruled_mon = unsafe { MonitorFromWindow(ruled, MONITOR_DEFAULTTONEAREST) };
+            let fullscreen_any = fullscreen
+                || (ruled_mon != monitor
+                    && fills(ruled, ruled_mon, unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)));
+            if fullscreen_any != last_fullscreen_any {
+                last_fullscreen_any = fullscreen_any;
+                state.fullscreen_any.store(fullscreen_any, Ordering::Relaxed);
+                let _ = app.emit("notch://fullscreen-any", fullscreen_any);
+            }
             // Each bar hides over a full-screen app in front of its own monitor, whatever the notch's rules say.
             crate::taskbar::front::poll(&app, foreground, ruled);
             let behavior = screen_policy::decide(
@@ -906,10 +939,14 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 let _ = app.emit("notch://screen", behavior.as_str());
                 sync(&app);
             }
-            // With mirrors, the windows on another monitor answer for the mirror there, read like the notch's own screen.
+            // With mirrors, each monitor's windows answer for its mirror; in "same" mode, a non-normal rule on the notch's monitor also hides every other mirror.
             let mut block = Vec::new();
             if mirrors {
                 for m in crate::mirror::monitors(&app).into_iter().filter(|&m| m != monitor.0 as isize) {
+                    if same_behavior && behavior != Behavior::Normal {
+                        block.push(m);
+                        continue;
+                    }
                     let (near, far) = aside.entry(m).or_default();
                     let elsewhere = HMONITOR(m as *mut _);
                     let seen = read_foreground(ruled, own, elsewhere, near);
@@ -1360,6 +1397,18 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_first_move_centres_the_destination_size_when_the_notch_and_mirror_swap_dpi() {
+        let logical = (ALONG * 1.5, DEPTH * 1.5);
+        for (monitor, dpi, expected) in [((1920, 1080), 1.0, (390, 0)), ((3840, 2160), 1.5, (1065, 0))] {
+            let at = Placement { edge: "top", offset: 0.0, y: 0.0, line: 0.0, keep: kept_along(ALONG), scale: dpi * 1.5 };
+            let size = physical_size(logical, dpi);
+            let pos = at.position(monitor, size);
+            assert_eq!(pos, expected);
+            assert_eq!(pos.0 + size.0 / 2, monitor.0 / 2);
         }
     }
 

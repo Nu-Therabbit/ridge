@@ -42,6 +42,15 @@ Closed, Crest is a single row: the song, a running timer, your AI limits, CPU, R
   <img src="docs/media/features/caps-lock.png" alt="Caps Lock on, shown for a moment in the closed notch" width="236" />
 </p>
 
+## What's new in 1.5.0
+
+- **Music in the closed notch**: only the cover and the lyrics while a song plays, a choice of what hides when it is paused, and the original line under a translated one.
+- **In full screen** the notch can wait for a hold or a click before it opens, and with more monitors each screen can follow its own window rules.
+- **Translate** with DeepL and your own API key, and Crest in **Ukrainian**.
+- Screen **recordings** play everywhere with their length, and the taskbar's window previews no longer turn NVIDIA's Instant Replay off.
+
+The [1.5.0 release](https://github.com/andrealo20/crest/releases/tag/v1.5.0) has the downloads and the full notes, with the fixes and the issue behind each change.
+
 ## What's new in 1.4.0
 
 <p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4: a File Explorer window slides under the taskbar's Liquid Glass +, the Pomelo wheel opens over a photo dragged in File Explorer and the photo is dropped on WEBP, and the Files tool in the notch converts four photos to WebP" width="760" /></p>

@@ -8,7 +8,7 @@ export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic
 export const READING_KEYS = ["cpu", "ram", "gpu", "net", "power", "battery", "temp"] as const;
 export type ReadingKey = (typeof READING_KEYS)[number];
 /** `eyes`: two glowing eyes in the closed row that blink and look towards the pointer (#91, src/notch/eyes). */
-export interface ClosedSettings { order: PartId[]; parts: Record<PartId, boolean>; readings: Record<ReadingKey, boolean>; clockSeconds: boolean; clockDate: boolean; lineProgress: boolean; quotaAlerts: boolean; statusAlerts: StatusAlerts; eyes: boolean }
+export interface ClosedSettings { order: PartId[]; parts: Record<PartId, boolean>; readings: Record<ReadingKey, boolean>; clockSeconds: boolean; clockDate: boolean; batteryTime: boolean; lineProgress: boolean; quotaAlerts: boolean; statusAlerts: StatusAlerts; eyes: boolean }
 /** CPU, RAM and GPU in the closed row: the part's switches choose, in gaming mode too (#178); gaming mode with the part off shows all three. */
 export function shownLoads(closed: ClosedSettings, gaming: boolean): ("cpu" | "ram" | "gpu")[] {
   return (["cpu", "ram", "gpu"] as const).filter((k) => (closed.parts.readings ? closed.readings[k] : gaming));
@@ -27,7 +27,7 @@ export const CLOSED_DEFAULTS: ClosedSettings = {
   order: [...PART_IDS],
   parts: { timer: true, rings: true, title: false, readings: false, equalizer: true, clock: false, calendar: false, script: false, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, temps: false, bluetooth: false, keepawake: false, unread: false },
   readings: { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false },
-  clockSeconds: false, clockDate: false, lineProgress: true, quotaAlerts: true,
+  clockSeconds: false, clockDate: false, batteryTime: false, lineProgress: true, quotaAlerts: true,
   statusAlerts: {
     power: true, saver: true, net: true, airplane: true, bt: true, output: true, display: true, volume: true, brightness: true,
     lock: true, insert: false, mic: true, focus: true, clip: false, hideOsd: false, everywhere: false,
@@ -48,7 +48,7 @@ export function normalizeClosed(saved: unknown): ClosedSettings {
     order,
     parts: Object.fromEntries(PART_IDS.map((id) => [id, bool(parts[id], d.parts[id])])) as Record<PartId, boolean>,
     readings: Object.fromEntries(READING_KEYS.map((k) => [k, bool(readings[k], d.readings[k])])) as Record<ReadingKey, boolean>,
-    clockSeconds: bool(s.clockSeconds, d.clockSeconds), clockDate: bool(s.clockDate, d.clockDate), lineProgress: bool(s.lineProgress, d.lineProgress), quotaAlerts: bool(s.quotaAlerts, d.quotaAlerts),
+    clockSeconds: bool(s.clockSeconds, d.clockSeconds), clockDate: bool(s.clockDate, d.clockDate), batteryTime: bool(s.batteryTime, d.batteryTime), lineProgress: bool(s.lineProgress, d.lineProgress), quotaAlerts: bool(s.quotaAlerts, d.quotaAlerts),
     statusAlerts: Object.fromEntries(Object.entries(d.statusAlerts).map(([k, v]) => [k, bool(alerts[k], v)])) as unknown as StatusAlerts,
     eyes: bool(s.eyes, d.eyes),
   };
@@ -60,6 +60,10 @@ export const trackCaption = (title: string, artist: string) => [title.trim(), ar
 /** The parts that stay beside a sung line of the lyrics-only row: a running timer, and the readings while gaming mode is live (#214). */
 export const besideLyric = (id: PartId, gaming: boolean) => id === "timer" || (gaming && id === "readings");
 
+/** Parts that stay in the closed row while "Only cover and lyrics while playing" is on: live activities from `besideLyric`, and the title slot only while it shows a lyric (#208). */
+export const shownWhileMusicOnly = (id: PartId, gaming: boolean, titleLyric: boolean) =>
+  besideLyric(id, gaming) || (titleLyric && id === "title");
+
 /**
  * Lyrics anywhere in the closed notch: in the title part, or the lyrics-only row (Lyrics in the closed notch, Settings > Display >
  * Music), which shows them with the title part off too. The title part's Lyrics switch shows either and turns both off (#212).
@@ -69,6 +73,21 @@ export const closedLyricsPatch = (on: boolean): { titleLyrics: boolean; notchLyr
 
 /** With its switch on (Settings > Display > Music), the closed notch shows lyrics only while the lyrics button in Music is on (#209). */
 export const lyricsButtonAllows = (music: { lyricsOpen: boolean; closedFollowsButton: boolean }) => !music.closedFollowsButton || music.lyricsOpen;
+
+/** Which music details stay hidden in the closed notch while playback is paused (#210). */
+export interface HideWhenPaused { cover: boolean; title: boolean; lyrics: boolean }
+export const HIDE_WHEN_PAUSED_DEFAULTS: HideWhenPaused = { cover: false, title: false, lyrics: true };
+
+export function normalizeHideWhenPaused(saved: unknown): HideWhenPaused {
+  const h = isObj(saved) ? saved : {}, d = HIDE_WHEN_PAUSED_DEFAULTS;
+  return { cover: bool(h.cover, d.cover), title: bool(h.title, d.title), lyrics: bool(h.lyrics, d.lyrics) };
+}
+
+/** Visibility of cover, title and lyrics in the closed notch for the current playback state (#210). */
+export function pausedMusicVisibility(isPlaying: boolean, hide: HideWhenPaused): { cover: boolean; title: boolean; lyrics: boolean } {
+  if (isPlaying) return { cover: true, title: true, lyrics: true };
+  return { cover: !hide.cover, title: !hide.title, lyrics: !hide.lyrics };
+}
 
 /**
  * The tool a part of the closed row opens, with a click or with the hover that opens the notch over it: the cover, the title,

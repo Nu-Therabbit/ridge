@@ -6,7 +6,7 @@ import { SteadyRanking } from "./ranking.ts";
 import { SteadyZones, diskLevel, fromKelvin, pickZone, plausible, tempLevel } from "./temps.ts";
 import { memoryLevel, nextGpu, ofRate, otherGpus, ofShare, pickGpu, schemeColor } from "./levels.ts";
 import { fromCounters, resolvePower } from "./power.ts";
-import { batteryLevel, buildBattery, discharge, healthLevel, type BatteryRaw } from "./battery.ts";
+import { batteryLevel, batteryTimeText, buildBattery, discharge, healthLevel, type BatteryRaw } from "./battery.ts";
 import { groupDrives } from "./storage.ts";
 
 // English units for the German ids, as en.json has them.
@@ -192,6 +192,13 @@ test("battery model", () => {
   assert.equal(batteryLevel(buildBattery(raw({ remainingMwh: 9000, status: 3, rateMw: 20000, ac: true }))), 0, "never low on mains");
   assert.equal(healthLevel(0.7), 1);
   assert.equal(healthLevel(null), 0);
+  // Compact H:MM estimate for the closed notch: remaining while discharging, to-full while charging, null when full/idle/missing (#199).
+  assert.equal(batteryTimeText(b), "3:00");
+  assert.equal(batteryTimeText(buildBattery(raw({ lifeSecs: 45 * 60 }))), "0:45");
+  assert.equal(batteryTimeText(c), "1:00");
+  assert.equal(batteryTimeText(buildBattery(raw({ status: 2, rateMw: 0, ac: true, remainingMwh: 59000 }))), null);
+  assert.equal(batteryTimeText(buildBattery(raw({ lifeSecs: 30 }))), null);
+  assert.equal(batteryTimeText(null), null);
 });
 
 test("drives: internal first, then the ones that plug in, grouped by physical drive", () => {

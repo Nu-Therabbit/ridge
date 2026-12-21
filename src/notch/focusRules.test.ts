@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clickOpens, focusLine, openModeNow, startsOnNotch, togglesFocus } from "./focusRules.ts";
+import { FULLSCREEN_HOLD_MAX, FULLSCREEN_HOLD_MIN, FULLSCREEN_HOLD_MS, clickOpens, focusLine, hoverDelayNow, isFullscreenHold, normalizeFullscreenHoldMs, normalizeFullscreenOpen, openModeNow, startsOnNotch, togglesFocus } from "./focusRules.ts";
 
 test("with the switch off no clicks enter focus mode", () => {
   for (const n of [1, 2, 3, 4, 7]) assert.equal(togglesFocus(n, false, true), false);
@@ -41,11 +41,33 @@ test("in focus mode only a click on a card opens the notch, which ends focus mod
   assert.equal(clickOpens(true, false, false), false);
 });
 
-test("with its switch on, a full-screen app in front makes hovering only peek: a click opens (#213)", () => {
-  assert.equal(openModeNow("hover", true, true), "click");
-  // No full-screen app in front, or the switch off: Open as chosen.
-  assert.equal(openModeNow("hover", true, false), "hover");
-  assert.equal(openModeNow("hover", false, true), "hover");
-  assert.equal(openModeNow("click", false, true), "click");
-  assert.equal(openModeNow("click", true, false), "click");
+test("in full screen, click-only makes hovering only peek and hold extends the hover delay to the configured duration (#213)", () => {
+  assert.equal(openModeNow("hover", "click", true), "click");
+  assert.equal(openModeNow("hover", "hold", true), "hover");
+  assert.equal(openModeNow("hover", "normal", true), "hover");
+  assert.equal(openModeNow("hover", "click", false), "hover");
+  assert.equal(openModeNow("click", "normal", true), "click");
+
+  assert.equal(isFullscreenHold("hover", "hold", true), true);
+  assert.equal(isFullscreenHold("hover", "hold", false), false);
+  assert.equal(isFullscreenHold("hover", "click", true), false);
+  assert.equal(isFullscreenHold("click", "hold", true), false);
+
+  assert.equal(hoverDelayNow(220, "hold", true), FULLSCREEN_HOLD_MS);
+  assert.equal(hoverDelayNow(220, "hold", true, 2200), 2200);
+  assert.equal(hoverDelayNow(220, "hold", false, 2200), 220);
+  assert.equal(hoverDelayNow(220, "normal", true, 2200), 220);
+  assert.equal(hoverDelayNow(220, "click", true, 2200), 220);
+
+  // Saved value normalization and migration from the earlier boolean fullscreenClick.
+  assert.equal(normalizeFullscreenOpen("hold"), "hold");
+  assert.equal(normalizeFullscreenOpen("click"), "click");
+  assert.equal(normalizeFullscreenOpen(undefined, true), "click");
+  assert.equal(normalizeFullscreenOpen(undefined, false), "normal");
+  assert.equal(normalizeFullscreenOpen("bogus", false), "normal");
+
+  assert.equal(normalizeFullscreenHoldMs(undefined), FULLSCREEN_HOLD_MS);
+  assert.equal(normalizeFullscreenHoldMs(200), FULLSCREEN_HOLD_MIN);
+  assert.equal(normalizeFullscreenHoldMs(9999), FULLSCREEN_HOLD_MAX);
+  assert.equal(normalizeFullscreenHoldMs(1240), 1200);
 });

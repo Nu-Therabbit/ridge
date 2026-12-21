@@ -42,6 +42,15 @@ Crest 是 Windows 或 Mac 屏幕边缘的一个刘海，悬停、点击或按 **
   <img src="docs/media/features/caps-lock.png" alt="收起的刘海里短暂显示“大写锁定已开启”" width="236" />
 </p>
 
+## 1.5.0 新功能
+
+- **收起的刘海里的音乐**：播放时可以只显示封面和歌词，可以选择暂停时隐藏哪些内容，翻译后的歌词下方还能显示原文。
+- **全屏时**，刘海可以等你按住指针或点击后再打开；连接多台显示器时，每个屏幕可以分别遵循自己的窗口规则。
+- **翻译**可以使用 DeepL 和你自己的 API 密钥，Crest 也新增了**乌克兰语**。
+- 屏幕**录制**的文件在任何地方都能正常播放并显示时长，任务栏的窗口预览也不会再让 NVIDIA 关闭即时重放。
+
+[1.5.0 版本](https://github.com/andrealo20/crest/releases/tag/v1.5.0)页面提供下载和完整的发布说明（英文），并列出每项修复和改动对应的 issue。
+
 ## 1.4.0 新功能
 
 <p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4：一个文件资源管理器窗口滑到任务栏的 Liquid Glass + 下方；在文件资源管理器里拖动一张照片时 Pomelo 轮盘打开，照片被放到 WEBP 上；刘海里的“文件”工具把四张照片转换为 WebP" width="760" /></p>
