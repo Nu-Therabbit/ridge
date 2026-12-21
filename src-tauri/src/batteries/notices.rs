@@ -198,19 +198,29 @@ impl DeviceNoticeTracker {
                     tracked.name = d.name.clone();
                     tracked.categories = d.categories.clone();
                     let mut push = |name, battery, charging, reason| notices.push(BtNotice { name, connected: true, battery: Some(battery), charging, categories: d.categories.clone(), reason });
-                    if d.parts.is_empty() {
+                    // The buds' own levels stand for the device; with none of them heard (the case alone, or nothing), its
+                    // single level is followed as for any device.
+                    let buds = d.parts.iter().any(|part| part.part != Part::Case && part.battery.is_some());
+                    if !buds {
                         if let Some(p) = d.battery {
                             if let Some(reason) = tracked.thresholds.update(p, d.charging) { push(d.name.clone(), p, d.charging, reason); }
                         }
                     } else {
-                        // Advertisement parts appear and disappear without a Bluetooth disconnect. Keep their latches
-                        // until the parent device disconnects, and don't emit false connect/disconnect notices for a case.
                         tracked.thresholds = Thresholds::seed(d.battery, d.charging);
-                        for part in &d.parts {
-                            let Some(p) = part.battery else { continue };
-                            let state = tracked.parts.entry(part.part).or_default();
-                            if let Some(reason) = state.update(p, Some(part.charging)) {
-                                push(format!("{} · {}", d.name, part.part.label()), p, Some(part.charging), reason);
+                    }
+                    // Advertisement parts appear and disappear without a Bluetooth disconnect. Keep their latches until the
+                    // parent device disconnects, and don't emit false connect/disconnect notices for a case. A part heard for the
+                    // first time starts from its level, as a device does when it connects: only a later crossing is told.
+                    for part in &d.parts {
+                        let Some(p) = part.battery else { continue };
+                        match tracked.parts.entry(part.part) {
+                            std::collections::hash_map::Entry::Vacant(first) => {
+                                first.insert(Thresholds::seed(Some(p), Some(part.charging)));
+                            }
+                            std::collections::hash_map::Entry::Occupied(mut state) => {
+                                if let Some(reason) = state.get_mut().update(p, Some(part.charging)) {
+                                    push(format!("{} · {}", d.name, part.part.label()), p, Some(part.charging), reason);
+                                }
                             }
                         }
                     }
@@ -266,5 +276,35 @@ mod tests {
         assert!(tracker.update(&[make(15, 18, 7)]).is_empty());
         let notices = tracker.update(&[]);
         assert_eq!(notices.len(), 1); assert_eq!(notices[0].reason, NoticeReason::Disconnect);
+    }
+
+    #[test]
+    fn a_part_first_heard_after_connect_is_told_only_at_a_later_crossing() {
+        let reading = |parts: Vec<PartBattery>| DeviceReading {
+            key: "airpods".into(), name: "AirPods".into(), connected: true, battery: Some(60), parts, ..Default::default()
+        };
+        let part = |part, battery, charging| PartBattery { part, battery: Some(battery), charging };
+        let mut tracker = DeviceNoticeTracker::default();
+        // Connected with nothing heard yet (the scan missed it, or the case was shut).
+        assert!(tracker.update(&[reading(vec![])]).is_empty());
+        // The case appears full on its charger, the left bud already low: both start from where they are.
+        assert!(tracker.update(&[reading(vec![part(Part::Left, 15, false), part(Part::Right, 60, false), part(Part::Case, 90, true)])]).is_empty());
+        let notices = tracker.update(&[reading(vec![part(Part::Left, 8, false), part(Part::Right, 60, false), part(Part::Case, 90, true)])]);
+        assert_eq!(notices.len(), 1);
+        assert_eq!((notices[0].name.as_str(), &notices[0].reason), ("AirPods · Left", &NoticeReason::Critical));
+    }
+
+    #[test]
+    fn with_only_the_case_heard_the_device_level_is_still_followed() {
+        let reading = |battery: u8| DeviceReading {
+            key: "airpods".into(), name: "AirPods".into(), connected: true, battery: Some(battery), charging: Some(false),
+            parts: vec![PartBattery { part: Part::Case, battery: Some(70), charging: false }], ..Default::default()
+        };
+        let mut tracker = DeviceNoticeTracker::default();
+        assert!(tracker.update(&[reading(25)]).is_empty());
+        let notices = tracker.update(&[reading(18)]);
+        assert_eq!(notices.len(), 1);
+        assert_eq!((notices[0].name.as_str(), &notices[0].reason), ("AirPods", &NoticeReason::Warning));
+        assert!(tracker.update(&[reading(17)]).is_empty());
     }
 }

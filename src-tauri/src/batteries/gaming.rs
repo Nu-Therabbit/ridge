@@ -16,6 +16,23 @@ fn capacity(remaining: Option<i32>, full: Option<i32>) -> Option<u8> {
     )
 }
 
+/// Windows' report for a Flydigi pad is a constant 1000 of 1000 mWh. On Flydigi's own ids that is always the placeholder; on the
+/// Xbox 360 id (045E:028E), where Windows names the pad "Xbox 360 Controller for Windows", only the HID collection's product
+/// string tells a Flydigi pad (the Vader 4 Pro) from a real full battery (BrimDeck's Flydigi.WindowsPlaceholder).
+fn flydigi_placeholder(vendor: u16, product: u16, left: Option<i32>, full: Option<i32>, hid_name: impl FnOnce() -> String) -> bool {
+    if left != Some(1000) || full != Some(1000) {
+        return false;
+    }
+    if vendor == 0x37d7 {
+        return true;
+    }
+    if vendor != 0x045e || product != 0x028e {
+        return false;
+    }
+    let name = hid_name().to_ascii_lowercase();
+    name.contains("flydigi") || name.contains("vader")
+}
+
 fn xinput_level(kind: u8, level: u8) -> Option<(Option<u8>, Option<bool>)> {
     match kind {
         0 => None,
@@ -31,8 +48,11 @@ pub fn read(hid: &[DeviceReading]) -> Vec<DeviceReading> {
     use windows::System::Power::BatteryStatus;
     let mut out = Vec::new();
     let mut legacy_receiver_reported = false;
+    let mut any = false;
     if let Ok(controllers) = RawGameController::RawGameControllers() {
-        for i in 0..controllers.Size().unwrap_or(0) {
+        let count = controllers.Size().unwrap_or(0);
+        any = count > 0;
+        for i in 0..count {
             let Ok(controller) = controllers.GetAt(i) else {
                 continue;
             };
@@ -84,18 +104,16 @@ pub fn read(hid: &[DeviceReading]) -> Vec<DeviceReading> {
             if hid.iter().any(|d| d.id.eq_ignore_ascii_case(&id)) {
                 continue;
             }
-            let placeholder = vendor == 0x045e
-                && product == 0x028e
-                && left == Some(1000)
-                && full == Some(1000)
-                && (name.to_ascii_lowercase().contains("flydigi")
-                    || name.to_ascii_lowercase().contains("vader"));
+            let placeholder = flydigi_placeholder(vendor, product, left, full, || {
+                super::hid_win::product_names(vendor, product).join(" | ")
+            });
             let battery = if placeholder {
                 None
             } else {
                 capacity(left, full)
             };
-            legacy_receiver_reported |= vendor == 0x045e && product == 0x0719 && battery.is_some();
+            // The receiver is listed here, with or without a level: XInput would list its pads a second time.
+            legacy_receiver_reported |= vendor == 0x045e && product == 0x0719;
             out.push(DeviceReading {
                 key: format!("gip:{id}"),
                 id: format!("gip:{id}"),
@@ -104,12 +122,14 @@ pub fn read(hid: &[DeviceReading]) -> Vec<DeviceReading> {
                 connected: true,
                 battery,
                 charging: Some(status == BatteryStatus::Charging),
+                hardware: Some((vendor, product)),
                 ..Default::default()
             });
         }
     }
-    // Wired charge cables and legacy Xbox 360 receiver slots expose no battery on RawGameController.
-    if !legacy_receiver_reported {
+    // Wired charge cables and legacy Xbox 360 receiver slots expose no battery on RawGameController. Asked only while some
+    // controller is there: XInput on empty slots is slow.
+    if any && !legacy_receiver_reported {
         out.extend(receiver360());
     }
     out
@@ -204,5 +224,17 @@ mod tests {
         assert_eq!(xinput_level(2, 1), Some((Some(40), Some(false))));
         assert_eq!(xinput_level(1, 0), Some((None, Some(true))));
         assert_eq!(xinput_level(0, 0), None);
+    }
+
+    #[test]
+    fn flydigi_placeholder_is_told_by_ids_or_hid_name() {
+        let no_name = || -> String { panic!("asked for a HID name it does not need") };
+        assert!(flydigi_placeholder(0x37d7, 0x2401, Some(1000), Some(1000), no_name));
+        assert!(!flydigi_placeholder(0x37d7, 0x2401, Some(900), Some(1000), no_name));
+        assert!(!flydigi_placeholder(0x045e, 0x0b13, Some(1000), Some(1000), no_name));
+        // Windows names it "Xbox 360 Controller for Windows"; the HID collection names its maker.
+        assert!(flydigi_placeholder(0x045e, 0x028e, Some(1000), Some(1000), || "Flydigi VADER4 Pro".into()));
+        assert!(!flydigi_placeholder(0x045e, 0x028e, Some(1000), Some(1000), || "Controller (XBOX 360 For Windows)".into()));
+        assert!(!flydigi_placeholder(0x045e, 0x028e, Some(1000), Some(1000), String::new));
     }
 }

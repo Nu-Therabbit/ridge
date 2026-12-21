@@ -79,18 +79,23 @@ export interface BtDevice {
   parts?: { part: "left" | "right" | "case"; battery: number | null; charging: boolean }[];
 }
 
-/** Apple earbuds have a single Bluetooth identity with several independently reported batteries. */
+/** Apple earbuds have a single Bluetooth identity with several independently reported batteries. With only the case heard, the
+ * device keeps its own row and level beside it. */
 export function btPartRows(list: readonly BtDevice[]): BtDevice[] {
-  return list.flatMap((d) => !d.parts?.length ? [d] : d.parts.map((p) => ({
-    ...d,
-    id: `${d.id}:${p.part}`,
-    name: `${d.name} · ${p.part === "left" ? "Left" : p.part === "right" ? "Right" : "Case"}`,
-    battery: p.battery,
-    charging: p.charging,
-    timeLeftMins: null,
-    timeToFullMins: null,
-    parts: undefined,
-  })));
+  return list.flatMap((d) => {
+    if (!d.parts?.length) return [d];
+    const rows = d.parts.map((p) => ({
+      ...d,
+      id: `${d.id}:${p.part}`,
+      name: `${d.name} · ${p.part === "left" ? "Left" : p.part === "right" ? "Right" : "Case"}`,
+      battery: p.battery,
+      charging: p.charging,
+      timeLeftMins: null,
+      timeToFullMins: null,
+      parts: undefined,
+    }));
+    return d.parts.some((p) => p.part !== "case") ? rows : [{ ...d, parts: undefined }, ...rows];
+  });
 }
 
 /** What the Bluetooth page shows in place of its rows, or "list" when it lists them. */

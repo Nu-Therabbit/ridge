@@ -9,7 +9,9 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
 };
 #[cfg(windows)]
-use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPROPTYPE, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID};
+use windows::Win32::Devices::Properties::{
+    DEVPKEY_Device_ContainerId, DEVPKEY_Device_HardwareIds, DEVPROPTYPE, DEVPROP_TYPE_BYTE, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING_LIST,
+};
 #[cfg(windows)]
 use windows::Win32::Foundation::DEVPROPKEY;
 
@@ -55,6 +57,36 @@ pub fn bytes_to_guid(bytes: [u8; 16]) -> GUID {
 /// without waking or scanning the Bluetooth radio.
 #[cfg(windows)]
 pub fn read_devnode_battery(address: &str, container: Option<[u8; 16]>) -> Option<DevNodeBattery> {
+    device_nodes(address, container, |node| {
+        let raw = unsafe { node_prop::<u8>(node, &DEVPKEY_BLUETOOTH_BATTERY, DEVPROP_TYPE_BYTE) }?;
+        parse_devnode_level(raw).map(|level| DevNodeBattery { level, charging: None })
+    })
+}
+
+/// The vendor and product ids a paired device's nodes carry in their hardware ids (`..._VID&0002045e_PID&0b13`).
+#[cfg(windows)]
+pub fn read_devnode_hardware(address: &str, container: Option<[u8; 16]>) -> Option<(u16, u16)> {
+    device_nodes(address, container, |node| unsafe {
+        let mut kind = DEVPROPTYPE(0);
+        let mut size = 0u32;
+        let _ = CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_HardwareIds, &mut kind, None, &mut size, 0);
+        if size == 0 || size > 64 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        if CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_HardwareIds, &mut kind, Some(buf.as_mut_ptr().cast()), &mut size, 0) != CR_SUCCESS
+            || kind != DEVPROP_TYPE_STRING_LIST
+        {
+            return None;
+        }
+        buf.split(|&c| c == 0).find_map(|id| hardware_from_id(&String::from_utf16_lossy(id)))
+    })
+}
+
+/// The first answer `read` gives for one of the present Bluetooth device nodes that name the device's address or share its
+/// container.
+#[cfg(windows)]
+fn device_nodes<T>(address: &str, container: Option<[u8; 16]>, mut read: impl FnMut(u32) -> Option<T>) -> Option<T> {
     let mac = normalize_mac(address).unwrap_or_default();
     let container_guid = container.map(bytes_to_guid);
     let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
@@ -78,15 +110,27 @@ pub fn read_devnode_battery(address: &str, container: Option<[u8; 16]>) -> Optio
                 if !by_address && (container_guid.is_none() || node_prop::<GUID>(node, &DEVPKEY_Device_ContainerId, DEVPROP_TYPE_GUID) != container_guid) {
                     continue;
                 }
-                if let Some(raw) = node_prop::<u8>(node, &DEVPKEY_BLUETOOTH_BATTERY, DEVPROP_TYPE_BYTE) {
-                    if let Some(level) = parse_devnode_level(raw) {
-                        return Some(DevNodeBattery { level, charging: None });
-                    }
+                if let Some(found) = read(node) {
+                    return Some(found);
                 }
             }
         }
     }
     None
+}
+
+/// The ids in one hardware id: `vid&0002045e_pid&0b13` (Bluetooth, the last four digits are the vendor) or `vid_045e&pid_0b13`.
+pub fn hardware_from_id(id: &str) -> Option<(u16, u16)> {
+    let lower = id.to_ascii_lowercase();
+    let at = lower.find("vid&").or_else(|| lower.find("vid_"))?;
+    let vendor: String = lower[at + 4..].chars().take_while(char::is_ascii_hexdigit).collect();
+    let rest = &lower[at + 4 + vendor.len()..];
+    let at = rest.find("pid&").or_else(|| rest.find("pid_"))?;
+    let product: String = rest[at + 4..].chars().take_while(char::is_ascii_hexdigit).collect();
+    if vendor.len() < 4 || product.len() < 4 {
+        return None;
+    }
+    Some((u16::from_str_radix(&vendor[vendor.len() - 4..], 16).ok()?, u16::from_str_radix(&product[..4], 16).ok()?))
 }
 
 #[cfg(windows)]
@@ -109,6 +153,16 @@ mod tests {
         assert_eq!(normalize_mac("invalid"), None);
         assert_eq!(parse_bluetooth_address("c0:e5:79:36:e7:c6"), Some(0xC0E5_7936_E7C6));
         assert_eq!(parse_bluetooth_address(""), None);
+    }
+
+    #[test]
+    fn hardware_ids_give_vendor_and_product() {
+        assert_eq!(hardware_from_id("BTHENUM\\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002045e_PID&0b13"), Some((0x045e, 0x0b13)));
+        assert_eq!(hardware_from_id("BTHENUM\\{0000110b-0000-1000-8000-00805f9b34fb}_VID&0001004c_PID&2014"), Some((0x004c, 0x2014)));
+        assert_eq!(hardware_from_id("BTHLEDevice\\{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&02045e_PID&0b13_REV&0509"), Some((0x045e, 0x0b13)));
+        assert_eq!(hardware_from_id("HID\\VID_045E&PID_028E&IG_00"), Some((0x045e, 0x028e)));
+        assert_eq!(hardware_from_id("BTHENUM\\Dev_AABBCCDDEEFF"), None);
+        assert_eq!(hardware_from_id("VID&02_PID&0b13"), None);
     }
 
     #[test]

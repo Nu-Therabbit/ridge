@@ -1,5 +1,6 @@
 //! Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), v1.4.2 commit 8a7ba429.
-//! src/BrimDeck.Core/DeviceProtocols.cs (PlayStation, Pushes), and Brands/{Betop,EightBitDo,Flydigi,GameSir,NvidiaShield}.cs.
+//! src/BrimDeck.Core/DeviceProtocols.cs (PlayStation, Pushes), src/BrimDeck/Native/HidBatteries.cs (ReadPlayStation), and
+//! src/BrimDeck.Core/Brands/{Betop,EightBitDo,Flydigi,GameSir,NvidiaShield}.cs.
 //! Copyright the BrimDeck authors; modified for Ridge.
 
 use std::time::Duration;
@@ -367,8 +368,15 @@ fn read(c: &HidCollectionInfo, io: &dyn HidIo) -> Option<Level> {
     }
 }
 
+/// How long a controller that stops answering keeps its last level: longer than the two minutes between the notice worker's
+/// reads (sysevents.rs `BT_POLL_MS`), so one missed answer (its maker's app asking on the same channel, the Steam puck's report
+/// falling outside the listening window) neither hides it nor announces a disconnect and a connect.
+const KEEP_SILENT: Duration = Duration::from_secs(300);
+
 pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) {
     let mut done = std::collections::HashSet::new();
+    // Collections that share a key are one device: the first silent one keeps its reading, the others must not replace it.
+    let mut silenced = std::collections::HashSet::new();
     for c in collections.iter().filter(|c| candidate(c)) {
         let steam = c.vendor_id == 0x28de;
         let key = if steam {
@@ -381,7 +389,9 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
         }
         let source = format!("controller:{key}");
         let Some((level, charging)) = read(c, io) else {
-            pass.silent(source, c, Some(Duration::from_secs(60)));
+            if silenced.insert(key) {
+                pass.silent(source, c, Some(KEEP_SILENT));
+            }
             continue;
         };
         done.insert(key.clone());
