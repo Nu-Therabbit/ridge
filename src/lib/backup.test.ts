@@ -236,7 +236,7 @@ function richBackupPayload(app: "Crest" | "Ridge") {
           water: { goal: 2000 },
         },
         updates: { auto: true, count: true },
-        translate: { target: "en", provider: true },
+        translate: { target: "en", provider: true, deepl: true },
         customProviders: {
           p2: {
             name: "Second",
@@ -370,7 +370,7 @@ test("importing a Crest backup drops removed modules/plugins, turns off Windows-
   assert.deepEqual(settings.behavior.textSizes, { notes: 110 });
   assert.deepEqual(settings.productivity, { reminderSound: true });
   assert.deepEqual(settings.updates, { auto: true });
-  assert.deepEqual(settings.translate, { target: "en" });
+  assert.deepEqual(settings.translate, { target: "en", deepl: false }, "a restore never turns DeepL on");
   assert.deepEqual(settings.customProviders, {
     p2: {
       name: "Second",
