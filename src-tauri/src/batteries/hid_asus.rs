@@ -893,7 +893,8 @@ const OMNI_MODELS: &[Model] = &[
         buds: false,
     },
 ];
-const PAIRS: &[(u16, u16)] = &[
+/// Each receiver and its mouse's cable (BrimDeck's Asus.Pairs).
+pub(super) const PAIRS: &[(u16, u16)] = &[
     (0x18E5, 0x18E3),
     (0x1960, 0x195E),
     (0x1A59, 0x1A57),
@@ -1133,9 +1134,16 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             poll_omni(&cols, io, pass, &device);
             continue;
         }
+        let source = format!("asus:{device}");
+        // A device on several collections is one device: told silent once, after none of them answered, so the first
+        // silent collection's remembered level is not replaced by the next one's empty entry.
+        let mut silent_on = None;
+        let mut answered = false;
         for col in cols {
-            let source = format!("asus:{device}");
-            if pass.reuse_if_idle(io, &source, col) { break; }
+            if pass.reuse_if_idle(io, &source, col) {
+                answered = true;
+                break;
+            }
             let (name, category, answer, product) = if matches!(col.product_id, 0x18d6 | 0x18d7)
                 && vendor_page(col.usage_page)
                 && col.feature_len >= 64
@@ -1167,8 +1175,9 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                 )
             };
             if let Some((percent, charging)) = answer {
+                answered = true;
                 pass.answered(
-                    source,
+                    source.clone(),
                     col,
                     Found {
                         key: col.key_for_product(product),
@@ -1181,6 +1190,9 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                 );
                 break;
             }
+            silent_on.get_or_insert(col);
+        }
+        if let (false, Some(col)) = (answered, silent_on) {
             pass.silent(source, col, None);
         }
     }

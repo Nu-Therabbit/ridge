@@ -2498,21 +2498,7 @@ fn mchose_protocols(c: &HidCollectionInfo) -> Vec<Protocol> {
         c.feature_len,
         c.output_len,
     );
-    if matches!(
-        p,
-        0x1012
-            | 0x6008
-            | 0x1017
-            | 0x2024
-            | 0x2026
-            | 0x200f
-            | 0x2010
-            | 0x2016
-            | 0x2022
-            | 0x3034
-            | 0x303d
-    ) || n.contains("boot")
-    {
+    if p == 0x1012 || p == 0x6008 || MCHOSE_UPDATE.contains(&p) || n.contains("boot") {
         return vec![];
     }
     let output = |id| c.output_ids.contains(&id);
@@ -3492,6 +3478,99 @@ fn fallback(c: &HidCollectionInfo, protocol: Protocol) -> &'static str {
     }
 }
 
+/// MCHOSE ids in firmware-update mode, never sent to whatever their collections (BrimDeck's MchoseUpdateProducts).
+const MCHOSE_UPDATE: &[u16] = &[
+    0x1017, 0x2024, 0x2026, 0x200f, 0x2010, 0x2019, 0x201f, 0x2022, 0x3009, 0x300b, 0x3014, 0x3027, 0x3029, 0x3034, 0x303d, 0x301f,
+];
+
+/// A receiver and the same mouse on its cable, where the receiver reports the mouse asleep while the cable reads it: the
+/// receiver's entry is left out when its cable read the mouse in the same pass (BrimDeck's Dongles.Twins).
+pub(super) fn twins(receiver: &HidCollectionInfo, cable: &HidCollectionInfo) -> bool {
+    if !receiver.serial.is_empty() && !cable.serial.is_empty() && receiver.serial != cable.serial {
+        return false;
+    }
+    let r = (receiver.vendor_id, receiver.product_id);
+    let c = (cable.vendor_id, cable.product_id);
+    if F83_MODELS
+        .iter()
+        .any(|m| m.receiver >= 0 && r == (m.vendor, m.receiver as u16) && c == (m.vendor, m.product))
+    {
+        return true;
+    }
+    // WLmouse's cables behind its 1K receiver and its 8K one (373E:0065).
+    if (r == (0x36A7, 0xA882) || r == (0x373E, 0x0065))
+        && F83_MODELS.iter().any(|m| m.vendor == 0x36A7 && m.cable && c == (m.vendor, m.product))
+    {
+        return true;
+    }
+    if r.0 == c.0
+        && ((r.0 == 0x0B05 && super::hid_asus::PAIRS.contains(&(r.1, c.1)))
+            || (r.0 == 0x1038 && STEELSERIES_MICE.contains(&(r.1, c.1)))
+            || (r.0 == 0x38A6 && AULA_TWINS.contains(&(r.1, c.1))))
+    {
+        return true;
+    }
+    TWIN_PAIRS.contains(&(r, c))
+}
+
+/// BrimDeck's SteelSeriesMice.Pairs.
+const STEELSERIES_MICE: &[(u16, u16)] = &[
+    (0x1838, 0x183A), (0x1878, 0x187A), (0x1852, 0x1854), (0x185C, 0x185E), (0x1860, 0x1862), (0x1858, 0x185A), (0x1874, 0x1876),
+    (0x1840, 0x1842), (0x1848, 0x184A),
+];
+
+/// BrimDeck's AulaMice.Twins: each model's receiver and cable (Brands/Aula.cs Models, those with a receiver).
+const AULA_TWINS: &[(u16, u16)] = &[
+    (0x28F9, 0x28F7), (0x28FD, 0x28FB), (0x28FD, 0x2F1E), (0x28E9, 0x2EE0), (0x28F9, 0x28E7), (0x28F9, 0x28FF), (0x28F9, 0x2F20),
+    (0x28F9, 0x28E8), (0x28F9, 0x2F08), (0x28F9, 0x2F0C), (0x28F9, 0x2F0A), (0x28F9, 0x2F0E), (0x28F9, 0x2F14), (0x28F9, 0x2F18),
+    (0x28F9, 0x2EF8), (0x28F9, 0x2EFA), (0x28F9, 0x2EF2), (0x28F9, 0x2EEE), (0x28F9, 0x2EFC), (0x28F9, 0x2EFE), (0x28F9, 0x2EF4),
+    (0x28F9, 0x2EF6), (0x28F9, 0x2EEC), (0x28F9, 0x2F12), (0x28F9, 0x2EF0), (0x28F9, 0x2F16), (0x2EE4, 0x2EE2), (0x2EE4, 0x2EE6),
+    (0x2EE4, 0x2EE8), (0x2EE4, 0x2EEA), (0x2F04, 0x2F00), (0x2F04, 0x2F02), (0x28F9, 0x2F06), (0x28F9, 0x28EA),
+];
+
+/// The rest of BrimDeck's Dongles.Twins, as (receiver, cable) by vendor and product.
+const TWIN_PAIRS: &[((u16, u16), (u16, u16))] = &[
+    // MCHOSE A5 Pro Max.
+    ((0x2023, 0xF013), (0x2023, 0xF019)),
+    ((0x2023, 0xF015), (0x2023, 0xF019)),
+    // Ninjutso (Nordic ids).
+    ((0x1915, 0xAE1C), (0x1915, 0xAE11)), ((0x1915, 0xAE1C), (0x1915, 0xAE12)), ((0x1915, 0xAE1C), (0x1915, 0xAE13)),
+    ((0x1915, 0xAE1C), (0x1915, 0xAE14)), ((0x1915, 0xAE1C), (0x1915, 0xAE15)), ((0x1915, 0xAE1C), (0x1915, 0xAE16)),
+    ((0x1915, 0xAE8A), (0x1915, 0xAE11)), ((0x1915, 0xAE8A), (0x1915, 0xAE12)), ((0x1915, 0xAE8A), (0x1915, 0xAE13)),
+    ((0x1915, 0xAE8A), (0x1915, 0xAE14)), ((0x1915, 0xAE8A), (0x1915, 0xAE15)), ((0x1915, 0xAE8A), (0x1915, 0xAE16)),
+    ((0x1915, 0xAE8C), (0x1915, 0xAE11)), ((0x1915, 0xAE8C), (0x1915, 0xAE12)), ((0x1915, 0xAE8C), (0x1915, 0xAE13)),
+    ((0x1915, 0xAE8C), (0x1915, 0xAE14)), ((0x1915, 0xAE8C), (0x1915, 0xAE15)), ((0x1915, 0xAE8C), (0x1915, 0xAE16)),
+    // Sprime (Nordic ids).
+    ((0x1915, 0xAC1C), (0x1915, 0xAC11)), ((0x1915, 0xAC1C), (0x1915, 0xAC12)), ((0x1915, 0xAC1C), (0x1915, 0xAC13)),
+    ((0x1915, 0xAD8C), (0x1915, 0xAC11)), ((0x1915, 0xAD8C), (0x1915, 0xAC12)), ((0x1915, 0xAD8C), (0x1915, 0xAC13)),
+    // Ninjutso's own (Brands/Ninjutso.cs Pairs).
+    ((0x093A, 0xEB02), (0x093A, 0xE010)), ((0x093A, 0xEB01), (0x093A, 0xE020)), ((0x093A, 0xEB01), (0x093A, 0xEA01)),
+    ((0x093A, 0xEB03), (0x093A, 0xE021)),
+    // iRocks M31R (CompxSplit).
+    ((0x14A5, 0xC009), (0x14A5, 0xC010)),
+    // NZXT.
+    ((0x1E71, 0x2101), (0x1E71, 0x2129)),
+    // ATK A9 Air+ and EWEADN (myfinder-device-battery's diagnostics, facts only).
+    ((0x373B, 0x1278), (0x373B, 0x1293)),
+    ((0x089D, 0x062F), (0x088D, 0x062E)),
+    // WLmouse Beast X 8K.
+    ((0x36A7, 0xA887), (0x36A7, 0xA884)),
+    // LAMZU secondary 1K/shared receivers and the Maya X V2 cross-vendor pair.
+    ((0x37B0, 0x000B), (0x37B0, 0x0005)), ((0x37B0, 0x000D), (0x37B0, 0x0007)), ((0x37B0, 0x000F), (0x37B0, 0x0009)),
+    ((0x37B0, 0x0013), (0x37B0, 0x0011)), ((0x37B0, 0x0019), (0x37B0, 0x0017)), ((0x37B0, 0x002B), (0x37B0, 0x0028)),
+    ((0x37B0, 0x0032), (0x37B0, 0x0040)),
+    ((0x373E, 0x001D), (0x373E, 0x001C)),
+    ((0x373E, 0x0016), (0x37B0, 0x001F)),
+    // Xiberia / CROCIRIS.
+    ((0x36F9, 0xAA20), (0x36F9, 0xAA10)), ((0x36F9, 0xAA20), (0x36F9, 0xAA23)), ((0x36F9, 0xAA20), (0x36F9, 0xAA25)),
+    ((0x36F9, 0xAA22), (0x36F9, 0xAA21)), ((0x36F9, 0xAA22), (0x36F9, 0xAA27)), ((0x36F9, 0xAA22), (0x36F9, 0xAA28)),
+    ((0x36F9, 0xAA06), (0x36F9, 0xAA05)), ((0x36F9, 0xAA09), (0x36F9, 0xAA05)), ((0x36F9, 0xAA06), (0x36F9, 0xAA02)),
+    ((0x36F9, 0xAA09), (0x36F9, 0xAA02)), ((0x36F9, 0xAA06), (0x36F9, 0xAA03)), ((0x36F9, 0xAA09), (0x36F9, 0xAA03)),
+    ((0x36F9, 0xAA04), (0x36F9, 0xAA02)), ((0x36F9, 0xAA04), (0x36F9, 0xAA03)),
+    ((0x3554, 0x1112), (0x3554, 0x1111)),
+    ((0x3554, 0xFB1E), (0x3554, 0xFB1D)),
+];
+
 /// Explicit receiver/cable pairs in BrimDeck's Dongles.CableWins catalog.
 pub(super) fn cable_wins(
     receiver: &HidCollectionInfo,
@@ -3600,6 +3679,43 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
 mod tests {
     use super::super::hid::fake::{collection, FakeHid, Sent};
     use super::*;
+
+    #[test]
+    fn a_receiver_whose_cable_reads_the_same_mouse_is_its_twin() {
+        let twin = |r: (u16, u16), c: (u16, u16)| {
+            twins(&collection(r.0, r.1, 1, 0xFF00, 1, 1), &collection(c.0, c.1, 1, 0xFF00, 1, 2))
+        };
+        // From the F83 table, the explicit pairs, and each brand's own list.
+        let f83 = F83_MODELS.iter().find(|m| m.receiver >= 0).unwrap();
+        assert!(twin((f83.vendor, f83.receiver as u16), (f83.vendor, f83.product)));
+        assert!(twin((0x373B, 0x1278), (0x373B, 0x1293)));
+        assert!(twin((0x089D, 0x062F), (0x088D, 0x062E)));
+        assert!(twin((0x1915, 0xAE8C), (0x1915, 0xAE16)));
+        assert!(twin((0x0B05, 0x18E5), (0x0B05, 0x18E3)));
+        assert!(twin((0x1038, 0x1838), (0x1038, 0x183A)));
+        assert!(twin((0x38A6, 0x2EE4), (0x38A6, 0x2EE2)));
+        // Not the other way round, nor a cable of another model.
+        assert!(!twin((0x373B, 0x1293), (0x373B, 0x1278)));
+        assert!(!twin((0x1915, 0xAE8C), (0x1915, 0xAC11)));
+        // Two mice whose serial numbers differ are not one.
+        let mut receiver = collection(0x373B, 0x1278, 1, 0xFF00, 1, 1);
+        let mut cable = collection(0x373B, 0x1293, 1, 0xFF00, 1, 2);
+        receiver.serial = "a".into();
+        cable.serial = "b".into();
+        assert!(!twins(&receiver, &cable));
+    }
+
+    #[test]
+    fn mchose_ids_in_firmware_update_mode_are_sent_nothing() {
+        for &product in MCHOSE_UPDATE {
+            let mut col = collection(0x3837, product, 1, 0xFF01, 1, 1);
+            col.output_ids = [0x55, 0x00, 0x04, 0x4d].into_iter().collect();
+            col.feature_len = 64;
+            col.output_len = 64;
+            assert!(mchose_protocols(&col).is_empty(), "{product:04X}");
+            assert!(protocols(&col).is_empty(), "{product:04X}");
+        }
+    }
 
     #[test]
     fn known_cable_twins_do_not_hide_different_serial_numbers() {

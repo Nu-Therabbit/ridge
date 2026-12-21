@@ -514,8 +514,13 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
     }).collect();
     out.retain(|(_, reading)| {
         let Some(receiver) = collections.iter().find(|c| c.path == reading.id) else { return true };
+        // A twin gives way only while it does not answer: one that does may be another mouse of the same model.
+        let asleep = memory.sources.values().any(|entry| {
+            entry.silent && entry.reading.as_ref().is_some_and(|cached| cached.key == reading.key && cached.id == reading.id)
+        });
         !fresh_cables.iter().any(|(cable, charging)| {
-            receiver.path != cable.path && hid_dongles::cable_wins(receiver, cable, *charging)
+            receiver.path != cable.path
+                && (hid_dongles::cable_wins(receiver, cable, *charging) || asleep && hid_dongles::twins(receiver, cable))
         })
     });
     let readings = merge(out);
@@ -602,11 +607,16 @@ pub(crate) mod fake {
         pub usage_offsets: HashMap<u16, usize>,
         pub running_processes: HashSet<String>,
         pub idle_devices: HashSet<String>,
+        /// A path whose answers arrive on another collection's input, by both paths.
+        pub answers_on: HashMap<String, String>,
+        inbox: RefCell<HashMap<String, VecDeque<Vec<u8>>>>,
+        /// What a virtual serial port answers.
+        pub serial_reply: Option<Vec<u8>>,
     }
 
     impl FakeHid {
         pub fn new(collections: Vec<HidCollectionInfo>, respond: impl FnMut(&str, &Sent) -> Vec<Vec<u8>> + 'static) -> Self {
-            Self { collections, respond: RefCell::new(Box::new(respond)), sent: RefCell::default(), usage_offsets: HashMap::new(), running_processes: HashSet::new(), idle_devices: HashSet::new() }
+            Self { collections, respond: RefCell::new(Box::new(respond)), sent: RefCell::default(), usage_offsets: HashMap::new(), running_processes: HashSet::new(), idle_devices: HashSet::new(), answers_on: HashMap::new(), inbox: RefCell::default(), serial_reply: None }
         }
 
         pub fn read(&self) -> Vec<DeviceReading> {
@@ -638,18 +648,34 @@ pub(crate) mod fake {
         last_set: Vec<u8>,
     }
 
+    impl FakeChannel<'_> {
+        fn deliver(&mut self, path: &str, sent: Sent) {
+            let replies = self.io.send(path, sent);
+            match self.io.answers_on.get(path) {
+                Some(other) => self.io.inbox.borrow_mut().entry(other.clone()).or_default().extend(replies),
+                None => self.queue.extend(replies),
+            }
+        }
+    }
+
     impl HidChannel for FakeChannel<'_> {
         fn flush(&mut self) {
             self.queue.clear();
+            for path in &self.paths {
+                self.io.inbox.borrow_mut().remove(path);
+            }
         }
         fn write(&mut self, index: usize, data: &[u8]) -> bool {
             let Some(path) = self.paths.get(index) else { return false };
-            let replies = self.io.send(path, Sent::Write(data.to_vec()));
-            self.queue.extend(replies);
+            let path = path.clone();
+            self.deliver(&path, Sent::Write(data.to_vec()));
             true
         }
         fn read(&mut self, _timeout: Duration) -> Option<Vec<u8>> {
-            self.queue.pop_front()
+            self.queue.pop_front().or_else(|| {
+                let mut inbox = self.io.inbox.borrow_mut();
+                self.paths.iter().find_map(|path| inbox.get_mut(path)?.pop_front())
+            })
         }
         fn get_feature(&mut self, report_id: u8, _len: usize) -> Option<Vec<u8>> {
             let sent = Sent::GetFeature { id: report_id, after: self.last_set.clone() };
@@ -657,7 +683,8 @@ pub(crate) mod fake {
         }
         fn set_feature(&mut self, data: &[u8]) -> bool {
             self.last_set = data.to_vec();
-            self.queue.extend(self.io.send(&self.paths[0], Sent::SetFeature(data.to_vec())));
+            let path = self.paths[0].clone();
+            self.deliver(&path, Sent::SetFeature(data.to_vec()));
             true
         }
         fn get_input(&mut self, report_id: u8, _len: usize) -> Option<Vec<u8>> {
@@ -689,6 +716,9 @@ pub(crate) mod fake {
         }
         fn used_since(&self, collection: &HidCollectionInfo, _kind: DeviceKind, _asked_at: Instant) -> bool {
             !self.idle_devices.contains(&collection.device_id())
+        }
+        fn serial_exchange(&self, _collection: &HidCollectionInfo, _request: super::super::hid_serial::SerialRequest) -> Option<Vec<u8>> {
+            self.serial_reply.clone()
         }
         fn sleep(&self, _duration: Duration) {}
     }
@@ -759,6 +789,32 @@ mod tests {
         let used = aerox(Some(vec![0, 0xD2, 10]));
         assert_eq!(read_all_hid(&used, &mut memory)[0].battery, Some(45));
         assert_eq!(used.writes().len(), 1);
+    }
+
+    #[test]
+    fn a_receiver_gives_way_to_its_cable_only_while_it_is_silent() {
+        let pair = |receiver_answers: bool| {
+            let mut receiver = collection(0x1038, 0x1838, 3, 0xFFC0, 1, 1);
+            let mut cable = collection(0x1038, 0x183A, 3, 0xFFC0, 1, 2);
+            receiver.output_len = 65;
+            cable.output_len = 65;
+            FakeHid::new(vec![receiver, cable], move |path, sent| match sent {
+                Sent::Write(_) if path.contains("pid_183a") => vec![vec![0, 0x92, 0x80 | 15]],
+                Sent::Write(_) if receiver_answers => vec![vec![0, 0xD2, 11]],
+                _ => Vec::new(),
+            })
+        };
+        let levels = |readings: Vec<DeviceReading>| {
+            let mut levels: Vec<_> = readings.iter().map(|r| r.battery).collect();
+            levels.sort();
+            levels
+        };
+        let mut memory = HidMemory::default();
+        // Both answer: two mice.
+        assert_eq!(levels(read_all_hid(&pair(true), &mut memory)), [Some(50), Some(70)]);
+        // The receiver fell silent: its mouse is the one on the cable.
+        assert_eq!(levels(read_all_hid(&pair(false), &mut memory)), [Some(70)]);
+        assert_eq!(levels(read_all_hid(&pair(true), &mut memory)), [Some(50), Some(70)]);
     }
 
     #[test]

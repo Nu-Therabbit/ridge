@@ -1339,7 +1339,9 @@ fn other_family(c: &HidCollectionInfo) -> Option<Family> {
             ));
         }
     }
-    special_family(c).or_else(|| sonix_family(c))
+    special_family(c)
+        .or_else(|| sonix_family(c))
+        .or_else(|| rongyuan_family(c))
 }
 
 fn bytech_request(id: u8) -> Vec<u8> {
@@ -1517,6 +1519,168 @@ fn sonix_family(c: &HidCollectionInfo) -> Option<Family> {
         },
         ways,
     ))
+}
+
+/// RongyuanStatus.cs: the vendor and product pairs of the 2.4 GHz receivers shared by many makers.
+const RONGYUAN_SHARED: &[(u16, &[u16])] = &[
+    (
+        0x3151,
+        &[
+            0x4014, 0x4017, 0x4021, 0x4027, 0x4038, 0x5006, 0x5007, 0x5008, 0x5020, 0x5037, 0x503D,
+            0x503F, 0x5040, 0x5042, 0x5045, 0x504B, 0x504E, 0x5050, 0x5052, 0x505A, 0x5072,
+        ],
+    ),
+    (0x391D, &[0x1A0E, 0x1A34, 0x2017]),
+    (
+        0x39AB,
+        &[
+            0x7000, 0x7003, 0x7004, 0x7005, 0x7006, 0x7007, 0x7008, 0x7009, 0x9019,
+        ],
+    ),
+    (
+        0x342D,
+        &[
+            0xE3E0, 0xE3E1, 0xE3E2, 0xE3E6, 0xE3E7, 0xE3E8, 0xE3F5, 0xE3F6, 0xE3F7, 0xE3FB, 0xE3FC,
+            0xE3FD,
+        ],
+    ),
+    (
+        0x374A,
+        &[
+            0xA205, 0xA217, 0xA220, 0xA223, 0xA226, 0xA229, 0xA234, 0xA237, 0xA251, 0xA263, 0xA268,
+            0xA311, 0xA314, 0xA319, 0xA322, 0xA329, 0xA355, 0xA364,
+        ],
+    ),
+    (0x38EE, &[0x0000, 0x0002, 0x0004, 0x0039]),
+    (0x347A, &[0xA302, 0xA305]),
+    (0x379A, &[0x1804, 0x1807]),
+    (0x25AA, &[0x2008, 0x4008, 0x4018]),
+    (0x0DB0, &[0x197E, 0x8E9A]),
+    (0x145F, &[0x0376, 0x038D, 0x03B5, 0x03B6]),
+    (0x14A5, &[0xC045]),
+    (0x046A, &[0x012F]),
+];
+
+/// Keyboards and mice on Rongyuan's receivers, asked with the status query 0xF7 on their configuration collection alone.
+/// The ids are the chip maker's, shared with other products, so only the listed pairs are asked.
+fn rongyuan_family(c: &HidCollectionInfo) -> Option<Family> {
+    use Transport::*;
+    let id = (c.vendor_id, c.product_id);
+    if (c.usage_page, c.usage, c.feature_len) != (0xFFFF, 2, 65) {
+        return None;
+    }
+    // The flags: asked with Rongyuan's checksum, and with it again after the bare query.
+    let (name, summed, fallback) = match id {
+        (0x3151, 0x4011) => ("AJAZZ 2.4G keyboard receiver", true, false),
+        (0x3151, 0x502B) => ("CAROTMAS Mars68", true, false),
+        (0x38A9, 0x0002) => ("FL·ESPORTS 2.4G receiver", false, true),
+        (0x3151, 0x5026) => ("MonsGeek FUN60 Pro", false, false),
+        (0x3151, 0x5038) => ("MonsGeek M2 V5 HE", false, false),
+        (0x391D, 0x2A05) => ("VGN Neon75 Air", true, false),
+        (0x391D, 0x2A07) => ("VGN Neon75 Turbo", true, false),
+        (0x3151, 0x5055) => ("VGN Neon75 Extreme", true, false),
+        (0x391D, 0x1A04) => ("VGN Dragonfly3 Pro Max", true, false),
+        (0x391D, 0x1A08) => ("VGN Dragonfly Y2 V2 Pro Max", true, false),
+        (0x391D, 0x1A13) => ("VGN Dragonfly F1 V2 Pro Max", true, false),
+        (0x391D, 0x1A25) => ("VGN Dragonfly 3 Ultra", true, false),
+        (0x391D, 0x1A2B) => ("VGN Dragonfly F1 V5 Ultra", true, false),
+        (0x391D, 0x1A41) => ("VGN Dragonfly F2 V2 Ultra", true, false),
+        _ if RONGYUAN_SHARED
+            .iter()
+            .any(|(vendor, products)| *vendor == id.0 && products.contains(&id.1)) =>
+        {
+            ("2.4G receiver", false, id != (0x3151, 0x5007))
+        }
+        _ => return None,
+    };
+    // VGN HUB's "ryMs" receivers: one read, 60 ms after the query, and all but 1A04 on interface 1 alone.
+    if id.0 == 0x391D && [0x1A04, 0x1A08, 0x1A13, 0x1A25, 0x1A2B, 0x1A41].contains(&id.1) {
+        if id.1 != 0x1A04 && c.interface() != Some(1) {
+            return None;
+        }
+        return Some(mouse(
+            name,
+            vec![Way::new(Feature, rongyuan_request(summed), vgn_ryms)
+                .gap(60)
+                .feature_len(65)
+                .attempts(1)],
+        ));
+    }
+    let of_mouse = matches!(
+        id,
+        (0x391D, 0x1A0E) | (0x3151, 0x5007 | 0x5020 | 0x504B) | (0x374A, 0xA329)
+    );
+    let status = |summed| {
+        Way::new(Feature, rongyuan_request(summed), move |r| {
+            rongyuan_status(r, of_mouse)
+        })
+        .gap(100)
+        .feature_len(65)
+    };
+    let mut ways = vec![status(summed)];
+    if fallback {
+        ways.push(status(true));
+    }
+    match id {
+        // Shared by AJAZZ's AK870 (checksummed) and FL·ESPORTS keyboards (bare).
+        (0x3151, 0x4011) => ways.push(status(false)),
+        // The Veekos Shine 60's collection lists report 0x83 and not 0: its status page is got, nothing is set.
+        (0x3151, 0x5026) => ways.push(
+            Way::new(FeatureGet, vec![0x83], |r| {
+                if r.len() >= 8 && r[..2] == [0x83, 0] && r[3] == 100 && matches!(r[7], 1 | 3) {
+                    level(r[2], false)
+                } else {
+                    None
+                }
+            })
+            .feature_len(65),
+        ),
+        _ => {}
+    }
+    Some(if of_mouse {
+        mouse(name, ways)
+    } else {
+        keyboard(name, ways)
+    })
+}
+fn rongyuan_request(summed: bool) -> Vec<u8> {
+    frame(65, &[0, 0xF7, 0, 0, 0, 0, 0, 0, if summed { 8 } else { 0 }])
+}
+/// `[2]` the keyboard's percent, `[3]` the mouse's, `[4]` and `[5]` 1 while each is away, `[7]` what is paired
+/// (1 keyboard, 2 mouse, 3 both), `[9]` 1 in the radio's update state.
+fn rongyuan_status(r: &[u8], of_mouse: bool) -> Option<Reading> {
+    if r.len() < 10
+        || r[0] != 0
+        || r[1] > 1
+        || !(1..=3).contains(&r[7])
+        || r[9] == 1
+        || of_mouse && r[7] == 1
+    {
+        return None;
+    }
+    let (percent, offline) = if of_mouse || r[7] == 2 {
+        (r[3], r[5])
+    } else {
+        (r[2], r[4])
+    };
+    match offline {
+        0 => level(percent, false),
+        1 => asleep(),
+        _ => None,
+    }
+}
+fn vgn_ryms(r: &[u8]) -> Option<Reading> {
+    if r.len() < 10 || r[..2] != [0, 0] || r.iter().all(|&b| b == 0) || r[3] > 100 || r[5] > 1 {
+        return None;
+    }
+    if r[5] == 1 {
+        return asleep();
+    }
+    Some(Reading {
+        percent: Some(r[3]),
+        charging: false,
+        asleep: false,
+    })
 }
 
 pub fn takes_bluetooth_product(vendor: u16, product: u16) -> bool {

@@ -12,6 +12,8 @@ pub mod bluetooth;
 mod device_use;
 pub mod gaming;
 pub mod hid;
+#[cfg(test)]
+mod hid_brand_tests;
 pub mod hid_asus;
 pub mod hid_corsair;
 pub mod hid_controllers;
@@ -323,15 +325,24 @@ impl DeviceSeam for WinDeviceSeam {
     fn read_hid_devices(&self) -> Vec<DeviceReading> {
         static HID: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
         static CORSAIR: std::sync::LazyLock<hid::HidReadings> = std::sync::LazyLock::new(Default::default);
-        // Corsair's active receiver query can take seconds. Run its pass independently and keep the last reading
-        // while Bluetooth, BLE and other HID devices finish their own pass.
-        let corsair = CORSAIR.recent(std::time::Duration::ZERO, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Corsair));
-        let mut devices = match self.patience {
-            None => HID.read_group(&hid_win::WinHidIo, hid::HidGroup::Other),
-            Some(patience) => HID.recent(patience, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Other)),
-        };
-        devices.extend(corsair);
-        devices
+        // Corsair's active receiver query can take seconds, so it has a pass of its own. The quick panel never waits for
+        // it and takes its last reading. The notice worker waits for both passes, run side by side, so the devices connected
+        // at start are in its first list (no false Connect notice) and a change is told on the read that saw it.
+        match self.patience {
+            None => std::thread::scope(|scope| {
+                let corsair = scope.spawn(|| CORSAIR.read_group(&hid_win::WinHidIo, hid::HidGroup::Corsair));
+                let mut devices = HID.read_group(&hid_win::WinHidIo, hid::HidGroup::Other);
+                devices.extend(corsair.join().unwrap_or_default());
+                devices
+            }),
+            Some(patience) => {
+                let corsair =
+                    CORSAIR.recent(std::time::Duration::ZERO, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Corsair));
+                let mut devices = HID.recent(patience, |hid| hid.read_group(&hid_win::WinHidIo, hid::HidGroup::Other));
+                devices.extend(corsair);
+                devices
+            }
+        }
     }
 
     fn read_apple_advertisement(&self, target: &DeviceReading) -> Option<Vec<u8>> {
