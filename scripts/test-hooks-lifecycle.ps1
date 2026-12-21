@@ -319,7 +319,8 @@ try {
     Start-Ridge $a
     Wait-Until { Test-Installed $a } 'the portable copy to take the hooks over' 20
     Stop-Ridge
-    Move-Item $a $b
+    # WebView2 may hold its profile in there a moment longer.
+    Wait-Until { try { Move-Item $a $b; $true } catch { $false } } 'the folder to move' 30
     Start-Ridge $b
     Wait-Until { Test-Installed $b } 'the moved copy to update the path' 20
     Assert-Installed $b 'after the move'

@@ -986,25 +986,31 @@ pub fn startup_lifecycle(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path, codex_a
     }
     let statuses = sync_paths(fs, exe, codex);
     let prompt = pending_restore_prompt(fs, exe, data_dir);
-    if prompt.is_none() {
-        // Every agent asked about has its hooks again: nothing left to ask.
-        if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
-            match rec.state {
-                HookLifecycleState::Pending => rec.ask.clear(),
-                HookLifecycleState::Uninstalled => rec.agents.clear(),
-            }
+    if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
+        // An agent that has its hooks again needs no question; one whose config can't be read now keeps its own.
+        let asked = asked_of(&mut rec);
+        let before = asked.len();
+        asked.retain(|id| {
+            AgentId::parse(id).is_some_and(|a| matches!(status_for(fs, exe, a, codex).state, HookState::NotInstalled | HookState::Error))
+        });
+        if asked.len() != before {
             keep_lifecycle_record(fs, data_dir, rec);
         }
     }
     HookStartupResult { statuses, restored, codex_approvals: codex, prompt }
 }
 
+/// The agents whose hooks come back only on the user's yes.
+fn asked_of(rec: &mut HookLifecycleRecord) -> &mut Vec<String> {
+    match rec.state {
+        HookLifecycleState::Pending => &mut rec.ask,
+        HookLifecycleState::Uninstalled => &mut rec.agents,
+    }
+}
+
 pub fn pending_restore_prompt(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path) -> Option<HookRestorePrompt> {
-    let rec = read_lifecycle_record(fs, data_dir)?;
-    let asked = match rec.state {
-        HookLifecycleState::Pending => rec.ask,
-        HookLifecycleState::Uninstalled => rec.agents,
-    };
+    let mut rec = read_lifecycle_record(fs, data_dir)?;
+    let asked = std::mem::take(asked_of(&mut rec));
     let remaining: Vec<String> = asked
         .into_iter()
         .filter(|id| AgentId::parse(id).is_some_and(|a| status_for(fs, exe, a, false).state == HookState::NotInstalled))
@@ -1021,16 +1027,17 @@ pub fn answer_restore_prompt(
 ) -> HookRestoreAnswerResult {
     let mut codex = codex_approvals;
     if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
-        let asked = match rec.state {
-            HookLifecycleState::Pending => std::mem::take(&mut rec.ask),
-            HookLifecycleState::Uninstalled => std::mem::take(&mut rec.agents),
-        };
+        // The answer is about the agents the prompt named; one whose config can't be read now is asked about later.
+        let (later, asked): (Vec<_>, Vec<_>) = std::mem::take(asked_of(&mut rec))
+            .into_iter()
+            .partition(|id| AgentId::parse(id).is_some_and(|a| status_for(fs, exe, a, codex).state == HookState::Error));
+        let owed = if rec.state == HookLifecycleState::Pending { std::mem::take(&mut rec.agents) } else { Vec::new() };
+        rec = HookLifecycleRecord { state: HookLifecycleState::Pending, agents: owed, ask: later, ..rec };
         if restore {
             codex |= rec.codex_approvals && asked.iter().any(|id| id == AgentId::Codex.id());
             // The user said yes: one that fails now is tried again at the next start without another question.
             let (_, failed) = restore_agents(fs, exe, &asked, codex);
             rec.agents.extend(failed);
-            rec.state = HookLifecycleState::Pending;
         }
         keep_lifecycle_record(fs, data_dir, rec);
     }
@@ -1505,16 +1512,31 @@ mod tests {
         assert_eq!(startup_lifecycle(&fs, exe, data, false).restored, ["claude"]);
         assert!(read_lifecycle_record(&fs, data).is_none());
 
-        // The same after a yes, and hooks the user removes meanwhile are no longer owed.
+        // Asked about while its config can't be read: the question waits, and an answer about the others is not its own.
         uninstall_for_installer(&fs, exe, data);
         mark_uninstall_finished(&fs, data);
         fs.put(AgentId::Claude, "{ broken");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).prompt.unwrap().agents, ["cursor"]);
         answer_restore_prompt(&fs, exe, data, true, false);
         assert_eq!(state_of(&fs, AgentId::Cursor), HookState::Installed);
-        assert_eq!(read_lifecycle_record(&fs, data).unwrap().agents, ["claude"]);
-        assert!(pending_restore_prompt(&fs, exe, data).is_none());
+        assert!(startup_lifecycle(&fs, exe, data, false).prompt.is_none());
+        fs.put(AgentId::Claude, "{}");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).prompt.unwrap().agents, ["claude"]);
+
+        // Set by the user meanwhile: nothing is owed any more.
         forget_agent(&fs, data, AgentId::Claude);
         assert!(read_lifecycle_record(&fs, data).is_none());
+
+        // A yes that could not be carried out is tried again without another question.
+        install_agent(&fs, exe, AgentId::Claude, false).unwrap();
+        uninstall_own(&fs, exe);
+        fs.put(AgentId::Claude, r#"{ "hooks": { "Stop": "mine" } }"#);
+        let rec = HookLifecycleRecord { state: HookLifecycleState::Uninstalled, agents: vec!["claude".into()], ask: vec![], codex_approvals: false };
+        keep_lifecycle_record(&fs, data, rec);
+        answer_restore_prompt(&fs, exe, data, true, false);
+        assert!(pending_restore_prompt(&fs, exe, data).is_none());
+        fs.put(AgentId::Claude, "{}");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).restored, ["claude"]);
     }
 
     #[test]
