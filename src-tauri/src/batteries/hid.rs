@@ -304,8 +304,28 @@ struct Remembered {
     asked_at: Instant,
     razer_hint: Option<(String, u8)>,
     logitech_hint: Option<(u16, u8)>,
-    /// The last pass got no answer here.
-    silent: bool,
+    /// How many passes in a row got no answer here.
+    missed: u32,
+}
+
+/// Unanswered passes in a row before a receiver gives way to the cable that reads its mouse.
+const TWIN_MISSES: u32 = 2;
+
+/// Where 0 % and not charging is a level: Logitech, Corsair and Sony say apart that a device is away, and the rest are the
+/// devices themselves on their cables (BrimDeck's HidBatteries.UsbCable). A receiver of any other brand says it for a device
+/// asleep or switched off. The standard usages are theirs too (hid_standard's sources).
+fn reports_empty(source: &str, col: &HidCollectionInfo) -> bool {
+    source.starts_with("standard:")
+        || matches!(
+            (col.vendor_id, col.product_id),
+            (0x046D | 0x1B1C | 0x054C, _)
+                | (0x3151, 0x4015)
+                | (0x0BDA, 0xFFD4)
+                | (0x258A, 0x0136)
+                | (0x391D, 0x1023..=0x1026 | 0x103C | 0x103D | 0x1042 | 0x1043 | 0x1045)
+                | (0x373B, 0x1261 | 0x12D3 | 0x12D5)
+                | (0x0955, 0x7210)
+        )
 }
 
 /// What each place asked (a receiver's slot, a headset's dongle) last answered, kept between passes.
@@ -364,6 +384,13 @@ impl Pass<'_> {
     }
 
     pub fn answered(&mut self, source: String, col: &HidCollectionInfo, found: Found) {
+        if found.percent == Some(0) && found.charging != Some(true) && !reports_empty(&source, col) {
+            // No level to keep if the last one was 0 too (while it charged).
+            if let Some(entry) = self.memory.sources.get_mut(&source) {
+                entry.reading.take_if(|last| last.battery == Some(0));
+            }
+            return self.silent(source, col, None);
+        }
         let percent = found.percent.or_else(|| {
             let previous = self.memory.sources.get(&source)?.reading.as_ref()?;
             (previous.key == found.key).then(|| previous.battery).flatten()
@@ -384,8 +411,19 @@ impl Pass<'_> {
         let previous = self.memory.sources.get(&source).filter(|previous| previous.reading.as_ref().is_some_and(|old| old.key == reading.key));
         let razer_hint = previous.and_then(|previous| previous.razer_hint.clone());
         let logitech_hint = previous.and_then(|previous| previous.logitech_hint);
-        let answered = Remembered { reading: Some(reading), device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint, logitech_hint, silent: false };
+        let answered = Remembered { reading: Some(reading), device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint, logitech_hint, missed: 0 };
         self.seen.insert(source, answered);
+    }
+
+    /// The receiver gave its device's last level and said the device is asleep.
+    pub fn asleep(&mut self, source: String, col: &HidCollectionInfo, found: Found) {
+        self.answered(source.clone(), col, Found { charging: Some(false), ..found });
+        if let Some(entry) = self.seen.get_mut(&source) {
+            entry.missed = entry.missed.max(TWIN_MISSES);
+        }
+        if let Some((fresh, _)) = self.out.last_mut() {
+            *fresh = false;
+        }
     }
 
     /// The device did not answer (asleep or off): it stays listed with its last level, not charging,
@@ -393,8 +431,8 @@ impl Pass<'_> {
     pub fn silent(&mut self, source: String, col: &HidCollectionInfo, keep: Option<Duration>) {
         let before = self.memory.sources.remove(&source);
         let now = Instant::now();
-        let mut entry = before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint: None, logitech_hint: None, silent: true });
-        entry.silent = true;
+        let mut entry = before.unwrap_or(Remembered { reading: None, device_id: col.device_id(), answered_at: now, asked_at: now, razer_hint: None, logitech_hint: None, missed: 0 });
+        entry.missed += 1;
         entry.asked_at = now;
         if keep.is_some_and(|keep| entry.answered_at.elapsed() >= keep) {
             entry.reading = None;
@@ -408,7 +446,7 @@ impl Pass<'_> {
 
     /// Whether the last pass got no answer here, so this one can wait less.
     pub fn was_silent(&self, source: &str) -> bool {
-        self.memory.sources.get(source).is_some_and(|r| r.silent)
+        self.memory.sources.get(source).is_some_and(|r| r.missed > 0)
     }
 
     /// Some headsets lose their link when queried repeatedly; reuse their last answer until the allowed interval passes.
@@ -507,20 +545,23 @@ fn read_hid_group(io: &dyn HidIo, memory: &mut HidMemory, group: HidGroup) -> Ve
     // Keep the receiver's memory so unplugging the cable does not lose its last level.
     let fresh_cables: Vec<_> = out.iter().filter_map(|(fresh, reading)| {
         let known_live = *fresh || memory.sources.values().any(|entry| {
-            !entry.silent && entry.reading.as_ref().is_some_and(|cached| cached.id == reading.id)
+            entry.missed == 0 && entry.reading.as_ref().is_some_and(|cached| cached.id == reading.id)
         });
         (known_live && reading.battery.is_some()).then(|| collections.iter().find(|c| c.path == reading.id)).flatten()
-            .map(|col| (col, reading.charging == Some(true)))
+            .map(|col| (col, reading.charging == Some(true), reading.name.clone()))
     }).collect();
     out.retain(|(_, reading)| {
         let Some(receiver) = collections.iter().find(|c| c.path == reading.id) else { return true };
-        // A twin gives way only while it does not answer: one that does may be another mouse of the same model.
+        // A twin gives way only while it does not answer: one that does may be another mouse of the same model. A mouse in
+        // use misses an answer now and then, so one miss is not enough.
         let asleep = memory.sources.values().any(|entry| {
-            entry.silent && entry.reading.as_ref().is_some_and(|cached| cached.key == reading.key && cached.id == reading.id)
+            entry.missed >= TWIN_MISSES && entry.reading.as_ref().is_some_and(|cached| cached.key == reading.key && cached.id == reading.id)
         });
-        !fresh_cables.iter().any(|(cable, charging)| {
+        !fresh_cables.iter().any(|(cable, charging, name)| {
             receiver.path != cable.path
-                && (hid_dongles::cable_wins(receiver, cable, *charging) || asleep && hid_dongles::twins(receiver, cable))
+                && (hid_dongles::cable_wins(receiver, cable, *charging) 
+                    || asleep
+                        && (hid_dongles::twins(receiver, cable) || hid_dongles::ajazz_twins(receiver, cable) && *name == reading.name))
         })
     });
     let readings = merge(out);
@@ -547,6 +588,11 @@ impl HidReadings {
         let readings = read_hid_group(io, &mut memory, group);
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = readings.clone();
         readings
+    }
+
+    /// The readings of the last pass that ended.
+    pub fn last(&self) -> Vec<DeviceReading> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// For a caller someone is waiting on: `pass` runs on its own thread, and its readings are returned if
@@ -812,9 +858,57 @@ mod tests {
         let mut memory = HidMemory::default();
         // Both answer: two mice.
         assert_eq!(levels(read_all_hid(&pair(true), &mut memory)), [Some(50), Some(70)]);
-        // The receiver fell silent: its mouse is the one on the cable.
+        // The receiver missed an answer, then fell silent: its mouse is the one on the cable.
+        assert_eq!(levels(read_all_hid(&pair(false), &mut memory)), [Some(50), Some(70)]);
         assert_eq!(levels(read_all_hid(&pair(false), &mut memory)), [Some(70)]);
         assert_eq!(levels(read_all_hid(&pair(true), &mut memory)), [Some(50), Some(70)]);
+    }
+
+    #[test]
+    fn an_empty_level_from_a_receiver_is_a_mouse_asleep() {
+        let vaxee = |level: u8| {
+            let mut col = collection(0x3057, 0x0001, 1, 0xFF05, 1, 1);
+            col.feature_len = 8;
+            FakeHid::new(vec![col], move |_, sent| match sent {
+                Sent::GetFeature { .. } => vec![vec![0x0E, 0, 0, 0, 0, level, 0, 0]],
+                _ => Vec::new(),
+            })
+        };
+        let mut memory = HidMemory::default();
+        assert!(read_all_hid(&vaxee(0), &mut memory).is_empty(), "never read");
+        assert_eq!(read_all_hid(&vaxee(17), &mut memory)[0].battery, Some(85));
+        let asleep = read_all_hid(&vaxee(0), &mut memory);
+        assert_eq!((asleep[0].battery, asleep[0].charging), (Some(85), Some(false)));
+        assert!(reports_empty("standard:x", &collection(0x3057, 1, 1, 1, 1, 1)));
+        assert!(reports_empty("logitech:x", &collection(0x046D, 1, 1, 1, 1, 1)));
+        assert!(!reports_empty("dongle:x", &collection(0x3057, 1, 1, 1, 1, 1)));
+    }
+
+    #[test]
+    fn an_ajazz_receiver_gives_way_to_a_cable_that_read_the_same_mouse() {
+        let pair = |awake: u8, on_cable: &'static [u8]| {
+            let mut receiver = collection(0x249A, 0x5C2F, 2, 0x0001, 0, 1);
+            let mut cable = collection(0x248A, 0x5C2E, 2, 0x0001, 0, 2);
+            for col in [&mut receiver, &mut cable] {
+                (col.input_len, col.output_len) = (33, 33);
+            }
+            FakeHid::new(vec![receiver, cable], move |path, sent| match sent {
+                Sent::Write(_) => {
+                    let wired = path.contains("pid_5c2e");
+                    let mut r = vec![0; 32];
+                    r[..4].copy_from_slice(&[0x10, 0, 1, 0x0B]);
+                    r[4..8].copy_from_slice(if wired { on_cable } else { b"M041" });
+                    (r[10], r[13], r[14]) = (0x11, 92, if wired { 1 } else { awake });
+                    vec![r]
+                }
+                _ => Vec::new(),
+            })
+        };
+        for (on_cable, listed) in [(b"M041", 1), (b"M042", 2)] {
+            let mut memory = HidMemory::default();
+            assert_eq!(read_all_hid(&pair(1, on_cable), &mut memory).len(), 2);
+            assert_eq!(read_all_hid(&pair(0, on_cable), &mut memory).len(), listed);
+        }
     }
 
     #[test]

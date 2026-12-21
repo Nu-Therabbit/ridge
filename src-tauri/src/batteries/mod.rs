@@ -332,7 +332,7 @@ impl DeviceSeam for WinDeviceSeam {
             None => std::thread::scope(|scope| {
                 let corsair = scope.spawn(|| CORSAIR.read_group(&hid_win::WinHidIo, hid::HidGroup::Corsair));
                 let mut devices = HID.read_group(&hid_win::WinHidIo, hid::HidGroup::Other);
-                devices.extend(corsair.join().unwrap_or_default());
+                devices.extend(corsair.join().unwrap_or_else(|_| CORSAIR.last()));
                 devices
             }),
             Some(patience) => {

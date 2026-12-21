@@ -2574,6 +2574,8 @@ struct Reading {
     name: Option<String>,
     kind: DeviceKind,
     product: Option<u16>,
+    /// The receiver says its device is asleep; the level is the last one it had.
+    asleep: bool,
 }
 fn level(percent: u8, charging: Option<bool>, kind: DeviceKind) -> Reading {
     Reading {
@@ -2582,6 +2584,7 @@ fn level(percent: u8, charging: Option<bool>, kind: DeviceKind) -> Reading {
         name: None,
         kind,
         product: None,
+        asleep: false,
     }
 }
 fn mouse(p: u8, c: Option<bool>) -> Reading {
@@ -2949,7 +2952,7 @@ fn ajazz_reply(c: &HidCollectionInfo, r: &[u8]) -> Option<Reading> {
             b.name = Some(String::from_utf8_lossy(id).into_owned());
         }
         if c.product_id == 0x5c2f && r[14] == 0 {
-            b.charging = Some(false);
+            b.asleep = true;
         }
         Some(b)
     } else if r.len() >= 3 && r[0] == 0xc0 && r[1] == 1 && r[2] <= 100 {
@@ -3197,6 +3200,7 @@ fn mchose_status(c: &HidCollectionInfo, r: &[u8]) -> Option<Reading> {
                 name: None,
                 kind: DeviceKind::Headphones,
                 product: None,
+                asleep: false,
             }),
             _ => None,
         };
@@ -3513,6 +3517,13 @@ pub(super) fn twins(receiver: &HidCollectionInfo, cable: &HidCollectionInfo) -> 
     TWIN_PAIRS.contains(&(r, c))
 }
 
+/// An AJAZZ receiver and one of the cables, shared by the models: the same mouse only where both read its name (BrimDeck's
+/// Dongles.AjazzShadowed).
+pub(super) fn ajazz_twins(receiver: &HidCollectionInfo, cable: &HidCollectionInfo) -> bool {
+    matches!((receiver.vendor_id, receiver.product_id), (0x249A | 0x248A, 0x5C2F))
+        && matches!((cable.vendor_id, cable.product_id), (0x248A, 0x5C2E | 0x5D2E | 0x5E2E))
+}
+
 /// BrimDeck's SteelSeriesMice.Pairs.
 const STEELSERIES_MICE: &[(u16, u16)] = &[
     (0x1838, 0x183A), (0x1878, 0x187A), (0x1852, 0x1854), (0x185C, 0x185E), (0x1860, 0x1862), (0x1858, 0x185A), (0x1874, 0x1876),
@@ -3635,6 +3646,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
         let silent = pass.was_silent(&source);
         let mut first = None;
         let mut found = None;
+        let mut asleep = false;
         for col in &cols {
             for protocol in protocols(col) {
                 first.get_or_insert(*col);
@@ -3650,6 +3662,7 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
                         b.kind = named;
                     }
                     let product = b.product.unwrap_or(col.product_id);
+                    asleep = b.asleep;
                     found = Some((
                         *col,
                         Found {
@@ -3669,7 +3682,11 @@ pub fn poll(collections: &[HidCollectionInfo], io: &dyn HidIo, pass: &mut Pass) 
             }
         }
         if let Some((c, b)) = found {
-            pass.answered(source, c, b);
+            if asleep {
+                pass.asleep(source, c, b);
+            } else {
+                pass.answered(source, c, b);
+            }
         } else if let Some(c) = first {
             pass.silent(source, c, None);
         }

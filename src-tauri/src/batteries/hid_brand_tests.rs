@@ -146,16 +146,6 @@ fn read_one(
     )
 }
 
-const ECHO_IS_ZERO: &[(u16, u16)] = &[
-    (0x373B, 0x1119),
-    (0x3057, 0x0001),
-    (0x3710, 0x9604),
-    (0x046A, 0x01E4),
-    (0x35BB, 0xD00B),
-    (0x0B05, 0x1AFA),
-    (0x0B05, 0x1AD3),
-];
-
 /// The device answers `script`, and is listed with `want`. The same device answering nothing readable gives no level.
 fn reads(col: HidCollectionInfo, script: Script, want: (impl Into<Option<u8>>, bool, DeviceKind)) {
     let id = format!("{:04X}:{:04X}", col.vendor_id, col.product_id);
@@ -181,11 +171,8 @@ fn reads(col: HidCollectionInfo, script: Script, want: (impl Into<Option<u8>>, b
             fake(&col, script.clone(), |_, _| Vec::new()).read(),
         ),
     ] {
-        // BrimDeck reads these families' own request as 0 too: nothing in the frame tells the two apart.
-        let zero = what == "echo" && ECHO_IS_ZERO.contains(&(col.vendor_id, col.product_id));
         assert!(
-            list.iter()
-                .all(|r| r.battery.is_none() || zero && r.battery == Some(0)),
+            list.iter().all(|r| r.battery.is_none()),
             "{id} {what} read as {:?}",
             list[0].battery
         );
