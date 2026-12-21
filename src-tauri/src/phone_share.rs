@@ -319,19 +319,19 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8], head: 
     stream.flush()
 }
 
-const LOGO: &str = include_str!("../../assets/logo/crest-icon.svg");
+const LOGO: &str = include_str!("../../assets/logo/ridge-icon.svg");
 /// Images the page shows as a thumbnail, up to this size (the phone loads the whole file for it).
 const THUMB_MAX: u64 = 20 << 20;
 
 const STYLE: &str = r#"
-:root{color-scheme:dark light;--bg:#0b0b0e;--card:#15161b;--line:rgba(255,255,255,.07);--text:#f5f5f7;--dim:#8d8f99;--amber:#ffc75f;--on:#1d1406}
-@media (prefers-color-scheme:light){:root{--bg:#f3f3f6;--card:#fff;--line:rgba(0,0,0,.07);--text:#111216;--dim:#6b6e78;--amber:#f5b73f}}
+:root{color-scheme:dark light;--bg:#0b0b0e;--card:#15161b;--line:rgba(255,255,255,.07);--text:#f5f5f7;--dim:#8d8f99;--accent:#77d6ff;--on:#080913}
+@media (prefers-color-scheme:light){:root{--bg:#f3f3f6;--card:#fff;--line:rgba(0,0,0,.07);--text:#111216;--dim:#6b6e78;--accent:#77d6ff}}
 *{box-sizing:border-box;margin:0}
 html{background:var(--bg)}
 body{min-height:100vh;color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
 padding:calc(32px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left))}
 body::before{content:"";position:fixed;left:50%;top:-38vh;width:150vw;height:70vh;transform:translateX(-50%);pointer-events:none;z-index:-1;
-background:radial-gradient(closest-side,rgba(255,199,95,.20),rgba(224,85,158,.08) 62%,transparent)}
+background:radial-gradient(closest-side,rgba(119,214,255,.20),rgba(70,97,115,.08) 62%,transparent)}
 main{max-width:520px;margin:0 auto}
 header{display:flex;align-items:center;gap:14px;margin-bottom:24px;animation:in .5s cubic-bezier(.22,1,.36,1) both}
 header svg{width:52px;height:52px;flex:none;border-radius:13px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
@@ -349,7 +349,7 @@ h1{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
 .info{flex:1;min-width:0}
 .name{font-size:15px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .size{font-size:13px;color:var(--dim);margin-top:3px}
-.get{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--amber);color:var(--on)}
+.get{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on)}
 .get svg{width:19px;height:19px}
 .hint{font-size:13px;color:var(--dim);text-align:center;margin-top:16px}
 footer{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:32px;font-size:12px;color:var(--dim);text-align:center}
@@ -378,7 +378,7 @@ fn extension(path: &std::path::Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// A file's tile colour by kind, from Ridge's logo: (text, background).
+/// A file's tile colour by kind: (text, background).
 fn tint(ext: &str) -> (&'static str, &'static str) {
     match ext {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "heic" | "heif" | "bmp" | "svg" | "tif" | "tiff" => ("#ffc75f", "rgba(255,199,95,.14)"),

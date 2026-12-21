@@ -12,7 +12,7 @@ import { partInfo } from "../../notch/row/partInfo";
 import { isNative } from "../../platform/native";
 import { build, taskbar, type KeysStatus } from "../../platform/services";
 import { settings } from "../../settings/store";
-import { CrestMark } from "../../ui/CrestMark";
+import { RidgeMark } from "../../ui/RidgeMark";
 import { Button, Group, Row, Segmented, Select, Slider, StyleCards, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { FavoriteList } from "../launcher/FavoriteList";
@@ -347,7 +347,7 @@ function ItemIcon({ id }: { id: BarItem }) {
   }
   if (id === "start") return <StartMark icon={startIcon} size={15} className="shrink-0 text-label-2" />;
   if (id === "apps") return <AppWindow size={15} weight="bold" className="shrink-0 text-label-2" />;
-  if (id === "crest") return <CrestMark size={15} className="shrink-0 text-label-2" />;
+  if (id === "crest") return <RidgeMark size={15} className="shrink-0 text-label-2" />;
   if (id === "tray") return <CaretUp size={15} weight="bold" className="shrink-0 text-label-2" />;
   if (id === "status") return <WifiHigh size={15} weight="bold" className="shrink-0 text-label-2" />;
   return id satisfies never;
