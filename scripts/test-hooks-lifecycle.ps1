@@ -55,6 +55,20 @@ function Set-Configs {
   }
 }
 
+# Ridge may be replacing the file right now, which can refuse a read for a moment: share everything, and try again.
+function Read-Shared([string]$path) {
+  $end = (Get-Date).AddSeconds(5)
+  while ($true) {
+    try {
+      $reader = [IO.StreamReader]::new([IO.FileStream]::new($path, 'Open', 'Read', 'ReadWrite, Delete'))
+      try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } catch {
+      if ((Get-Date) -gt $end) { throw }
+      Start-Sleep -Milliseconds 50
+    }
+  }
+}
+
 function Get-Commands($node) {
   if ($node -is [System.Collections.IDictionary]) {
     foreach ($key in $node.Keys) {
@@ -66,7 +80,7 @@ function Get-Commands($node) {
 }
 
 function Get-AgentCommands([string]$agent) {
-  @(Get-Commands ([IO.File]::ReadAllText($configs[$agent]) | ConvertFrom-Json -AsHashtable))
+  @(Get-Commands (Read-Shared $configs[$agent] | ConvertFrom-Json -AsHashtable))
 }
 
 function Get-RidgeHooks([string]$agent) { @(Get-AgentCommands $agent | Where-Object { $_ -match 'ridge-notify' }) }
@@ -100,11 +114,11 @@ function Assert-Removed([string]$when) {
 
 function Assert-Record([string]$when) {
   Assert (Test-Path $record) "the record is kept ($when)"
-  $listed = (Get-Content -Raw $record | ConvertFrom-Json).agents
+  $listed = (Read-Shared $record | ConvertFrom-Json).agents
   Assert (($listed -join ',') -eq ($agents -join ',')) "the record lists all four agents ($when)"
 }
 
-function Get-ConfigTexts { ($agents | ForEach-Object { [IO.File]::ReadAllText($configs[$_]) }) -join "`n" }
+function Get-ConfigTexts { ($agents | ForEach-Object { Read-Shared $configs[$_] }) -join "`n" }
 
 # --- The app ---
 
