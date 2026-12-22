@@ -39,7 +39,7 @@
     "subset-font": "2.9.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.2",
+    "vite": "^8.4.5",
     "wawoff2": "2.0.1"
   }
 }
