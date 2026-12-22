@@ -51,7 +51,7 @@ interface Props { shape: BarShape; boxes: Box[]; radius: number; veil: number; d
  * alone for a tile the glass does not draw (`plain`), and the glass's props while the glass may show (null otherwise). The veil is the
  * same with the glass showing or not, so the bar keeps its tone when the glass comes and goes; reduced transparency, more contrast or
  * forced colours make it opaque. `ink` is the tokens the bar and its menus wear (on the Notch surface unless the theme colours the
- * closed notch, useClosedInk), `radius` the corners for the shape and its look (barLook), never whether the glass shows. A bar `slid`
+ * closed notch, useClosedInk), `dark` whether that surface is, `radius` the corners for the shape and its look (barLook), never whether the glass shows. A bar `slid`
  * off the screen (useAutoHide) runs no glass, as a hidden one.
  */
 /** The browser demo's bar (src/dev/demoBar.tsx) clears its glass past the theme's clearest veil, to show the wallpaper; null in the app. */
@@ -60,7 +60,7 @@ export const demoClearest = createStore<number | null>(null);
 export function useBarSurface(
   boxes: Box[],
   slid: boolean,
-): { look: BarLook; background: string; plain: string; ink: Record<string, string> | undefined; radius: number; glass: Props | null } {
+): { look: BarLook; background: string; plain: string; ink: Record<string, string> | undefined; dark: boolean; radius: number; glass: Props | null } {
   const { taskbar, resourceMode } = settings.use();
   const { shape, surface, transparency, glass, height } = taskbar;
   const hovered = useBarPointerHover();
@@ -94,6 +94,7 @@ export function useBarSurface(
     background: on && live ? "transparent" : plain,
     plain,
     ink,
+    dark,
     radius,
     glass: on && boxes.length ? { shape, boxes, radius, veil, dark, look } : null,
   };

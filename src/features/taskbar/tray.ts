@@ -1,6 +1,7 @@
 import { createStore, type Store } from "../../lib/store";
 import { isNative } from "../../platform/native";
 import { taskbar } from "../../platform/services";
+import { pixels } from "../launcher/iconTone";
 import type { TrayState } from "./model";
 import type { AppBadge, Decor } from "./decorModel";
 import { plainWhite } from "./trayModel";
@@ -93,22 +94,6 @@ export function followWhite(): () => void {
   };
   read();
   return trayPictures.subscribe(read);
-}
-
-/** A picture's pixels at its own size, or null when it cannot be read. */
-async function pixels(url: string): Promise<Uint8ClampedArray | null> {
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0);
-    return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  } catch {
-    return null;
-  }
 }
 
 /** Follows the badges and progress Rust sends every bar, with their pictures, and the Store apps' badges, for the page's life. Not in the browser. */
