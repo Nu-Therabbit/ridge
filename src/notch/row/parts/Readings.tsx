@@ -11,8 +11,7 @@ import { ofRate, ofShare, schemeColor, type Level } from "../../../features/syst
 import { system } from "../../../features/system/store";
 import { tempLevel } from "../../../features/system/temps";
 import { settings } from "../../../settings/store";
-import { useIconColors } from "../../../features/themes/hues";
-import { activeTheme } from "../../../features/themes/store";
+import { useReadingColors } from "../../../features/themes/hues";
 import { barShowsBattery } from "../../../features/taskbar/model";
 import { shownLoads, type ClosedSettings } from "../parts";
 import { CAPTION_FONT, measureTabular, measureText } from "../measure";
@@ -123,12 +122,11 @@ function spoken(r: Reading): string | undefined {
 export function ReadingView({ reading }: { reading: Reading }) {
   const { id, value, level, source, charging, detail, reserveTime } = reading;
   const sys = settings.use().system;
-  const iconColors = useIconColors();
+  const iconColors = useReadingColors();
   const still = useStill();
-  const themedNotch = !!activeTheme.use().closedNotch;
   const color = id === "fps" ? "var(--color-label)" : id === "battery" && charging ? "var(--color-green)" : schemeColor(sys.colors, level);
   // Fixed colours, not the theme's hues: the closed notch stays black on light themes too.
-  const iconColor = iconColors && !themedNotch ? ICON_COLORS[id] : undefined;
+  const iconColor = iconColors ? ICON_COLORS[id] : undefined;
   const G = GLYPHS[id];
   const label = spoken(reading);
   const detailW = id === "battery" && reserveTime ? batteryTimeRoom() : 0;

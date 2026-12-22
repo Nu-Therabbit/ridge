@@ -357,6 +357,27 @@ test("the bar's window alone draws the bar's own theme, also while another is ed
   beBar(false);
 });
 
+test("a theme picked from the bar is the bar's own while it has one, and the app's otherwise", async () => {
+  const store = (await import("./store.ts")) as typeof import("./store");
+  const own = (theme: string | null) => settings.set({ ...settings.get(), taskbar: { theme } });
+  settings.set({ ...settings.get(), themes: { ...settings.get().themes, id: "light" } });
+  const picked = () => {
+    store.pickBarTheme("dracula");
+    const w = written(settings.get());
+    return [w.taskbar?.theme, w.themes?.id];
+  };
+  own("nord");
+  assert.equal(store.barThemeId(), "nord");
+  assert.deepEqual(picked(), ["dracula", undefined]);
+  // Following the app's, or naming one that is gone.
+  for (const theme of [null, "deleted"]) {
+    own(theme);
+    assert.equal(store.barThemeId(), "light");
+    assert.deepEqual(picked(), [undefined, "dracula"]);
+  }
+  own(null);
+});
+
 test("deleting the bar's own theme lets the bar follow the app's again, and deleting another leaves it", async () => {
   const store = (await import("./store.ts")) as typeof import("./store");
   const s = { ...settings.get(), taskbar: { theme: "mine" } };

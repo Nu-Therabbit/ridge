@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { settings } from "../../settings/store";
+import { activeTheme, useBarTheme } from "./store";
 import type { Hue } from "./themes";
 
 export type { Hue };
@@ -17,6 +18,12 @@ export const OnBar = createContext(false);
 export function useIconColors(): boolean {
   const { themes, taskbar } = settings.use();
   return (useContext(OnBar) ? taskbar.iconColors : null) ?? themes.iconColors;
+}
+
+/** Whether a reading's icon takes its own colour: with coloured icons on, but never where the theme colours the closed notch. */
+export function useReadingColors(): boolean {
+  const on = useIconColors(), onBar = useContext(OnBar), bar = useBarTheme().theme, app = activeTheme.use();
+  return on && !(onBar ? bar : app).closedNotch;
 }
 
 /** The icon's colour while coloured icons are on, else undefined (the icon keeps its text colour). */

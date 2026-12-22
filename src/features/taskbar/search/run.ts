@@ -6,8 +6,7 @@ import { settingsWindow } from "../../../platform/native";
 import { launcher, openFile, revealFile, systemControls, taskbar, webSearchBrowser } from "../../../platform/services";
 import { settings } from "../../../settings/store";
 import type { SearchEngine } from "../../overview/search";
-import { activeThemeId } from "../../themes/daynight";
-import { allThemes, pickTheme } from "../../themes/store";
+import { allThemes, barThemeId, pickBarTheme } from "../../themes/store";
 import { openPanel, panel } from "../panel";
 import { setTaskbar } from "../store";
 import { addWidget, removeWidget } from "../widgets";
@@ -53,7 +52,7 @@ async function read(id: SettingId): Promise<SettingValue | null> {
     case "desktopIcons":
       return taskbar.desktopIcons();
     case "theme":
-      return activeThemeId(s.themes, new Date(), s.weather);
+      return barThemeId();
   }
 }
 
@@ -84,7 +83,7 @@ async function write(id: SettingId, to: SettingValue): Promise<void> {
     case "desktopIcons":
       return taskbar.desktopIconsSet(Boolean(to));
     case "theme":
-      return pickTheme(String(to));
+      return pickBarTheme(String(to));
   }
 }
 

@@ -241,7 +241,8 @@ export function useBarTheme(): { theme: ResolvedTheme; ink: ResolvedTheme; own: 
   const system = systemFile.use();
   const style = design.use();
   const theme = activeTheme.use(), ink = inkTheme.use();
-  const file = ownTheme(taskbar.theme, themes.custom, system);
+  // In the bar's own window activeTheme is the bar's already.
+  const file = isTaskbarWindow ? null : ownTheme(taskbar.theme, themes.custom, system);
   return useMemo(() => (file ? { ...drawn(file, style), own: true } : { theme, ink, own: false }), [file, style, theme, ink, themes.materialBlack]);
 }
 
@@ -259,6 +260,18 @@ export const allThemes = (): ThemeFile[] => [...BUILT_IN_THEMES, ...settings.get
 
 export function pickTheme(id: string) {
   updateSettings((s) => ({ themes: chooseTheme(s.themes, id, new Date(), s.weather) }));
+}
+
+/** The id of the theme the bar shows: its own, or the app's due now. */
+export function barThemeId(): string {
+  const { themes, weather } = settings.get();
+  return savedBarTheme()?.id ?? activeThemeId(themes, new Date(), weather);
+}
+
+/** Picks a theme from the bar: its own while it has one, so the change shows there; the app's otherwise. */
+export function pickBarTheme(id: string) {
+  if (savedBarTheme()) updateSettings((s) => ({ taskbar: { ...s.taskbar, theme: id } }));
+  else pickTheme(id);
 }
 
 export function deleteCustomTheme(id: string) {
