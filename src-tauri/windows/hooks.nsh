@@ -12,6 +12,10 @@
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --restore-taskbar'
   ${If} $UpdateMode <> 1
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-hooks'
+    ; Ridge's sensor reader in Program Files, where it is on: one administrator prompt, so not in a silent uninstall.
+    ${IfNot} ${Silent}
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --sensors-uninstall'
+    ${EndIf}
   ${EndIf}
 !macroend
 

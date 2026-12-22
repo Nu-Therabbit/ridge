@@ -120,7 +120,7 @@ export function SystemView() {
     : "";
   const batteryHealth = b && b.health !== null ? { text: `${t("Zustand")} ${Math.round(b.health * 100)} %`, color: tone(healthLevel(b.health)) } : null;
   // Many PCs give Windows no CPU temperature (temps.ts); the panel says where Ridge can read one instead of leaving a gap (issue #67).
-  const noCpuTemp = noCpuSensor ? t("Keine CPU-Temperatur von Windows. Solange HWiNFO (mit Shared Memory Support), LibreHardwareMonitor oder Core Temp läuft, liest Ridge sie dort.") : undefined;
+  const noCpuTemp = noCpuSensor ? t("Keine CPU-Temperatur von Windows. Ridge liest sie selbst, wenn das unter Einstellungen → Werkzeuge → Hardware an ist, oder aus HWiNFO (mit Shared Memory Support), LibreHardwareMonitor oder Core Temp, solange eines davon läuft.") : undefined;
 
   if (material) return <MaterialSystemLayout st={st} tone={tone} roles={colors === "calm"} cpuDetail={join(cpuDetail)} noCpuTemp={noCpuTemp} gpuDetail={join(gpuDetail)} gpuBadge={gpuBadge} onGpu={onGpu} others={others} memLevel={memLevel} powerDetail={powerDetail} batteryDetail={batteryDetail} batteryHealth={batteryHealth} plan={plan} detail={detail} setDetail={setDetail} />;
 

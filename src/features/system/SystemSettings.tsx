@@ -4,6 +4,7 @@ import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { COLOR_SCHEMES, schemeColor, type ColorScheme } from "./levels";
+import { SensorReaderRow } from "./SensorReaderRow";
 import { system } from "./store";
 import { INTERVALS, normalizeRowInterval } from "./interval";
 import { intervalLabel } from "./IntervalSwitch";
@@ -80,6 +81,7 @@ export function SystemSettings() {
           options={[{ value: "auto", label: t("Automatisch") }, ...INTERVALS.map((n) => ({ value: String(n), label: intervalLabel(n) }))]}
         />
       </Row>
+      <SensorReaderRow />
       {/* The switches below only add readings to the closed notch; the tool's own rows stay (#197). */}
       <Row icon="monitoring" label={t("In der geschlossenen Notch")} hint={t("Zusätzliche Werte im Teil „Auslastung“")} />
       {extras.map((e) => (

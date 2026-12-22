@@ -29,8 +29,21 @@ fn main() {
         ridge_lib::uninstall_hooks();
         std::process::exit(0);
     }
+    // Run by the uninstaller in non-update mode (src-tauri/windows/hooks.nsh).
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "--sensors-uninstall") {
+        ridge_lib::sensors_uninstall();
+        std::process::exit(0);
+    }
     #[cfg(windows)]
     if let [_, flag, value] = args.as_slice() {
+        // Elevated helper calls from the switch for Ridge's own sensor reader.
+        if flag == "--sensors-install" {
+            std::process::exit(ridge_lib::sensors_install(value));
+        }
+        if flag == "--sensors-remove" {
+            std::process::exit(ridge_lib::sensors_remove(value));
+        }
         if flag == "--fps-unlock" {
             std::process::exit(ridge_lib::fps_elevated_unlock(value));
         }

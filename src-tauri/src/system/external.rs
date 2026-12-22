@@ -1,11 +1,12 @@
 //! CPU and GPU temperature and power from a monitoring program the user already runs, for PCs where Windows gives
 //! Ridge no CPU temperature: HWiNFO's shared memory ("Shared Memory Support"), else LibreHardwareMonitor's (or
-//! OpenHardwareMonitor's) WMI namespace, else Core Temp's shared memory (the CPU only). From the first two also the fans: the
-//! CPU's, the board's fastest other one and each GPU's, for the bar's Temperatures widget. All are read on a thread of
+//! OpenHardwareMonitor's) WMI namespace, else Ridge's own reader where the user turned it on (own.rs), else Core Temp's shared
+//! memory (the CPU only). From all but the last also the fans: the CPU's, the board's fastest other one and each GPU's, for the bar's Temperatures widget. All are read on a thread of
 //! their own, so a hung WMI never stalls the sampler, which only takes the last reading. None is ever written to.
 
 use std::collections::HashMap;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,8 +23,11 @@ use windows::Win32::System::Wmi::{IWbemClassObject, IWbemServices};
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// A WMI query that takes longer counts as failed.
 const WMI_TIMEOUT: Duration = Duration::from_secs(2);
-/// A reading older than this (the thread stuck in WMI) is no reading.
-const STALE: Duration = Duration::from_secs(10);
+/// A reading older than this (the thread stuck in WMI) is no reading. Past the slowest rhythm, 15 s with the bar's Temperatures
+/// widget alone (store.ts), as each read gives what the one before it asked for.
+const STALE: Duration = Duration::from_secs(20);
+/// Ridge's own reader ends when nothing has asked for this long.
+const UNUSED: Duration = Duration::from_secs(45);
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -51,16 +55,22 @@ pub struct Gpu {
 pub struct External {
     wake: Option<SyncSender<()>>,
     latest: Arc<Mutex<Option<(Instant, Reading)>>>,
+    look: Arc<AtomicBool>,
 }
 
 impl External {
+    /// Ridge's own reader was turned on or off: the next read searches at once.
+    pub fn look_again(&self) {
+        self.look.store(true, Ordering::Relaxed);
+    }
+
     /// The last reading, and a nudge to the thread for the next one (started on the first call).
     pub fn read(&mut self) -> Option<Reading> {
-        let latest = self.latest.clone();
+        let (latest, look) = (self.latest.clone(), self.look.clone());
         let wake = self.wake.get_or_insert_with(|| {
             // One pending nudge at most: polls never pile up behind a slow read.
             let (tx, rx) = sync_channel(1);
-            thread::spawn(move || run(rx, latest));
+            thread::spawn(move || run(rx, latest, look));
             tx
         });
         let _ = wake.try_send(());
@@ -73,28 +83,44 @@ enum Source {
     HwInfo,
     /// The namespace's services and its hardware names by identifier.
     Wmi(&'static str, IWbemServices, HashMap<String, String>),
+    Own,
     CoreTemp,
 }
 
 /// A reading with at least one value; a WMI namespace can still answer, empty, after its program has closed. Fans alone make no
 /// reading: the temperatures are what the source is picked for.
-fn has_values(r: &Reading) -> bool {
+pub(super) fn has_values(r: &Reading) -> bool {
     r.cpu_temp.is_some() || r.cpu_watts.is_some() || r.gpus.iter().any(|g| g.temp.is_some() || g.watts.is_some())
 }
 
-fn run(rx: Receiver<()>, latest: Arc<Mutex<Option<(Instant, Reading)>>>) {
+fn run(rx: Receiver<()>, latest: Arc<Mutex<Option<(Instant, Reading)>>>, look: Arc<AtomicBool>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let mut source: Option<Source> = None;
     let mut look_at = Instant::now();
-    while rx.recv().is_ok() {
+    let mut own = super::own::Own::default();
+    loop {
+        match rx.recv_timeout(UNUSED) {
+            Ok(()) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                own.release();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if look.swap(false, Ordering::Relaxed) {
+            own.forget();
+            source = None;
+            look_at = Instant::now();
+        }
         let mut reading = match &source {
             Some(Source::HwInfo) => hwinfo(),
             Some(Source::Wmi(name, services, names)) => unsafe { wmi_read(name, services, names) },
-            // Core Temp stands in until HWiNFO or LibreHardwareMonitor shows up: dropped at each search, taken again if neither is there.
+            // These two stand in until HWiNFO or LibreHardwareMonitor shows up: dropped at each search, taken again if neither is there.
+            Some(Source::Own) if Instant::now() < look_at => own.read(),
             Some(Source::CoreTemp) if Instant::now() < look_at => core_temp(),
-            Some(Source::CoreTemp) | None => None,
+            Some(Source::Own | Source::CoreTemp) | None => None,
         }
         .filter(has_values);
         if reading.is_none() {
@@ -106,6 +132,13 @@ fn run(rx: Receiver<()>, latest: Arc<Mutex<Option<(Instant, Reading)>>>) {
                 } else if let Some((name, services, names)) = unsafe { wmi_connect() } {
                     reading = unsafe { wmi_read(name, &services, &names) }.filter(has_values);
                     source = reading.is_some().then_some(Source::Wmi(name, services, names));
+                }
+                if reading.is_none() {
+                    if let Some(r) = own.start().filter(has_values) {
+                        (source, reading) = (Some(Source::Own), Some(r));
+                    }
+                } else {
+                    own.release();
                 }
                 // Last: Core Temp gives the CPU only, the other two the GPUs too.
                 if reading.is_none() {
@@ -124,7 +157,7 @@ fn run(rx: Receiver<()>, latest: Arc<Mutex<Option<(Instant, Reading)>>>) {
 // ---------- Picking the four values ----------
 
 #[derive(PartialEq, Debug)]
-enum Device {
+pub(super) enum Device {
     Cpu,
     Gpu(String),
     /// The board's fan headers (its Super I/O chip, a laptop's controller): only fans are taken from it.
@@ -132,22 +165,22 @@ enum Device {
 }
 
 #[derive(PartialEq, Clone, Copy, Debug)]
-enum Kind {
+pub(super) enum Kind {
     Temp,
     Power,
     Fan,
 }
 
 #[derive(Debug)]
-struct Entry {
-    device: Device,
-    kind: Kind,
-    label: String,
-    value: f64,
+pub(super) struct Entry {
+    pub(super) device: Device,
+    pub(super) kind: Kind,
+    pub(super) label: String,
+    pub(super) value: f64,
 }
 
 /// Labels in order of preference, matched whole and without case.
-struct Labels {
+pub(super) struct Labels {
     cpu_temp: &'static [&'static str],
     cpu_power: &'static [&'static str],
     gpu_temp: &'static [&'static str],
@@ -162,7 +195,7 @@ const HWINFO: Labels = Labels {
     gpu_power: &["GPU Power", "GPU PPT", "GPU ASIC Power"],
 };
 
-const LHM: Labels = Labels {
+pub(super) const LHM: Labels = Labels {
     cpu_temp: &["CPU Package", "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)"],
     cpu_power: &["CPU Package", "Package"],
     gpu_temp: &["GPU Core"],
@@ -183,7 +216,7 @@ fn fastest<'a>(fans: impl Iterator<Item = &'a Entry>) -> Option<f64> {
     fans.map(|e| e.value).max_by(f64::total_cmp)
 }
 
-fn pick(source: &'static str, entries: &[Entry], labels: &Labels) -> Reading {
+pub(super) fn pick(source: &'static str, entries: &[Entry], labels: &Labels) -> Reading {
     let find = |device: &Device, kind: Kind, wanted: &[&str]| {
         wanted.iter().find_map(|l| entries.iter().find(|e| &e.device == device && e.kind == kind && e.label.eq_ignore_ascii_case(l)).map(|e| e.value))
     };
@@ -234,7 +267,7 @@ fn hwinfo() -> Option<Reading> {
 }
 
 /// A copy of a whole shared memory mapping, so the checks and the reads see the same bytes while its program keeps writing.
-fn mapping_bytes(name: PCWSTR) -> Option<Vec<u8>> {
+pub(super) fn mapping_bytes(name: PCWSTR) -> Option<Vec<u8>> {
     unsafe {
         let h = OpenFileMappingW(FILE_MAP_READ.0, false, name).ok()?;
         let view = MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0);

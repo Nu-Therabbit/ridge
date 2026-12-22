@@ -259,7 +259,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
 pub async fn fps_unlock() -> &'static str {
     tauri::async_runtime::spawn_blocking(|| {
         let Some(sid) = unlock::current_user_sid() else { return "failed" };
-        match unlock::run_elevated(&sid) {
+        match unlock::run_elevated(&format!("--fps-unlock {sid}")) {
             Err(result) => result,
             Ok(0) => {
                 // Forget the error so the next poll restarts the session.
@@ -280,7 +280,7 @@ pub fn elevated_unlock(sid: &str) -> i32 {
     unlock::grant(sid)
 }
 
-mod unlock {
+pub(crate) mod unlock {
     use std::os::windows::ffi::OsStrExt;
 
     use windows::core::{w, PCWSTR, PWSTR};
@@ -291,7 +291,7 @@ mod unlock {
     };
     use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
     use windows::Win32::Security::{
-        CheckTokenMembership, GetTokenInformation, LookupAccountSidW, SidTypeUser, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+        CheckTokenMembership, CreateWellKnownSid, TokenElevationType, TokenElevationTypeDefault, WinBuiltinAdministratorsSid, SECURITY_MAX_SID_SIZE, TOKEN_ELEVATION_TYPE, GetTokenInformation, LookupAccountSidW, SidTypeUser, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::System::Diagnostics::Etw::{StartTraceW, CONTROLTRACE_HANDLE};
     use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE};
@@ -384,11 +384,38 @@ mod unlock {
         }
     }
 
-    /// Starts this exe elevated with `--fps-unlock <SID>` and waits for it to exit.
-    pub fn run_elevated(sid: &str) -> Result<u32, &'static str> {
+    /// Whether this account can approve administrator rights itself, rather than another one signing in at the prompt.
+    pub fn may_elevate() -> bool {
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+                return false;
+            }
+            let mut kind = TOKEN_ELEVATION_TYPE::default();
+            let mut len = 0;
+            let read = GetTokenInformation(token, TokenElevationType, Some((&mut kind as *mut TOKEN_ELEVATION_TYPE).cast()), std::mem::size_of::<TOKEN_ELEVATION_TYPE>() as u32, &mut len).is_ok();
+            let _ = CloseHandle(token);
+            if !read {
+                return false;
+            }
+            // Without a split token: a standard account, or an administrator with UAC off.
+            kind != TokenElevationTypeDefault || is_administrator()
+        }
+    }
+
+    fn is_administrator() -> bool {
+        let mut sid = [0u8; SECURITY_MAX_SID_SIZE as usize];
+        let mut len = sid.len() as u32;
+        let sid = PSID(sid.as_mut_ptr().cast());
+        let mut member = BOOL::default();
+        unsafe { CreateWellKnownSid(WinBuiltinAdministratorsSid, None, Some(sid), &mut len).is_ok() && CheckTokenMembership(None, sid, &mut member).is_ok() && member.as_bool() }
+    }
+
+    /// Starts this exe elevated with `params` and waits for it to exit.
+    pub fn run_elevated(params: &str) -> Result<u32, &'static str> {
         let exe = std::env::current_exe().map_err(|_| "failed")?;
         let exe: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-        let params = wide(&format!("--fps-unlock {sid}"));
+        let params = wide(params);
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
             fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -419,6 +446,20 @@ mod unlock {
         let mut kind = SID_NAME_USE::default();
         LookupAccountSidW(PCWSTR::null(), psid, Some(PWSTR(name.as_mut_ptr())), &mut name_len, Some(PWSTR(domain.as_mut_ptr())), &mut domain_len, &mut kind).is_ok()
             && kind == SidTypeUser
+    }
+
+    /// Whether the text is the SID of a user account: it comes from a command line anyone can write.
+    pub fn is_user_sid(sid: &str) -> bool {
+        let mut psid = PSID::default();
+        unsafe {
+            if ConvertStringSidToSidW(PCWSTR(wide(sid).as_ptr()), &mut psid).is_err() {
+                return false;
+            }
+            // The text goes into file and task names: only Windows' own spelling of it.
+            let ok = is_user_account(psid) && sid_string(psid).as_deref() == Some(sid);
+            let _ = LocalFree(Some(HLOCAL(psid.0)));
+            ok
+        }
     }
 
     /// In the elevated process: add the account to "Performance Log Users".

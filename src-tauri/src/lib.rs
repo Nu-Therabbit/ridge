@@ -272,6 +272,24 @@ pub fn fps_elevated_unlock(sid: &str) -> i32 {
     fps::elevated_unlock(sid)
 }
 
+/// For main.rs: puts Ridge's sensor reader on this PC for an account, elevated (see system/own.rs).
+#[cfg(windows)]
+pub fn sensors_install(sid: &str) -> i32 {
+    system::own::elevated_install(sid)
+}
+
+/// For main.rs: takes it off again, elevated.
+#[cfg(windows)]
+pub fn sensors_remove(sid: &str) -> i32 {
+    system::own::elevated_remove(sid)
+}
+
+/// For main.rs: the uninstaller's step, which asks for administrator rights itself.
+#[cfg(windows)]
+pub fn sensors_uninstall() {
+    system::own::uninstall()
+}
+
 /// For main.rs: the process that puts the Windows volume and brightness indicator back after Ridge (see osd.rs).
 #[cfg(windows)]
 pub fn osd_guard(pid: &str) -> i32 {
@@ -434,6 +452,12 @@ pub fn run() {
             fps::gaming_fps,
             #[cfg(windows)]
             fps::fps_unlock,
+            #[cfg(windows)]
+            system::own::sensors_status,
+            #[cfg(windows)]
+            system::own::sensors_set,
+            #[cfg(windows)]
+            system::own::sensors_driver_page,
             #[cfg(windows)]
             controls::volume_get,
             #[cfg(windows)]

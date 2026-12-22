@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.7.2": {
+      "LibreHardwareMonitorLib": {
+        "type": "Direct",
+        "requested": "[0.9.7-pre805, 0.9.7-pre805]",
+        "resolved": "0.9.7-pre805",
+        "contentHash": "D3mb/KM3IsLMz2gR2gaxVKP48QKbEn8gn+CLAz3L1ceEMHcpCygjoMB8sFPbLU64dua6lZWTwmS9IDnv4WsSxw==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3",
+          "BlackSharp.Driver": "1.0.0",
+          "BlackSharp.Hardware.Abstractions": "1.0.0",
+          "BlackSharp.Hardware.Localization": "1.0.0",
+          "BlackSharp.Hardware.Memory": "1.0.0",
+          "BlackSharp.Hardware.Storage": "1.0.0",
+          "HidSharp": "2.6.4",
+          "System.Management": "11.0.0",
+          "System.Memory": "4.6.3",
+          "System.Threading.AccessControl": "11.0.0"
+        }
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies": {
+        "type": "Direct",
+        "requested": "[1.0.3, )",
+        "resolved": "1.0.3",
+        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+        "dependencies": {
+          "Microsoft.NETFramework.ReferenceAssemblies.net472": "1.0.3"
+        }
+      },
+      "BlackSharp.Core": {
+        "type": "Transitive",
+        "resolved": "1.3.3",
+        "contentHash": "H3GFCryo6zLQPpO/VzjrJ7mSWFNtw0I5krgjtD7a1P1W53gfnWRcQTBXSM4ls5JkOHzaga9M0CVqRZWSvkD0HQ==",
+        "dependencies": {
+          "System.Memory": "4.6.3"
+        }
+      },
+      "BlackSharp.Driver": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "gR+CYE3UU04FmaO13hQxqlZa3343AxLarxes3pmLeDm4KTHwhKBSuFvceI3hszTBB4Tfc2XZH6YNaIs3m0pWrg==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3"
+        }
+      },
+      "BlackSharp.Hardware.Abstractions": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "w7cf2JtfT/KKFJOhzRWzfGzxZR8oa+UIu1ceW6315AA1vQsAY+024waoBdCFVLUOYTh1X7cGpgJKxorFq4iXzw==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3"
+        }
+      },
+      "BlackSharp.Hardware.Chipset": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "s1zspVZd+kgPwM08jfMiCevOtnfnb6mwNErjH9qVs7DqWozq4jUnX5JCSWtoYLi8VUsSQYwQvS3Dgi/y8N2YiQ==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3",
+          "BlackSharp.Driver": "1.0.0",
+          "BlackSharp.Hardware.Abstractions": "1.0.0",
+          "BlackSharp.Hardware.Localization": "1.0.0"
+        }
+      },
+      "BlackSharp.Hardware.Localization": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "rmm61UE09XGvhZ2ObYps40MUVoiX2K0ALJ4uTyTIjBz37qbMDdjDHEYou5DUqlUvrOCOb8SZeB7p0hcPn8D4qw==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3"
+        }
+      },
+      "BlackSharp.Hardware.Memory": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "Mo8O2KqLIyxOqnA5DaTT35xBkNF2+XXAj7r1Q6c5wReHeSZeDFjpQE1hgtJ/+V92Ils733jN+bd9bQ3ADXrPNw==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3",
+          "BlackSharp.Driver": "1.0.0",
+          "BlackSharp.Hardware.Abstractions": "1.0.0",
+          "BlackSharp.Hardware.Chipset": "1.0.0",
+          "BlackSharp.Hardware.Localization": "1.0.0"
+        }
+      },
+      "BlackSharp.Hardware.Storage": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "/43Bv0W+GH6WvypnL5kA/6lUR1ieLZLRELrSRqVC89bwWSZsclGuKLhgIEDT+egf0DIh4Ucxczt4LJAG6X8QGg==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3",
+          "BlackSharp.Driver": "1.0.0",
+          "BlackSharp.Hardware.Abstractions": "1.0.0",
+          "BlackSharp.Hardware.Localization": "1.0.0",
+          "System.Memory": "4.6.3"
+        }
+      },
+      "HidSharp": {
+        "type": "Transitive",
+        "resolved": "2.6.4",
+        "contentHash": "UcGvtnXFcatwHBXr+ei8GEXvg//wjGmDGQ6Xvb+7M4vHjURAhSLIJ+dSZv0BnAhQEpNlH8G4P7JxYnMH8Aph4g=="
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies.net472": {
+        "type": "Transitive",
+        "resolved": "1.0.3",
+        "contentHash": "0E7evZXHXaDYYiLRfpyXvCh+yzM2rNTyuZDI+ZO7UUqSc6GfjePiXTdqJGtgIKUwdI81tzQKmaWprnUiPj9hAw=="
+      },
+      "System.Buffers": {
+        "type": "Transitive",
+        "resolved": "4.6.1",
+        "contentHash": "N8GXpmiLMtljq7gwvyS+1QvKT/W2J8sNAvx+HVg4NGmsG/H+2k/y9QI23auLJRterrzCiDH+IWAw4V/GPwsMlw=="
+      },
+      "System.CodeDom": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "jhvI5UbF+HuOQ5k8lyNQN+pM6fn7OSWmVK99qK+EvepjY6Ec+lg3039rvgpvXw+cT135xtzfoPpLbqppois5XA==",
+        "dependencies": {
+          "System.Memory": "4.6.3"
+        }
+      },
+      "System.Management": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "8x+8Jt/ASauIThRh7yT+kwiR7xmWbPMtTJ3p36EalBuOQZsq6NCqVejO3tlXaYQGb337zOATzrBqAzLgLa86Cg==",
+        "dependencies": {
+          "System.CodeDom": "11.0.0"
+        }
+      },
+      "System.Memory": {
+        "type": "Transitive",
+        "resolved": "4.6.3",
+        "contentHash": "qdcDOgnFZY40+Q9876JUHnlHu7bosOHX8XISRoH94fwk6hgaeQGSgfZd8srWRZNt5bV9ZW2TljcegDNxsf+96A==",
+        "dependencies": {
+          "System.Buffers": "4.6.1",
+          "System.Numerics.Vectors": "4.6.1",
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
+      },
+      "System.Numerics.Vectors": {
+        "type": "Transitive",
+        "resolved": "4.6.1",
+        "contentHash": "sQxefTnhagrhoq2ReR0D/6K0zJcr9Hrd6kikeXsA1I8kOCboTavcUC4r7TSfpKFeE163uMuxZcyfO1mGO3EN8Q=="
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "6.1.2",
+        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+      },
+      "System.Security.AccessControl": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "AUADIc0LIEQe7MzC+I0cl0rAT8RrTAKFHl53yHjEUzNVIaUlhFY11vc2ebiVJzVBuOzun6F7FBA+8KAbGTTedQ==",
+        "dependencies": {
+          "System.Security.Principal.Windows": "5.0.0"
+        }
+      },
+      "System.Security.Principal.Windows": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "t0MGLukB5WAVU9bO3MGzvlGnyJPgUlcwerXn1kzBRjwLKixT96XV0Uza41W49gVd8zEMFu9vQEFlv0IOrytICA=="
+      },
+      "System.Threading.AccessControl": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "3G/BDH6o1qzCcEfjjw0S04USmSbeRVX/ZZxmr7R5KEhLTsIPoqew+/zUSMK632TolAgtnlarG6gXgYMYXLt5+w==",
+        "dependencies": {
+          "System.Security.AccessControl": "6.0.0",
+          "System.Security.Principal.Windows": "5.0.0"
+        }
+      }
+    },
+    ".NETFramework,Version=v4.7.2/win-x64": {
+      "LibreHardwareMonitorLib": {
+        "type": "Direct",
+        "requested": "[0.9.7-pre805, 0.9.7-pre805]",
+        "resolved": "0.9.7-pre805",
+        "contentHash": "D3mb/KM3IsLMz2gR2gaxVKP48QKbEn8gn+CLAz3L1ceEMHcpCygjoMB8sFPbLU64dua6lZWTwmS9IDnv4WsSxw==",
+        "dependencies": {
+          "BlackSharp.Core": "1.3.3",
+          "BlackSharp.Driver": "1.0.0",
+          "BlackSharp.Hardware.Abstractions": "1.0.0",
+          "BlackSharp.Hardware.Localization": "1.0.0",
+          "BlackSharp.Hardware.Memory": "1.0.0",
+          "BlackSharp.Hardware.Storage": "1.0.0",
+          "HidSharp": "2.6.4",
+          "System.Management": "11.0.0",
+          "System.Memory": "4.6.3",
+          "System.Threading.AccessControl": "11.0.0"
+        }
+      },
+      "System.Security.AccessControl": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "AUADIc0LIEQe7MzC+I0cl0rAT8RrTAKFHl53yHjEUzNVIaUlhFY11vc2ebiVJzVBuOzun6F7FBA+8KAbGTTedQ==",
+        "dependencies": {
+          "System.Security.Principal.Windows": "5.0.0"
+        }
+      },
+      "System.Security.Principal.Windows": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "t0MGLukB5WAVU9bO3MGzvlGnyJPgUlcwerXn1kzBRjwLKixT96XV0Uza41W49gVd8zEMFu9vQEFlv0IOrytICA=="
+      }
+    }
+  }
+}
