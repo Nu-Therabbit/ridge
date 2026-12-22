@@ -95,6 +95,20 @@ function Test-Installed([string]$dir) {
   $true
 }
 
+# Windows refuses to replace a file that anyone has open, even to share, so reading a config while Ridge starts can make it
+# miss its write. The folder's listing opens no file: it tells when Ridge has replaced each one.
+function Get-ConfigStamp([string]$agent) {
+  $file = [IO.DirectoryInfo]::new((Split-Path $configs[$agent])).GetFiles((Split-Path $configs[$agent] -Leaf)) | Select-Object -First 1
+  if ($file) { "$($file.LastWriteTimeUtc.Ticks) $($file.Length)" }
+}
+
+# For a start that changes all four configs; Start-Ridge took the stamps before it.
+$stamps = @{}
+function Wait-Installed([string]$dir, [string]$what, [int]$seconds = 20) {
+  Wait-Until { -not @($agents | Where-Object { (Get-ConfigStamp $_) -in $null, $stamps[$_] }).Count } "$what (Ridge has not written every config)" $seconds
+  Wait-Until { Test-Installed $dir } $what $seconds
+}
+
 function Assert-UserHooks {
   foreach ($agent in $agents) {
     if (@(Get-AgentCommands $agent | Where-Object { $_ -eq 'echo mine' }).Count -ne 1) { throw "FAILED: the user's own $agent hook changed" }
@@ -133,6 +147,7 @@ function Invoke-Notch([string]$expression) {
 }
 
 function Start-Ridge([string]$from = $InstallDir) {
+  foreach ($agent in $agents) { $stamps[$agent] = Get-ConfigStamp $agent }
   Start-Process (Join-Path $from 'ridge.exe')
   $script:lastError = ''
   try {
@@ -169,7 +184,7 @@ function Assert-AsksOnce([bool]$answer) {
 function Assert-RestoredAtStart([string]$when) {
   Stop-Ridge
   Start-Ridge
-  Wait-Until { Test-Installed $InstallDir } 'the hooks to come back' 20
+  Wait-Installed $InstallDir 'the hooks to come back'
   Assert-Installed $InstallDir $when
   Wait-Until { -not (Test-Path $record) } 'the record to be cleared' 10
   Stop-Ridge
@@ -226,7 +241,7 @@ function Reset-Ridge {
   Remove-Item $record, (Join-Path $data 'hook-lifecycle.done') -ErrorAction SilentlyContinue
   Set-Configs
   Start-Ridge
-  Wait-Until { Test-Installed $InstallDir } 'the hooks to be installed'
+  Wait-Installed $InstallDir 'the hooks to be installed' 60
   Start-Sleep 1
 }
 
@@ -342,12 +357,12 @@ try {
     Copy-Item $InstallDir $a -Recurse
     New-Item "$a\Ridge.portable" | Out-Null
     Start-Ridge $a
-    Wait-Until { Test-Installed $a } 'the portable copy to take the hooks over' 20
+    Wait-Installed $a 'the portable copy to take the hooks over'
     Stop-Ridge
     # WebView2 may hold its profile in there a moment longer.
     Wait-Until { try { Move-Item $a $b; $true } catch { $false } } 'the folder to move' 30
     Start-Ridge $b
-    Wait-Until { Test-Installed $b } 'the moved copy to update the path' 20
+    Wait-Installed $b 'the moved copy to update the path'
     Assert-Installed $b 'after the move'
     Assert (-not (Invoke-Notch "window.__TAURI_INTERNALS__.invoke('hooks_restore_prompt')")) 'it asks nothing'
     Stop-Ridge
