@@ -32,6 +32,7 @@ import {
   systemTheme,
   takenIds,
   themeChoices,
+  windowsTheme,
   themeToText,
   uniqueId,
   validateTheme,
@@ -562,7 +563,7 @@ test("a file or a theme of one's own with the id \"system\" never takes the Syst
   // The ids a new theme cannot take: every built-in, the System card's and the custom ones.
   const taken = takenIds([]);
   assert.ok(taken.has("system") && BUILT_IN_THEMES.every((t) => taken.has(t.id)));
-  assert.equal(taken.size, BUILT_IN_THEMES.length + 1);
+  assert.equal(taken.size, BUILT_IN_THEMES.length + 2);
   assert.ok(takenIds([{ format: 1, id: "mine", name: "Mine", colors: {} }]).has("mine"));
   assert.notEqual(uniqueId("System", takenIds([])), "system");
 });
@@ -572,9 +573,29 @@ test("the editor's colours: all five in Ridge, in Material the starting colour f
   assert.deepEqual(editorKeys("material"), ["accent", "background"]);
 });
 
-test("the theme cards: the System card first when the system was read, then the built-ins, then one's own", () => {
+test("the theme cards: the System and Windows cards first when the system was read, then the built-ins, then one's own", () => {
   assert.deepEqual(themeChoices(null, []), BUILT_IN_THEMES);
   const sys = systemTheme({ accent: "#0078d4", dark: true })!;
   const mine: ThemeFile = { format: 1, id: "mine", name: "Mine", colors: {} };
-  assert.deepEqual(themeChoices(sys, [mine]), [sys, ...BUILT_IN_THEMES, mine]);
+  assert.deepEqual(themeChoices(sys, [mine]), [sys, windowsTheme(sys), ...BUILT_IN_THEMES, mine]);
+});
+
+test("the Windows card: Windows' surfaces by the system's side, with the system's accent", () => {
+  for (const isDarkSide of [true, false]) {
+    const sys = systemTheme({ accent: "#0078d4", dark: isDarkSide })!;
+    const win = findTheme("windows", [], sys);
+    assert.equal(win, windowsTheme(sys));
+    assert.equal(win.colors.background, isDarkSide ? "#202020" : "#f3f3f3");
+    assert.equal(win.colors.accent, "#0078d4");
+    const r = resolveTheme(win);
+    assert.equal(r.dark, isDarkSide);
+    assert.deepEqual(r.adjustments.filter((a) => !a.met), []);
+  }
+  assert.equal(findTheme("windows", [], null).id, "dark");
+  assert.equal(isBuiltIn("windows"), true);
+  const file = { file: "w.json", text: JSON.stringify({ id: "windows", name: "Windows", colors: { accent: "#ff0000" } }) };
+  assert.notEqual(importThemes([], [file]).added[0].id, "windows");
+  const s = normalizeThemeSettings({ id: "windows", custom: [{ id: "windows", name: "Windows", colors: { accent: "#ff0000" } }] });
+  assert.deepEqual([s.id, s.custom.length], [s.custom[0].id, 1]);
+  assert.notEqual(s.id, "windows");
 });
