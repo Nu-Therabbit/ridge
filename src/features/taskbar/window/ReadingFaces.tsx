@@ -4,7 +4,7 @@ import { settings } from "../../../settings/store";
 import { schemeColor, type Level } from "../../system/levels";
 import { tempLevel } from "../../system/temps";
 import { TEMP_FLOOR, TEMP_POINTS, TEMP_TOP, type Fans } from "../../system/thermals";
-import { activeTheme } from "../../themes/store";
+import { useReadingColors } from "../../themes/hues";
 import type { BarFeed } from "../barStores";
 import { linePoints, netMax } from "../systemWidgets";
 
@@ -25,9 +25,9 @@ const sum = (widths: number[]) => widths.reduce((s, w, i) => s + (i ? READING_GA
 
 /** The value's colour as ReadingView takes it, and the icon's own while coloured icons are on (never on a themed closed notch). */
 function useColors(r: Reading): { color: string; icon: string | undefined } {
-  const { system: sys, themes: { iconColors } } = settings.use();
-  const themedNotch = !!activeTheme.use().closedNotch;
-  return { color: schemeColor(sys.colors, r.level), icon: iconColors && !themedNotch ? ICON_COLORS[r.id] : undefined };
+  const sys = settings.use().system;
+  const iconColors = useReadingColors();
+  return { color: schemeColor(sys.colors, r.level), icon: iconColors ? ICON_COLORS[r.id] : undefined };
 }
 
 const percent = (r: Reading) => (r.value === null ? "-" : `${Math.round(r.value)}%`);

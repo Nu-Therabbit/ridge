@@ -10,7 +10,8 @@ import type { RowSymbol } from "../../ui/materialNames";
 import { Group, Row, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
-import { useClosedInk } from "../themes/store";
+import { OnBar } from "../themes/hues";
+import { useBarTheme } from "../themes/store";
 import { SYS_IDS, type SysId, type Zone } from "./model";
 import { SearchBoxFace, SYS_INFO } from "./window/SysItems";
 import { SAMPLE_AT, SAMPLE_TIMER, sampleFeed } from "./sampleFeed";
@@ -303,8 +304,9 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
  */
 /** A preview's ground: the bar's colour read through the ink's own tokens. */
 function usePreviewSurface({ taskbar }: Settings): CSSProperties {
-  const closed = useClosedInk(undefined);
-  const ink = previewInk(taskbar.surface, closed);
+  const { theme, ink: closedInk, own } = useBarTheme();
+  const tokens = ({ vars }: typeof theme) => ({ ...vars, "--accent": vars["--theme-accent"] });
+  const ink = previewInk(taskbar.surface, theme.closedNotch ? undefined : tokens(closedInk), own ? tokens(theme) : undefined);
   return { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
 }
 
@@ -333,7 +335,9 @@ function Preview({ id, choice, s, zones }: { id: PartId; choice: WidgetChoice; s
     <span aria-hidden dir="ltr" className="flex h-11 items-center rounded-[10px] px-2 material:rounded-[12px]" style={surface}>
       <span className={pill ? "flex items-center rounded-full bg-fill-2" : "flex"} style={pill ? { height: pill.height, paddingInline: pill.pad } : undefined}>
         <span className="grid h-[30px] overflow-clip" style={{ width }}>
-          <AnimatePresence initial={false}>{node}</AnimatePresence>
+          <OnBar value={true}>
+            <AnimatePresence initial={false}>{node}</AnimatePresence>
+          </OnBar>
         </span>
       </span>
     </span>

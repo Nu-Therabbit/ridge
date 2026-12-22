@@ -273,6 +273,9 @@ export function findTheme(id: string, custom: readonly ThemeFile[], system: Them
   return BUILT_IN_THEMES.find((t) => t.id === id) ?? custom.find((t) => t.id === id) ?? BUILT_IN_THEMES[0];
 }
 
+/** The theme an id names for a place that can have one of its own (the taskbar), or null when it names none that is there: that place then follows the app's. */
+export const ownTheme = (id: unknown, custom: readonly ThemeFile[], system: ThemeFile | null = null): ThemeFile | null => themeChoices(system, custom).find((t) => t.id === id) ?? null;
+
 /** A colour that missed its minimum and was moved. `met` is false when no lightness could reach it. */
 export interface Adjustment {
   key: ThemeKey | "yellow";

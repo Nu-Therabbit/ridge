@@ -10,6 +10,11 @@ test("a widget's preview wears the bar's ink: the closed notch's on Notch, the t
   const closed = { "--color-label": "white", "--accent": "red" };
   assert.equal(previewInk("notch", closed), closed);
   assert.equal(previewInk("theme", closed), undefined);
+  // With a theme of the bar's own, also on the Notch surface when that theme colours the closed notch (no `closed` then).
+  const own = { "--color-label": "red" };
+  assert.equal(previewInk("notch", closed, own), closed);
+  assert.equal(previewInk("theme", closed, own), own);
+  assert.equal(previewInk("notch", undefined, own), own);
 });
 
 test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the microphone, the stopwatch, Device batteries, Keep awake and Unread have none", () => {

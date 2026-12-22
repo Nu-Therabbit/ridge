@@ -60,7 +60,7 @@ import {
 } from "./themes";
 
 /** The two plain built-ins are named after their look; the ported editor themes keep their own names. */
-const themeName = (theme: ThemeFile) =>
+export const themeName = (theme: ThemeFile) =>
   !isBuiltIn(theme.id) ? theme.name : theme.id === "dark" ? t("Dunkel") : theme.id === "light" ? t("Hell") : theme.id === SYSTEM_THEME ? t("System") : theme.name;
 
 /** Settings → Themes: the theme, day and night, the colour editor and theme files. */

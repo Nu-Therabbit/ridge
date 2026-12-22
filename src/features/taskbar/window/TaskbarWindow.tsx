@@ -39,7 +39,7 @@ import type { FaceKey } from "../faceKeys";
 import { splitTray } from "../trayModel";
 import { hasWidgetMenu, isSys, isTool, isWidget, shownZones, sysOf, sysPrimaryOnly, toolOf, trashable, weatherWanted, widgetPanel, widgetScale, widgetTool } from "../widgets";
 import { toolInfo } from "../toolInfo";
-import { useHue } from "../../themes/hues";
+import { OnBar, useHue } from "../../themes/hues";
 import { BarGlass, useBarSurface } from "./BarGlass";
 import { Capsule } from "./Capsule";
 import { AppsPanel, FolderIcon } from "./AppsPanel";
@@ -1003,6 +1003,7 @@ export function TaskbarWindow() {
   return (
     <BarEdgeContext value={edge}>
     <DarkSurface value={look.dark}>
+    <OnBar value={true}>
     <BarRest panel={Boolean(open)} menu={menu !== null} card={preview !== null} dragging={dragging} />
     <div
       // Clipped, so the bar slid off the screen leaves #root nothing to scroll to when one of its buttons takes the focus.
@@ -1268,6 +1269,7 @@ export function TaskbarWindow() {
         {error?.text}
       </span>
     </div>
+    </OnBar>
     </DarkSurface>
     </BarEdgeContext>
   );

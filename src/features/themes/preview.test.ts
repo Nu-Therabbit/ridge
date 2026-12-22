@@ -69,7 +69,7 @@ test("apply() reads the style first and the preview under Material alone, and re
   const file = apply.indexOf("const file =");
   assert.ok(style > 0 && file > style, apply.slice(0, 300));
   // The draft over the preview: the colour editor shows its own colours whatever card the pointer rests on.
-  assert.ok(apply.includes('const file = draft.get()?.present ?? (style === "material" ? previewTheme.get() : null) ?? savedTheme();'), "file");
+  assert.ok(apply.includes('?? draft.get()?.present ?? (style === "material" ? previewTheme.get() : null) ?? savedTheme();'), "file");
   const start = between(store, "export function startThemes() {", "\n}\n");
   assert.ok(start.includes("previewTheme.subscribe(apply);"), "subscribe");
 });
