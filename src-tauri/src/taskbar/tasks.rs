@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CascadeWindows, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SwitchToThisWindow, TileWindows, KillTimer, PostMessageW, SetForegroundWindow, SetTimer, ShowWindowAsync, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HSHELL_HIGHBIT,
-    HSHELL_LANGUAGE, HSHELL_MONITORCHANGED, HSHELL_REDRAW, HSHELL_WINDOWREPLACED, HSHELL_WINDOWREPLACING, MDITILE_HORIZONTAL, MDITILE_VERTICAL, MDITILE_ZORDER,
+    HSHELL_LANGUAGE, HSHELL_MONITORCHANGED, HSHELL_REDRAW, HSHELL_WINDOWREPLACED, HSHELL_WINDOWREPLACING, IsWindow, MDITILE_HORIZONTAL, MDITILE_VERTICAL, MDITILE_ZORDER,
     SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SW_RESTORE, WM_SYSCOMMAND, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
 };
@@ -916,6 +916,13 @@ pub(crate) fn release() -> Option<isize> {
     activate(target).ok()?;
     // A dialog the app has open comes forward in its place (`activate`).
     Some(front_of(target).0 as isize)
+}
+
+/// The window in front before the bar, listed or not (the desktop, a Ridge window); None before any, once it is gone, and for a
+/// bar (`begin` stores whatever is in front).
+pub(super) fn previous_front() -> Option<isize> {
+    let h = FOREGROUND.load(Ordering::SeqCst);
+    (h != 0 && unsafe { IsWindow(Some(HWND(h as _))) }.as_bool() && !screens::is_bar(h)).then_some(h)
 }
 
 /// Icons of listed apps without Start entries, from their exe, cached per group. Only listed groups: the page never names a

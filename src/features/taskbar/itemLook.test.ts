@@ -103,7 +103,7 @@ test("a hover draws only the button it leaves and the one it reaches, and a redr
   assert.ok(item.includes("const lifted = useHovered(props.hover)"));
   assert.ok(bar.includes("onEnter: () => barHover.set(key)"));
   // A note or an error wins over the name, and a menu, a panel, a drag or a card hides both (label null).
-  assert.ok(item.includes("const label = props.label !== undefined ? props.label : lifted ? (props.hoverLabel ?? null) : null"));
+  assert.ok(item.includes("const label = props.label !== undefined ? props.label : lifted && hoverNames ? (props.hoverLabel ?? null) : null"));
   for (const name of ["Mark", "ProgressLine", "Label"]) assert.ok(item.includes(`const ${name} = memo(function ${name}(`), name);
 });
 

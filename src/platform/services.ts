@@ -1346,6 +1346,8 @@ export type RecycleBin = { items: number; bytes: number };
  * from Windows' text services, null for a plain keyboard layout ("Microsoft Pinyin" and "微信输入法" share the zh-CN one, #99).
  */
 export type InputLang = { lang: string; region: string; method: string | null };
+/** A keyboard layout of the bar's input menu (taskbar/input.rs). */
+export type InputLayout = { id: number; name: string; lang: string; keyboard: string; current: boolean };
 
 /**
  * The mobile hotspot (taskbar/toggles.rs): on, off, switching, or why it cannot be used (no internet, a policy, the system, this PC);
@@ -1434,6 +1436,8 @@ export const taskbar = {
   shell: (action: "start" | "winx" | "quick" | "taskmgr" | "search" | "taskview" | "widgets" | "input" | "desktop" | "keyboard" | "cast"): Promise<void> => (isNative ? invoke("taskbar_shell", { action }) : Promise.resolve()),
   /** The keyboard language of the window in front, as Windows' indicator writes it; null with one layout installed. */
   input: (): Promise<InputLang | null> => (isNative ? invoke<InputLang | null>("taskbar_input") : Promise.resolve(null)),
+  inputList: (): Promise<InputLayout[]> => (isNative ? invoke<InputLayout[]>("taskbar_input_list") : Promise.resolve([])),
+  inputSet: (id: number): Promise<void> => (isNative ? invoke("taskbar_input_set", { id }) : Promise.resolve()),
   /** The main bar draws the input language, or no longer does: Rust looks for a change only meanwhile. */
   inputWatch: (on: boolean): void => {
     if (isNative) void invoke("taskbar_input_watch", { on }).catch(() => {});
