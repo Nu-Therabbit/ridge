@@ -13,7 +13,7 @@ import { postFiles } from "../../../platform/drop";
 import { launcher, systemControls, taskbar } from "../../../platform/services";
 import { settings } from "../../../settings/store";
 import { RidgeMark } from "../../../ui/RidgeMark";
-import { AppIcon } from "../../launcher/AppIcon";
+import { AppIcon, DarkSurface } from "../../launcher/AppIcon";
 import { useIcons } from "../../launcher/store";
 import { useThemedAccent } from "../../themes/store";
 import { convertMode } from "../../convert/mode";
@@ -1000,6 +1000,7 @@ export function TaskbarWindow() {
   const drop = <TrayDrop bar={bar} more={trayMore} size={trayIcon(size)} gap={between} />;
   return (
     <BarEdgeContext value={edge}>
+    <DarkSurface value={look.dark}>
     <BarRest panel={Boolean(open)} menu={menu !== null} card={preview !== null} dragging={dragging} />
     <div
       // Clipped, so the bar slid off the screen leaves #root nothing to scroll to when one of its buttons takes the focus.
@@ -1263,6 +1264,7 @@ export function TaskbarWindow() {
         {error?.text}
       </span>
     </div>
+    </DarkSurface>
     </BarEdgeContext>
   );
 }
