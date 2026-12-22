@@ -50,6 +50,9 @@ export const useMemo = <T>(make: () => T) => make();
 /** A let, so a test can make this page the notch's: store.ts reads the live binding. */
 export let isNotchWindow = false;
 const beNotch = (on: boolean) => void (isNotchWindow = on);
+/** The same for the bar's window. */
+export let isTaskbarWindow = false;
+const beBar = (on: boolean) => void (isTaskbarWindow = on);
 /** The colours the notch gave the settings window to open in. */
 const backgrounds: string[] = [];
 export const settingsWindow = { background: async (color: string) => void backgrounds.push(color) };
@@ -74,10 +77,16 @@ export const systemAccent = {
     return () => {};
   },
 };
-export const settings = createStore({ themes: { ...THEME_DEFAULTS, id: "light" }, display: { bounce: true }, weather: null });
+export const settings = createStore({ themes: { ...THEME_DEFAULTS, id: "light" }, taskbar: { theme: null as string | null }, display: { bounce: true }, weather: null });
 /** How often store.ts wrote the settings: a preview never does. */
 let writes = 0;
-export const updateSettings = () => void writes++;
+type Settings = ReturnType<typeof settings.get>;
+/** What the last write makes of the settings. */
+let written: (s: Settings) => Partial<Settings> = () => ({});
+export const updateSettings = (change: typeof written) => {
+  writes++;
+  written = change;
+};
 /** What applyFont() last gave measure.ts: the row's family, the caption's tracking, and whether tabular text is measured in the page. */
 let family = "", spacing = -1, tabular: boolean | null = null;
 export function setRowFamily(f: string, s: number) {
@@ -322,4 +331,37 @@ test("a draft ends the preview when it starts, and wins over a preview still set
   store.previewTheme.set(null);
   store.discardEdits();
   assert.equal(vars["--color-notch"], light);
+});
+
+test("the bar's window alone draws the bar's own theme, also while another is edited, and follows the app's without one or once it is gone", async () => {
+  const store = (await import("./store.ts")) as typeof import("./store");
+  const named = (id: string) => BUILT_IN_THEMES.find((x) => x.id === id)!;
+  const ground = (id: string) => resolveTheme(named(id)).vars["--color-notch"];
+  const own = (theme: string | null) => settings.set({ ...settings.get(), taskbar: { theme } });
+  store.draft.set(null);
+  store.previewTheme.set(null);
+  settings.set({ ...settings.get(), themes: { ...settings.get().themes, id: "light", design: "crest" } });
+  own("nord");
+  assert.equal(vars["--color-notch"], ground("light"), "another window");
+  beBar(true);
+  own("nord");
+  assert.equal(vars["--color-notch"], ground("nord"));
+  assert.equal(store.activeTheme.get().id, "nord");
+  store.startEditing("x");
+  assert.equal(vars["--color-notch"], ground("nord"), "while a theme is edited");
+  store.draft.set(null);
+  own("deleted");
+  assert.equal(vars["--color-notch"], ground("light"), "gone");
+  own(null);
+  assert.equal(vars["--color-notch"], ground("light"), "none");
+  beBar(false);
+});
+
+test("deleting the bar's own theme lets the bar follow the app's again, and deleting another leaves it", async () => {
+  const store = (await import("./store.ts")) as typeof import("./store");
+  const s = { ...settings.get(), taskbar: { theme: "mine" } };
+  store.deleteCustomTheme("mine");
+  assert.equal(written(s).taskbar?.theme, null);
+  store.deleteCustomTheme("other");
+  assert.equal(written(s).taskbar?.theme, "mine");
 });

@@ -18,8 +18,9 @@ import type { RowSymbol } from "../../ui/materialNames";
 import { FavoriteList } from "../launcher/FavoriteList";
 import { MoveButton } from "../launcher/FavoriteList";
 import { normalizeFavorites } from "../launcher/apps";
-import { activeTheme, darkInk } from "../themes/store";
-import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../themes/ThemeSettings";
+import { systemFile, useBarTheme } from "../themes/store";
+import { themeChoices } from "../themes/themes";
+import { GlassFps, GlassSlider, WindowsBlockNote, themeName, useWindowsBlock } from "../themes/ThemeSettings";
 import { barVeil, themeVeils } from "./look";
 import { magnify as magnifyAt } from "./look";
 import { EDGE_GAP, fitIcon, HEIGHT, ICON, MAGNIFY_SCALE, MAGNIFY_SPREAD, moveItem, PADDING, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
@@ -459,22 +460,25 @@ export function TaskbarApps() {
 
 /**
  * Taskbar → Appearance: the bar's shape, height, its icons' and its widgets' size, its background, its transparency and its glass.
- * Colours, theme and the glass's sliders are the ones of Notch → Themes.
+ * Its theme and its coloured icons are the ones of Notch → Themes until it gets its own; the glass's sliders always are.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify, magnifyScale, magnifySpread } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, theme: themeId, iconColors, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify, magnifyScale, magnifySpread } = settings.use().taskbar;
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
   const startLabel: Record<StartIcon, string> = { windows: "Windows", crest: "Ridge", dots: t("Punkte"), rocket: t("Rakete"), sparkle: t("Funkeln"), star: t("Stern") };
-  const fps = settings.use().themes.glassFps;
-  const theme = activeTheme.use();
+  const { glassFps: fps, custom } = settings.use().themes;
+  const { theme, ink, own } = useBarTheme();
+  const system = systemFile.use();
+  // The browser demo's bar is drawn in the notch's own page, which has one theme.
+  const oneTheme = demoBarOffered.use();
   const appDesign = design.use();
   // The glass's switch only where the live glass can run (src/notch/glass/live.ts), as in Notch → Themes.
   const support = liveSupport.use(), live = support?.supported === true;
   // How much of the screen behind shows, as the notch's Transparency says it: the surface's veil (look.ts barVeil) on the Notch
   // surface's Dark tokens, unless the theme colours the closed notch too (useBarSurface).
-  const veils = themeVeils(surface === "notch" && !theme.closedNotch ? darkInk() : theme.vars);
+  const veils = themeVeils(surface === "notch" && !theme.closedNotch ? ink.vars : theme.vars);
   const seen = Math.round((1 - barVeil({ transparency, glass: glass && live, reduced: false, ...veils })) * 100);
   const blocked = useWindowsBlock() !== null;
   return (
@@ -559,6 +563,39 @@ export function TaskbarLook() {
           <span className="tabular w-14 shrink-0 text-end text-caption text-label-2">{widgetSize} %</span>
         </div>
       </Row>
+      {!oneTheme && (
+        <Row
+          icon="palette"
+          label={t("Theme")}
+          hint={
+            <>
+              {t("Farben der Leiste und ihrer Bereiche. Stil, Schrift und Glas gelten weiter für die ganze App")}
+              {own && surface === "notch" && !theme.closedNotch && <span className="mt-1 block">{t("Der Hintergrund bleibt schwarz, bis Hintergrund auf Theme steht")}</span>}
+            </>
+          }
+        >
+          <Select
+            width="w-44"
+            value={own ? themeId! : ""}
+            options={[{ value: "", label: t("Wie die Notch") }, ...themeChoices(system, custom).map((x) => ({ value: x.id, label: themeName(x) }))]}
+            onChange={(id) => setTaskbar({ theme: id || null })}
+          />
+        </Row>
+      )}
+      <Row icon="colors" label={t("Farbige Symbole")} hint={t("Wetter, Werte und Werkzeuge der Leiste in eigenen Farben")}>
+        <Segmented
+          id="taskbar-icon-colors"
+          size="sm"
+          label={t("Farbige Symbole")}
+          value={iconColors === null ? "app" : iconColors ? "on" : "off"}
+          onChange={(v) => setTaskbar({ iconColors: v === "app" ? null : v === "on" })}
+          options={[
+            { value: "app", label: t("Wie die Notch") },
+            { value: "on", label: t("An") },
+            { value: "off", label: t("Aus") },
+          ]}
+        />
+      </Row>
       <Row icon="format_color_fill" label={t("Hintergrund")} hint={t("Notch: wie die geschlossene Notch. Theme: die Hintergrundfarbe des Themes")}>
         <Segmented
           id="taskbar-surface"
@@ -605,7 +642,7 @@ export function TaskbarLook() {
           <GlassFps note={t("Gilt auch für die Notch")} />
         </>
       )}
-      <Row icon="palette" label={<span className="whitespace-normal">{t("Farben und Thema gelten auch für die Taskleiste")}</span>}>
+      <Row icon="palette" label={<span className="whitespace-normal">{t("Themen ansehen, bearbeiten und eigene anlegen")}</span>}>
         <Button onClick={() => nav.set({ tabId: "settings", section: "themes" })}>{t("Themen")}</Button>
       </Row>
     </Group>

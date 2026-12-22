@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { settings } from "../../settings/store";
 import type { Hue } from "./themes";
 
@@ -10,7 +11,13 @@ export type { Hue };
 
 export const hueVar = (hue: Hue) => `var(--hue-${hue})`;
 
-export const useIconColors = () => settings.use().themes.iconColors;
+/** Whether what is inside belongs to the taskbar, which can have coloured icons of its own: the bar with its panels, and its previews in the settings. */
+export const OnBar = createContext(false);
+
+export function useIconColors(): boolean {
+  const { themes, taskbar } = settings.use();
+  return (useContext(OnBar) ? taskbar.iconColors : null) ?? themes.iconColors;
+}
 
 /** The icon's colour while coloured icons are on, else undefined (the icon keeps its text colour). */
 export function useHue(hue: Hue | undefined): string | undefined {

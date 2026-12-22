@@ -81,6 +81,10 @@ export interface TaskbarSettings {
   /** The room between a bar off the edge and the screen's edges, CSS px; a docked bar has none, whatever this says (look.ts barGap). */
   edgeGap: number;
   surface: "notch" | "theme";
+  /** The theme of the bar and its panels by its id, or null for the app's; one that is gone counts as null (themes.ts ownTheme). */
+  theme: string | null;
+  /** Coloured icons on the bar and its panels: on, off, or null for the app's own switch (hues.ts useIconColors). */
+  iconColors: boolean | null;
   pinned: Favorite[] | null;
   windowsPins: string[] | null;
   shape: BarShape;
@@ -163,6 +167,8 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   padRight: 4,
   edgeGap: 4,
   surface: "notch",
+  theme: null,
+  iconColors: null,
   pinned: null,
   windowsPins: null,
   shape: "floating",
@@ -321,6 +327,8 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     padRight: withinExact(s.padRight, PADDING, d.padRight),
     edgeGap: withinExact(s.edgeGap, EDGE_GAP, d.edgeGap),
     surface: s.surface === "theme" ? "theme" : "notch",
+    theme: typeof s.theme === "string" && s.theme ? s.theme : null,
+    iconColors: typeof s.iconColors === "boolean" ? s.iconColors : null,
     pinned,
     windowsPins: Array.isArray(s.windowsPins) ? [...new Set(s.windowsPins.filter((id): id is string => typeof id === "string"))] : null,
     shape: SHAPES.includes(s.shape as BarShape) ? (s.shape as BarShape) : d.shape,

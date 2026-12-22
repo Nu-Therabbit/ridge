@@ -11,6 +11,7 @@ import { ofRate, ofShare, schemeColor, type Level } from "../../../features/syst
 import { system } from "../../../features/system/store";
 import { tempLevel } from "../../../features/system/temps";
 import { settings } from "../../../settings/store";
+import { useIconColors } from "../../../features/themes/hues";
 import { activeTheme } from "../../../features/themes/store";
 import { barShowsBattery } from "../../../features/taskbar/model";
 import { shownLoads, type ClosedSettings } from "../parts";
@@ -121,7 +122,8 @@ function spoken(r: Reading): string | undefined {
 /** A dial open at the bottom with its letter, then the number; FPS as a word, the others with a small glyph. */
 export function ReadingView({ reading }: { reading: Reading }) {
   const { id, value, level, source, charging, detail, reserveTime } = reading;
-  const { system: sys, themes: { iconColors } } = settings.use();
+  const sys = settings.use().system;
+  const iconColors = useIconColors();
   const still = useStill();
   const themedNotch = !!activeTheme.use().closedNotch;
   const color = id === "fps" ? "var(--color-label)" : id === "battery" && charging ? "var(--color-green)" : schemeColor(sys.colors, level);

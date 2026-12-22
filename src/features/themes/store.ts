@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { flushSync } from "react-dom";
 import { createStore } from "../../lib/store";
-import { isNotchWindow } from "../../lib/windowKind";
+import { isNotchWindow, isTaskbarWindow } from "../../lib/windowKind";
 import { systemAccent, themeFiles, type SystemAccent } from "../../platform/services";
 import { settingsWindow } from "../../platform/native";
 import { settings, updateSettings } from "../../settings/store";
@@ -21,6 +21,7 @@ import {
   fontStack,
   importThemes,
   isBuiltIn,
+  ownTheme,
   readableAccent,
   resolveTheme,
   setThemeColor,
@@ -75,12 +76,25 @@ export function savedTheme(now = new Date()): ThemeFile {
   return findTheme(activeThemeId(themes, now, weather), themes.custom, systemFile.get());
 }
 
+/** The bar's own theme, or null while it follows the app's. */
+function savedBarTheme(): ThemeFile | null {
+  const { taskbar, themes } = settings.get();
+  return ownTheme(taskbar.theme, themes.custom, systemFile.get());
+}
+
 /** The system asks for more contrast (Increase contrast on macOS): Material takes its scheme at contrast 1. */
 const moreContrast = typeof matchMedia === "function" ? matchMedia("(prefers-contrast: more)") : null;
 /** The system's side changes: read the accent again, for where its change event does not carry the side. */
 const darkScheme = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 /** In development `?design=material` or `crest` sets the style of this page alone, unsaved, for screenshots. */
 const pageDesign = import.meta.env.DEV ? new URLSearchParams(location.search).get("design") : null;
+
+/** A theme file as a Style draws it, with the black closed notch's ink beside it (inkTheme). */
+function drawn(file: ThemeFile, style: Design): { theme: ResolvedTheme; ink: ResolvedTheme } {
+  if (style !== "material") return { theme: resolveTheme(file), ink: DARK };
+  const how = { contrast: moreContrast?.matches ? 1 : 0, black: settings.get().themes.materialBlack } as const;
+  return { theme: resolveMaterial(file, how), ink: materialInk(file, how) };
+}
 
 let lastKey = "";
 let lastNotch = "";
@@ -90,15 +104,15 @@ function apply() {
   const style: Design = pageDesign === "material" || pageDesign === "crest" ? pageDesign : settings.get().themes.design;
   // The style first: a preview left over when another window switches to Ridge must not show there. The draft over the preview:
   // the colour editor shows its own colours whatever card the pointer rests on.
-  const file = draft.get()?.present ?? (style === "material" ? previewTheme.get() : null) ?? savedTheme();
+  // The bar with a theme of its own keeps it, whatever is edited meanwhile.
+  const file = (isTaskbarWindow ? savedBarTheme() : null) ?? draft.get()?.present ?? (style === "material" ? previewTheme.get() : null) ?? savedTheme();
   const more = moreContrast?.matches ?? false;
   const black = settings.get().themes.materialBlack;
   const bounce = settings.get().display.bounce;
   const key = JSON.stringify([style, more, black, bounce, file]);
   if (key === lastKey) return;
   lastKey = key;
-  const contrast = more ? 1 : 0;
-  const resolved = style === "material" ? resolveMaterial(file, { contrast, black }) : resolveTheme(file);
+  const { theme: resolved, ink } = drawn(file, style);
   const root = document.documentElement;
   const write = () => {
     // A crossfade's callback waits for a frame; a newer apply() in between has already drawn what is due.
@@ -111,7 +125,7 @@ function apply() {
     // Here, not after apply(): a crossfade draws this later, and the font must follow the Style it draws.
     applyFont();
     // Before activeTheme, whose listeners (the glass) read the ink.
-    inkTheme.set(style === "material" ? materialInk(file, { contrast, black }) : DARK);
+    inkTheme.set(ink);
     activeTheme.set(resolved);
   };
   if (wantsViewTransition(root.dataset.design as Design | undefined, style, typeof document.startViewTransition === "function")) {
@@ -221,6 +235,16 @@ export function useClosedInk(raw: string | undefined): Record<string, string> | 
   return useMemo(() => (theme.closedNotch ? undefined : { ...ink.vars, "--accent": raw ?? ink.vars["--theme-accent"] }), [raw, theme.closedNotch, ink]);
 }
 
+/** The bar's theme and its closed notch's ink as another window draws them (the settings' previews): the bar's own, or this window's with `own` false. */
+export function useBarTheme(): { theme: ResolvedTheme; ink: ResolvedTheme; own: boolean } {
+  const { taskbar, themes } = settings.use();
+  const system = systemFile.use();
+  const style = design.use();
+  const theme = activeTheme.use(), ink = inkTheme.use();
+  const file = ownTheme(taskbar.theme, themes.custom, system);
+  return useMemo(() => (file ? { ...drawn(file, style), own: true } : { theme, ink, own: false }), [file, style, theme, ink, themes.materialBlack]);
+}
+
 /** The closed row's ink over its glass (themes.ts closedGlassInk), while that glass shows; undefined otherwise. */
 export function useClosedGlassInk(accent: string, on: boolean): Record<string, string> | undefined {
   const theme = activeTheme.use();
@@ -248,6 +272,8 @@ export function deleteCustomTheme(id: string) {
         id: gone(t.id, THEME_DEFAULTS.id),
         schedule: { ...t.schedule, day: gone(t.schedule.day, THEME_DEFAULTS.schedule.day), night: gone(t.schedule.night, THEME_DEFAULTS.schedule.night) },
       },
+      // The bar follows the app's again; a new theme can take the id later.
+      taskbar: s.taskbar.theme === id ? { ...s.taskbar, theme: null } : s.taskbar,
     };
   });
 }

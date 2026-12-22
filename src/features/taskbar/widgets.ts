@@ -62,11 +62,11 @@ export type ToolSwitch = { id: string; enabled: boolean };
 
 /**
  * The ink a widget's preview on the Widgets page wears, as the bar's own (useBarSurface in window/BarGlass.tsx): the closed notch's
- * (`closed`) on the Notch surface, the theme's (undefined) otherwise.
+ * (`closed`) on the Notch surface, the theme's otherwise: `own`, the tokens of the bar's own theme, or undefined for the window's.
  */
 // shortcut: a copy of useBarSurface's ink line, BarGlass.tsx being Material's; one helper for both once the contract lets it move.
-export function previewInk(surface: TaskbarSettings["surface"], closed: Record<string, string> | undefined): Record<string, string> | undefined {
-  return surface === "notch" ? closed : undefined;
+export function previewInk(surface: TaskbarSettings["surface"], closed: Record<string, string> | undefined, own?: Record<string, string>): Record<string, string> | undefined {
+  return (surface === "notch" ? closed : undefined) ?? own;
 }
 
 /**

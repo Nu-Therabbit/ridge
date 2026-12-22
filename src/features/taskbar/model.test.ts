@@ -104,6 +104,10 @@ test("any saved value becomes valid bar settings", () => {
   assert.equal(normalizeTaskbar({ height: 40, iconSize: 40 }).iconSize, 40); // fitIcon shrinks it where it is drawn, not in the saved setting
   assert.equal(fitIcon(40, 40), 28);
   assert.equal(normalizeTaskbar({ surface: "glass" }).surface, "notch");
+  assert.equal(normalizeTaskbar({ theme: "nord" }).theme, "nord");
+  for (const theme of ["", 1, null]) assert.equal(normalizeTaskbar({ theme }).theme, null);
+  for (const iconColors of [true, false]) assert.equal(normalizeTaskbar({ iconColors }).iconColors, iconColors);
+  assert.equal(normalizeTaskbar({ iconColors: "on" }).iconColors, null);
   assert.deepEqual(normalizeTaskbar({ pinned: [{ id: "a", name: "A" }, { id: "a", name: "B" }, { id: 1 }] }).pinned, [{ id: "a", name: "A" }]);
   normalizeTaskbar(undefined).zones.left.push("crest");
   assert.deepEqual(TASKBAR_DEFAULTS.zones.left, []);
