@@ -81,6 +81,10 @@ jobs:
           foreach ($exe in 'ridge.exe', 'ridge-notify.exe') {
             if (-not (Test-Path (Join-Path $dir $exe))) { Write-Error "$exe is missing from the installed folder"; exit 1 }
           }
+      # The runner is an administrator, so the steps behind the switch's prompt run for real. It has no PawnIO: no readings here.
+      - name: Sensor reader on and off
+        shell: pwsh
+        run: ./scripts/test-sensors.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'ridge-install/ridge.exe')
       # The nine cases of the spec's upgrade table, on this real installer: hooks kept, removed, restored or asked about.
       - name: Agent hooks across install, upgrade and uninstall
         shell: pwsh

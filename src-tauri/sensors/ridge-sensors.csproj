@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Part of Windows 10 and 11, so no runtime ships with it. -->
+    <TargetFramework>net472</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ridge-sensors</AssemblyName>
+    <RootNamespace>RidgeSensors</RootNamespace>
+    <Product>Ridge</Product>
+    <AssemblyTitle>Ridge Sensors</AssemblyTitle>
+    <DebugType>none</DebugType>
+    <!-- The SDK adds this package only where Visual Studio has no .NET 4.7.2 pack, which would make the lock file differ by PC. -->
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 0.9.6 reads the case fans of newer MSI boards as 0. On each update: look for a driver the library installs by itself. -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="[0.9.7-pre805]" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="[1.0.3]" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

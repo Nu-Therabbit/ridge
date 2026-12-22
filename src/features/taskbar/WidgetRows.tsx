@@ -7,6 +7,7 @@ import { clocks } from "../clocks/store";
 import { isZone } from "../clocks/zones";
 import { Select, SubSwitch } from "../../ui/controls";
 import { setMusic } from "../now-playing/music";
+import { system } from "../system/store";
 import { shownIds } from "../usage/cards";
 import { TOOL_BUTTONS, variantOf, type SysItem, type ToolItem, type Zone } from "./model";
 import { setTaskbar } from "./store";
@@ -28,6 +29,7 @@ export const widgetNeeds = (s: Settings, zoned: boolean): Partial<Record<Removab
   script: !(s.notices.enabled && s.notices.cli) && t("Braucht Live-Mitteilungen und ridge-notify"),
   calendar: !s.calendar.sources.length && t("Kein Kalender verbunden"),
   rings: !shownIds(s.aiUsage.order, s.usage).length && !s.customProviders.length && t("Keine Anbieter aktiv"),
+  temps: variantOf(s.taskbar.variants, "temps") === "fans" && system.get().fans.cpu === null && system.get().fans.case === null && t("CPU- und Gehäuselüfter brauchen „CPU-Temperatur und Lüfter lesen“ unter Werkzeuge → Hardware (nur x64), oder HWiNFO"),
   world: !zoned && t("Braucht eine Zeitzone in Uhren"),
   unread: !(s.notices.enabled && s.notices.windows) ? t("Braucht Live-Mitteilungen von Windows") : !s.taskbar.unread.length && t("Keine App gewählt"),
 });

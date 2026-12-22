@@ -10,5 +10,11 @@ fn main() {
         }
         println!("cargo:rustc-link-arg-bin=ridge=delayimp.lib");
     }
+    // The sensor reader (scripts/sensors.mjs), built before every `tauri build`; empty where it was not, and on ARM64, which its
+    // driver does not support: own.rs then offers none.
+    println!("cargo:rerun-if-changed=sensors");
+    let packed = std::fs::read("sensors/dist/sensors.zip").ok().filter(|_| std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64"));
+    let to = std::path::Path::new(&std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("sensors.zip");
+    std::fs::write(to, packed.unwrap_or_default()).expect("the sensor reader could not be copied");
     tauri_build::build()
 }

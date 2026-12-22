@@ -18,6 +18,7 @@
 
 mod external;
 pub(crate) mod hw;
+pub mod own;
 
 pub(crate) use hw::{bar_drives, BarDrive};
 

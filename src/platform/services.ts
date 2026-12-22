@@ -243,7 +243,7 @@ export interface SystemStats {
   meter: [string, number][];
   nvml: { name: string; watts: number | null; temp: number | null; /** The fan in percent of its top speed (desktops; none on laptops). */ fan?: number | null }[];
   /**
-   * From HWiNFO, LibreHardwareMonitor or Core Temp while one of them runs; `source` is the program's name. The fans in rpm: the CPU's,
+   * From HWiNFO, LibreHardwareMonitor or Core Temp while one of them runs, or Ridge's own reader (`sensorReader`); `source` is the program's name. The fans in rpm: the CPU's,
    * the fastest other one of the board (`caseFan`) and each GPU's; null where the program does not name one.
    */
   external: { source: string; cpuTemp: number | null; cpuWatts: number | null; cpuFan: number | null; caseFan: number | null; gpus: { name: string; temp: number | null; watts: number | null; fan: number | null }[] } | null;
@@ -797,6 +797,38 @@ export const mockStatus = (() => {
     },
   };
 })();
+
+// ---------- Ridge's own sensor reader ----------
+
+/** Reads the CPU's temperature and the board's fans with administrator rights of its own (system/own.rs). */
+export interface SensorReader {
+  /** This build has it. */
+  available: boolean;
+  on: boolean;
+  /** On, but from another version of Ridge. */
+  outdated: boolean;
+  /** The PawnIO driver is installed. */
+  driver: boolean;
+  /** silent: started without an answer; empty: it answers without readings. */
+  problem: "silent" | "empty" | null;
+}
+
+/** Outside the app it is a stand-in, so the page can be seen in the browser. */
+let demoReader: SensorReader = { available: true, on: false, outdated: false, driver: true, problem: null };
+
+export const sensorReader = {
+  status: (): Promise<SensorReader> => (isNative ? invoke("sensors_status") : Promise.resolve(demoReader)),
+  /** Turns it on, brings it up to date or takes it off, with one UAC prompt. */
+  set(on: boolean): Promise<"ok" | "cancelled" | "failed"> {
+    if (isNative) return invoke("sensors_set", { on });
+    demoReader = { ...demoReader, on };
+    return Promise.resolve("ok");
+  },
+  /** The site of the PawnIO driver. */
+  driverPage() {
+    if (isNative) void invoke("sensors_driver_page");
+  },
+};
 
 // ---------- Gaming mode ----------
 

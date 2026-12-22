@@ -1,0 +1,6 @@
+<Project>
+  <!-- Out of this folder: Cargo watches it (build.rs), and nothing built belongs in the tree. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../target/sensors/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
