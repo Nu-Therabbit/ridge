@@ -15,7 +15,7 @@ import { settings } from "../../../settings/store";
 import { RidgeMark } from "../../../ui/RidgeMark";
 import { AppIcon, DarkSurface } from "../../launcher/AppIcon";
 import { useIcons } from "../../launcher/store";
-import { useThemedAccent } from "../../themes/store";
+import { activeTheme, useThemedAccent } from "../../themes/store";
 import { convertMode } from "../../convert/mode";
 import { awakeOn } from "../../overview/awake";
 import { awake, startAwake, stopAwake } from "../../overview/store";
@@ -334,6 +334,8 @@ export function TaskbarWindow() {
   const [faded, setFaded] = useState(false);
   // Slid off the screen, the bar runs no glass, as when it hides.
   const look = useBarSurface(boxes, down && (!fadeHide || faded));
+  // The panel's surface, the theme's whatever the bar's.
+  const themeDark = activeTheme.use().dark;
   const appDesign = design.use();
   // The shape slides out of its still box by its height and the gap at the edge, off the screen (useAutoHide).
   const slide = {
@@ -1183,6 +1185,7 @@ export function TaskbarWindow() {
       </div>
       {/* Outside the bar's ink, which would lay an Arabic panel out left to right: the panel has the theme's colours whatever the bar's
           background, as the notch's open panel has. */}
+      <DarkSurface value={themeDark}>
       <BarPanel
         bar={bar}
         onPlace={placeMenuZone}
@@ -1250,6 +1253,7 @@ export function TaskbarWindow() {
             : null
         }
       />
+      </DarkSurface>
       {/* Under Material in the bar's ink as ItemDrop is, so the Notch surface's ink reaches its disc and line; Ridge's as before, outside it.
           After the panel, which an icon is dragged out of. */}
       {appDesign === "material" ? (
