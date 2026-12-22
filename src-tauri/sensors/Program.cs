@@ -1,6 +1,6 @@
 // ridge-sensors.exe: reads the CPU's temperature and power and the board's fans, which Windows gives only to administrators with a
 // kernel driver, and publishes them for Ridge (src-tauri/src/system/own.rs), which runs without either.
-// Started by a scheduled task with administrator rights. One way only: it takes no arguments, commands or paths, and ends by
+// Started by a scheduled task as Windows' SYSTEM account. One way only: it takes no arguments, commands or paths, and ends by
 // itself when nobody wants readings.
 
 using System;
@@ -15,9 +15,9 @@ using LibreHardwareMonitor.Hardware;
 static class Program
 {
     /// The block Ridge opens read-only.
-    const string Block = @"Local\RidgeSensors";
+    const string Block = @"Global\RidgeSensors";
     /// Ridge holds this mutex open while it wants readings.
-    const string Wanted = @"Local\RidgeSensorsWanted";
+    const string Wanted = @"Global\RidgeSensorsWanted";
     const int IntervalMs = 1000;
     static readonly TimeSpan Linger = TimeSpan.FromSeconds(10);
 
@@ -25,12 +25,18 @@ static class Program
     // Entry (88 bytes): device, kind, value (8), label (72 bytes of UTF-16, zero-ended).
     const int Magic = 0x4E455352; // "RSEN"
     const int Version = 1, HeaderSize = 32, EntrySize = 88, LabelBytes = 72, MaxEntries = 64;
-    const int StateStarting = 0, StateReading = 1, StateNotAdmin = 2, StateFailed = 3;
+    const int StateStarting = 0, StateReading = 1, StateFailed = 3;
 
     struct Entry { public int Device, Kind; public double Value; public string Label; }
 
     static int Main()
     {
+        // Two of the libraries know the temp folder, and any program can put files into SYSTEM's: one that only administrators can write.
+        string temp = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "temp");
+        Environment.SetEnvironmentVariable("TMP", temp);
+        Environment.SetEnvironmentVariable("TEMP", temp);
+        try { System.IO.Directory.CreateDirectory(temp); }
+        catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { }
         MemoryMappedFile file;
         try { file = Create(); }
         catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { return 2; } // The name is taken.
@@ -40,7 +46,6 @@ static class Program
             view.Write(0, Magic);
             view.Write(4, Version);
             Publish(view, StateStarting, new List<Entry>());
-            bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
             // Its default is HAWK, a kernel driver the library carries and installs itself. Only PawnIO, which the user installed.
             LibreHardwareMonitor.KernelDriver.HardwareDriver.Kind = LibreHardwareMonitor.KernelDriver.HardwareDriverKind.PawnIo;
             var computer = new Computer { IsCpuEnabled = true, IsMotherboardEnabled = true };
@@ -53,7 +58,7 @@ static class Program
                     if (IsWanted()) lastWanted = DateTime.UtcNow;
                     var entries = new List<Entry>();
                     foreach (var hw in computer.Hardware) Collect(hw, hw.HardwareType == HardwareType.Cpu ? 0 : 1, entries);
-                    Publish(view, admin ? StateReading : StateNotAdmin, entries);
+                    Publish(view, StateReading, entries);
                     Thread.Sleep(IntervalMs);
                 }
                 return 0;
@@ -68,11 +73,12 @@ static class Program
         }
     }
 
-    /// Readable by the signed-in user, writable only by administrators.
+    /// Readable by whoever is signed in at the PC, writable only by administrators.
     static MemoryMappedFile Create()
     {
         var rights = new MemoryMappedFileSecurity();
-        rights.AddAccessRule(new AccessRule<MemoryMappedFileRights>(WindowsIdentity.GetCurrent().User!, MemoryMappedFileRights.Read, AccessControlType.Allow));
+        rights.AddAccessRule(new AccessRule<MemoryMappedFileRights>(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), MemoryMappedFileRights.Read, AccessControlType.Allow));
+        rights.AddAccessRule(new AccessRule<MemoryMappedFileRights>(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), MemoryMappedFileRights.FullControl, AccessControlType.Allow));
         rights.AddAccessRule(new AccessRule<MemoryMappedFileRights>(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), MemoryMappedFileRights.FullControl, AccessControlType.Allow));
         return MemoryMappedFile.CreateNew(Block, HeaderSize + MaxEntries * EntrySize, MemoryMappedFileAccess.ReadWrite,
             MemoryMappedFileOptions.None, rights, System.IO.HandleInheritability.None);

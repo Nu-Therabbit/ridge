@@ -291,7 +291,7 @@ pub(crate) mod unlock {
     };
     use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
     use windows::Win32::Security::{
-        CheckTokenMembership, CreateWellKnownSid, TokenElevationType, TokenElevationTypeDefault, WinBuiltinAdministratorsSid, SECURITY_MAX_SID_SIZE, TOKEN_ELEVATION_TYPE, GetTokenInformation, LookupAccountSidW, SidTypeUser, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+        CheckTokenMembership, GetTokenInformation, LookupAccountSidW, SidTypeUser, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::System::Diagnostics::Etw::{StartTraceW, CONTROLTRACE_HANDLE};
     use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE};
@@ -382,33 +382,6 @@ pub(crate) mod unlock {
             let _ = NetApiBufferFree(Some(buf.cast()));
             found
         }
-    }
-
-    /// Whether this account can approve administrator rights itself, rather than another one signing in at the prompt.
-    pub fn may_elevate() -> bool {
-        unsafe {
-            let mut token = HANDLE::default();
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-                return false;
-            }
-            let mut kind = TOKEN_ELEVATION_TYPE::default();
-            let mut len = 0;
-            let read = GetTokenInformation(token, TokenElevationType, Some((&mut kind as *mut TOKEN_ELEVATION_TYPE).cast()), std::mem::size_of::<TOKEN_ELEVATION_TYPE>() as u32, &mut len).is_ok();
-            let _ = CloseHandle(token);
-            if !read {
-                return false;
-            }
-            // Without a split token: a standard account, or an administrator with UAC off.
-            kind != TokenElevationTypeDefault || is_administrator()
-        }
-    }
-
-    fn is_administrator() -> bool {
-        let mut sid = [0u8; SECURITY_MAX_SID_SIZE as usize];
-        let mut len = sid.len() as u32;
-        let sid = PSID(sid.as_mut_ptr().cast());
-        let mut member = BOOL::default();
-        unsafe { CreateWellKnownSid(WinBuiltinAdministratorsSid, None, Some(sid), &mut len).is_ok() && CheckTokenMembership(None, sid, &mut member).is_ok() && member.as_bool() }
     }
 
     /// Starts this exe elevated with `params` and waits for it to exit.

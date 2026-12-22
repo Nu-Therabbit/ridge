@@ -4,27 +4,29 @@
 //!
 //! - The switch runs Ridge once with administrator rights (`--sensors-install <SID>`). That puts the reader, which is packed
 //!   into ridge.exe, into a folder under Program Files that only administrators can write, and registers a scheduled task that
-//!   runs it with the highest rights. Starting such a task asks nothing.
+//!   runs it as Windows' own SYSTEM account and that this account may start, but not change. Starting it asks nothing.
+//!   Not as the user with administrator rights: such a program would take the user's environment variables, which any program
+//!   can write, and .NET loads the DLL they name (COR_PROFILER_PATH) before the reader's first line.
 //! - Ridge starts the task while something wants temperatures and holds a mutex meanwhile; without it the reader ends.
 //! - The readings come one way, through a block of shared memory that Ridge can only read.
 //!
 //! Which accounts have it on is kept in the folder, not in the settings: it is a fact about the PC.
 
 use std::io::{Cursor, Read, Write};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use windows::core::w;
+use windows::core::{w, BSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
-use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ};
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler, TASK_CREATE, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 
 use super::external::{mapping_bytes, pick, Device, Entry, Kind, Reading, LHM};
@@ -33,7 +35,6 @@ use crate::fps::unlock;
 /// The reader and its libraries as a zip (build.rs); empty in a build without them.
 static PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sensors.zip"));
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const EXE: &str = "ridge-sensors.exe";
 /// Written last: a folder without it is not a finished one.
 const VERSION_FILE: &str = "version.txt";
@@ -57,7 +58,6 @@ const STALE_MS: u64 = 5_000;
 
 const STARTING: u32 = 0;
 const READING: u32 = 1;
-const NOT_ADMIN: u32 = 2;
 
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
@@ -97,8 +97,8 @@ fn parse(b: &[u8], now: u64) -> Option<(u32, Vec<Entry>)> {
 /// the same one.
 fn block() -> Option<Vec<u8>> {
     for _ in 0..5 {
-        let bytes = mapping_bytes(w!("Local\\RidgeSensors"))?;
-        let again = mapping_bytes(w!("Local\\RidgeSensors"))?;
+        let bytes = mapping_bytes(w!("Global\\RidgeSensors"))?;
+        let again = mapping_bytes(w!("Global\\RidgeSensors"))?;
         if bytes.len() >= HEADER && again.len() >= HEADER && u32_at(&bytes, 8) % 2 == 0 && u32_at(&bytes, 8) == u32_at(&again, 8) {
             return Some(bytes);
         }
@@ -115,7 +115,7 @@ fn state_and_entries() -> Option<(u32, Vec<Entry>)> {
 
 /// Why the last start brought no readings, for Settings.
 static PROBLEM: AtomicU8 = AtomicU8::new(0);
-const PROBLEMS: [Option<&str>; 4] = [None, Some("silent"), Some("rights"), Some("empty")];
+const PROBLEMS: [Option<&str>; 3] = [None, Some("silent"), Some("empty")];
 
 /// While held, the reader stays (its `Wanted`).
 struct Wanted(HANDLE);
@@ -135,7 +135,11 @@ pub struct Own {
 
 impl Own {
     pub fn read(&self) -> Option<Reading> {
-        let (state, entries) = state_and_entries()?;
+        // Right after the PC slept the block looks old until the reader's next second.
+        let (state, entries) = state_and_entries().or_else(|| {
+            thread::sleep(Duration::from_millis(1500));
+            state_and_entries()
+        })?;
         (state == READING).then(|| pick("Ridge", &entries, &LHM))
     }
 
@@ -150,7 +154,8 @@ impl Own {
             return None;
         }
         if self.wanted.is_none() {
-            self.wanted = unsafe { CreateMutexW(None, false, w!("Local\\RidgeSensorsWanted")) }.ok().map(Wanted);
+            // Refused while another signed-in account holds it: the reader then stays for that one.
+            self.wanted = unsafe { CreateMutexW(None, false, w!("Global\\RidgeSensorsWanted")) }.ok().map(Wanted);
         }
         if state_and_entries().is_none() {
             run_task();
@@ -167,14 +172,10 @@ impl Own {
                         return Some(reading);
                     }
                     // The first power reading needs two samples.
-                    problem = 3;
-                }
-                Some((NOT_ADMIN, _)) => {
                     problem = 2;
-                    break;
                 }
                 Some((STARTING, _)) | None => {}
-                Some(_) => problem = 3,
+                Some(_) => problem = 2,
             }
             thread::sleep(Duration::from_millis(200));
         }
@@ -197,7 +198,7 @@ impl Own {
 
 fn run_task() {
     if let Some(sid) = unlock::current_user_sid() {
-        let _ = schtasks(&["/run", "/tn", &task(&sid)]);
+        let _ = tasks().and_then(|t| unsafe { t.GetTask(&BSTR::from(task(&sid)))?.Run(&VARIANT::default()) });
     }
 }
 
@@ -217,9 +218,45 @@ fn task(sid: &str) -> String {
     format!("Ridge Sensors {sid}")
 }
 
-/// True when Windows accepted the command.
-fn schtasks(args: &[&str]) -> bool {
-    Command::new(super::system32("schtasks.exe")).args(args).creation_flags(CREATE_NO_WINDOW).output().is_ok_and(|o| o.status.success())
+/// Task Scheduler's own folder, straight from Windows: a schtasks.exe would have to be found first, with rights to protect.
+fn tasks() -> windows::core::Result<ITaskFolder> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+        let none = VARIANT::default();
+        service.Connect(&none, &none, &none, &none)?;
+        service.GetFolder(&BSTR::from("\\"))
+    }
+}
+
+/// Windows and administrators own the task; the account may read and start it. The owner is named, as an owner may always
+/// change the rights.
+fn task_rights(sid: &str) -> String {
+    format!("O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;{sid})")
+}
+
+/// Always a new task: any program may have left one of this name, which it would then own.
+fn register(sid: &str, exe: &Path) -> std::io::Result<()> {
+    unregister(sid)?;
+    let none = VARIANT::default();
+    unsafe {
+        tasks().map_err(std::io::Error::other)?.RegisterTask(&BSTR::from(task(sid)), &BSTR::from(task_xml(exe)), TASK_CREATE.0, &none, &none, TASK_LOGON_SERVICE_ACCOUNT, &VARIANT::from(BSTR::from(task_rights(sid)))).map_err(std::io::Error::other)?;
+    }
+    Ok(())
+}
+
+fn unregister(sid: &str) -> std::io::Result<()> {
+    let (folder, name) = (tasks().map_err(std::io::Error::other)?, BSTR::from(task(sid)));
+    unsafe {
+        if folder.DeleteTask(&name, 0).is_err() && folder.GetTask(&name).is_ok() {
+            return Err(failed("the task is still there"));
+        }
+    }
+    Ok(())
+}
+
+fn stop(sid: &str) {
+    let _ = tasks().and_then(|t| unsafe { t.GetTask(&BSTR::from(task(sid)))?.Stop(0) });
 }
 
 fn on_for(dir: &Path, sid: &str) -> bool {
@@ -259,9 +296,7 @@ pub struct Status {
     /// On, but from another version of Ridge.
     outdated: bool,
     driver: bool,
-    /// This account can approve administrator rights itself: the task runs as the account.
-    administrator: bool,
-    /// "silent": started, no answer; "rights": it runs without administrator rights; "empty": it answers without readings.
+    /// "silent": started, no answer; "empty": it answers without readings.
     problem: Option<&'static str>,
 }
 
@@ -278,7 +313,6 @@ fn status() -> Status {
         on,
         outdated: on && installed.map(|v| v.trim().to_string()) != packed_version(),
         driver: driver_installed(),
-        administrator: unlock::may_elevate(),
         problem: if on { PROBLEMS[(PROBLEM.load(Ordering::Relaxed) as usize).min(PROBLEMS.len() - 1)] } else { None },
     }
 }
@@ -343,26 +377,18 @@ fn failed(what: &str) -> std::io::Error {
 
 fn install(dir: &Path, sid: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir.join(USERS))?;
-    stop_all(dir);
-    unpack(PACKED, dir)?;
-    // schtasks reads the task's settings only from a file, in UTF-16.
-    let xml = dir.join("task.xml");
-    std::fs::write(&xml, utf16_file(&task_xml(sid, &dir.join(EXE))))?;
-    let registered = schtasks(&["/create", "/f", "/tn", &task(sid), "/xml", &xml.to_string_lossy()]);
-    std::fs::remove_file(&xml)?;
-    if !registered {
-        return Err(failed("the task was not registered"));
-    }
+    let others = accounts(dir);
+    // Off while its files change, so this account's Ridge does not start it again meanwhile.
+    let _ = std::fs::remove_file(dir.join(USERS).join(sid));
+    unpack(PACKED, dir, || others.iter().for_each(|sid| stop(sid)))?;
+    register(sid, &dir.join(EXE))?;
     std::fs::write(dir.join(USERS).join(sid), "")
 }
 
 /// Takes the reader from one account, and its folder with the last one.
 fn remove(dir: &Path, sid: &str) -> std::io::Result<()> {
-    let name = task(sid);
-    schtasks(&["/end", "/tn", &name]);
-    if !schtasks(&["/delete", "/f", "/tn", &name]) && schtasks(&["/query", "/tn", &name]) {
-        return Err(failed("the task is still there"));
-    }
+    stop(sid);
+    unregister(sid)?;
     match std::fs::remove_file(dir.join(USERS).join(sid)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -377,12 +403,6 @@ fn accounts(dir: &Path) -> Vec<String> {
     std::fs::read_dir(dir.join(USERS)).map(|list| list.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
 }
 
-fn stop_all(dir: &Path) {
-    for sid in accounts(dir) {
-        schtasks(&["/end", "/tn", &task(&sid)]);
-    }
-}
-
 /// A program that was just ended keeps its files a moment.
 fn retrying(mut act: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
     let until = Instant::now() + Duration::from_secs(5);
@@ -394,8 +414,8 @@ fn retrying(mut act: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()>
     }
 }
 
-/// The packed files into `dir`, in place of an older version's; the version last.
-fn unpack(packed: &[u8], dir: &Path) -> std::io::Result<()> {
+/// The packed files into `dir`, in place of an older version's; the version last. `stop` ends the readers that keep them.
+fn unpack(packed: &[u8], dir: &Path, stop: impl Fn()) -> std::io::Result<()> {
     let mut zip = zip::ZipArchive::new(Cursor::new(packed)).map_err(std::io::Error::other)?;
     let mut files = Vec::new();
     for i in 0..zip.len() {
@@ -409,7 +429,11 @@ fn unpack(packed: &[u8], dir: &Path) -> std::io::Result<()> {
         files.push((name, bytes));
     }
     for old in std::fs::read_dir(dir)?.flatten().filter(|f| f.file_type().is_ok_and(|t| t.is_file())) {
-        retrying(|| std::fs::remove_file(old.path()))?;
+        // Each time: another account's Ridge may start it again in between.
+        retrying(|| {
+            stop();
+            std::fs::remove_file(old.path())
+        })?;
     }
     files.sort_by_key(|(name, _)| name == VERSION_FILE);
     for (name, bytes) in files {
@@ -418,14 +442,14 @@ fn unpack(packed: &[u8], dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Highest rights, no trigger, one at a time, on battery too, and no time limit.
-fn task_xml(sid: &str, exe: &Path) -> String {
+/// As SYSTEM, no trigger, one at a time, on battery too, and no time limit.
+fn task_xml(exe: &Path) -> String {
     let exe = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
     format!(
-        r#"<?xml version="1.0" encoding="UTF-16"?>
+        r#"<?xml version="1.0"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>Reads the CPU's temperature and the fans for Ridge while Ridge shows them.</Description></RegistrationInfo>
-  <Principals><Principal id="Author"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
@@ -436,10 +460,6 @@ fn task_xml(sid: &str, exe: &Path) -> String {
 </Task>
 "#
     )
-}
-
-fn utf16_file(text: &str) -> Vec<u8> {
-    std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect()
 }
 
 #[cfg(test)]
@@ -512,6 +532,20 @@ mod tests {
         assert!(with(HEADER + 4, 9).is_none(), "an unknown kind");
     }
 
+    /// Task Scheduler reads the XML without registering it.
+    #[test]
+    fn task_scheduler_accepts_the_task() {
+        use windows::Win32::System::TaskScheduler::TASK_VALIDATE_ONLY;
+        let none = VARIANT::default();
+        let xml = task_xml(Path::new(r"C:\Program Files\Ridge Sensors\ridge-sensors.exe"));
+        let check = |xml: &str| unsafe { tasks().unwrap().RegisterTask(&BSTR::from("Ridge Sensors test"), &BSTR::from(xml), TASK_VALIDATE_ONLY.0, &none, &none, TASK_LOGON_SERVICE_ACCOUNT, &none).map(|_| ()) };
+        // The binding makes an error of the task that a check does not return: one without a failure code.
+        let accepted = |r: windows::core::Result<()>| r.map_or_else(|e| e.code().is_ok(), |()| true);
+        let result = check(&xml);
+        assert!(accepted(result.clone()), "{result:?}");
+        assert!(!accepted(check(&xml.replace("IgnoreNew", "Nonsense"))));
+    }
+
     fn packed(files: &[(&str, &str)]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, text) in files {
@@ -526,9 +560,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ridge-sensors-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(USERS)).unwrap();
         std::fs::write(dir.join(USERS).join("S-1-5-21-1"), "").unwrap();
-        unpack(&packed(&[(VERSION_FILE, "1"), (EXE, "a"), ("old.dll", "x")]), &dir).unwrap();
-        unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir).unwrap();
-        let bad = unpack(&packed(&[("../out.dll", "x")]), &dir);
+        unpack(&packed(&[(VERSION_FILE, "1"), (EXE, "a"), ("old.dll", "x")]), &dir, || {}).unwrap();
+        unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir, || {}).unwrap();
+        let bad = unpack(&packed(&[("../out.dll", "x")]), &dir, || {});
         let state = (std::fs::read_to_string(dir.join(VERSION_FILE)).unwrap(), std::fs::read_to_string(dir.join(EXE)).unwrap(), dir.join("old.dll").exists(), accounts(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(state, ("2".into(), "b".into(), false, vec!["S-1-5-21-1".to_string()]));
@@ -548,11 +582,12 @@ mod tests {
     }
 
     #[test]
-    fn the_task_runs_the_protected_file_with_the_highest_rights_and_nothing_starts_it_but_ridge() {
-        let xml = task_xml("S-1-5-21-1", Path::new(r"C:\Program Files\Ridge Sensors\ridge-sensors.exe"));
+    fn the_task_runs_the_protected_file_as_system_and_the_account_may_only_start_it() {
+        let xml = task_xml(Path::new(r"C:\Program Files\Ridge Sensors\ridge-sensors.exe"));
         assert!(xml.contains(r"<Command>C:\Program Files\Ridge Sensors\ridge-sensors.exe</Command>"));
-        assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>") && xml.contains("<UserId>S-1-5-21-1</UserId>"));
+        assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>") && xml.contains("<UserId>S-1-5-18</UserId>"));
         assert!(!xml.contains("Trigger") && !xml.contains("<Arguments>"));
-        assert_eq!(&utf16_file("a"), &[0xFF, 0xFE, b'a', 0]);
+        assert_eq!(task_rights("S-1-5-21-1").matches("S-1-5-21-1").count(), 1);
+        assert!(task_rights("S-1-5-21-1").ends_with("(A;;FRFX;;;S-1-5-21-1)"));
     }
 }

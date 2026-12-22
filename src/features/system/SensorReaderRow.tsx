@@ -41,7 +41,7 @@ export function SensorReaderRow() {
             {t("Aktualisieren")}
           </Button>
         )}
-        {(reader.on || (reader.driver && reader.administrator)) && <Switch label={label} checked={reader.on} onChange={(on) => step !== "busy" && set(on)} />}
+        {(reader.on || reader.driver) && <Switch label={label} checked={reader.on} onChange={(on) => step !== "busy" && set(on)} />}
       </div>
     </Row>
   );

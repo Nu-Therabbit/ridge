@@ -24,14 +24,23 @@ foreach ($round in 'on', 'updated while it runs') {
   foreach ($file in 'ridge-sensors.exe', 'LibreHardwareMonitorLib.dll', 'version.txt', "users/$sid") { Assert (Test-Path (Join-Path $dir $file)) $file }
   Assert (-not (Test-Path (Join-Path $dir 'BlackSharp.Driver.dll'))) "no driver of the library's own"
   $found = Get-ScheduledTask -TaskName $task
-  Assert ($found.Principal.RunLevel -eq 'Highest' -and -not $found.Triggers) 'the task has the highest rights and no trigger'
+  Assert ($found.Principal.UserId -match '^(SYSTEM|S-1-5-18)$' -and -not $found.Triggers) 'the task runs as SYSTEM and has no trigger'
+  $service = New-Object -ComObject Schedule.Service
+  $service.Connect()
+  $rights = New-Object Security.AccessControl.RawSecurityDescriptor $service.GetFolder('\').GetTask($task).GetSecurityDescriptor(7)
+  Assert ($rights.Owner.Value -in 'S-1-5-32-544', 'S-1-5-18') "the account does not own the task ($($rights.Owner))"
+  $mine = @($rights.DiscretionaryAcl | Where-Object { $_.SecurityIdentifier.Value -notin 'S-1-5-32-544', 'S-1-5-18' })
+  # Read and execute, nothing that writes, deletes or changes rights.
+  Assert ($mine.Count -eq 1 -and $mine[0].SecurityIdentifier.Value -eq $sid -and $mine[0].AccessMask -eq 0x1200A9) 'the account may only read and start it'
   Assert ($found.Actions[0].Execute -eq (Join-Path $dir 'ridge-sensors.exe')) 'the task runs the protected file'
   $writers = (Get-Acl $dir).Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.FileSystemRights -match 'Write|Modify|FullControl' -and $_.IdentityReference -notmatch 'Administrators|SYSTEM|TrustedInstaller|CREATOR OWNER' }
   Assert (-not $writers) 'only administrators can write the folder'
   Start-ScheduledTask -TaskName $task
   $end = (Get-Date).AddSeconds(20)
   while (-not (Get-Process ridge-sensors -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
-  Assert ([bool](Get-Process ridge-sensors -ErrorAction SilentlyContinue)) 'the reader starts'
+  $reader = Get-CimInstance Win32_Process -Filter "Name = 'ridge-sensors.exe'" | Select-Object -First 1
+  Assert ([bool]$reader) 'the reader starts'
+  Assert ((Invoke-CimMethod -InputObject $reader -MethodName GetOwnerSid).Sid -eq 'S-1-5-18') 'it runs as SYSTEM, out of reach of the account''s environment variables'
 }
 Assert (-not (Get-Service HAWK -ErrorAction SilentlyContinue)) 'it installed no driver'
 

@@ -126,6 +126,7 @@ windows = { version = "0.62", features = [
   # Stato follows the Wi-Fi signal (sysevents.rs watch_signal): types only, wlanapi.dll's calls are looked up at run time.
   "Win32_NetworkManagement_WiFi",
   "Win32_System_SystemInformation",
+  "Win32_System_TaskScheduler",
   "Win32_System_DataExchange",
   "Win32_System_Memory",
   "Win32_System_LibraryLoader",

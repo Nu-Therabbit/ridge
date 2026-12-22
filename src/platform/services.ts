@@ -809,14 +809,12 @@ export interface SensorReader {
   outdated: boolean;
   /** The PawnIO driver is installed. */
   driver: boolean;
-  /** This account can approve administrator rights itself. */
-  administrator: boolean;
-  /** silent: started without an answer; rights: it runs without administrator rights; empty: it answers without readings. */
-  problem: "silent" | "rights" | "empty" | null;
+  /** silent: started without an answer; empty: it answers without readings. */
+  problem: "silent" | "empty" | null;
 }
 
 /** Outside the app it is a stand-in, so the page can be seen in the browser. */
-let demoReader: SensorReader = { available: true, on: false, outdated: false, driver: true, administrator: true, problem: null };
+let demoReader: SensorReader = { available: true, on: false, outdated: false, driver: true, problem: null };
 
 export const sensorReader = {
   status: (): Promise<SensorReader> => (isNative ? invoke("sensors_status") : Promise.resolve(demoReader)),
