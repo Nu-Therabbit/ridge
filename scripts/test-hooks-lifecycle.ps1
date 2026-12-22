@@ -15,6 +15,8 @@ $data = Join-Path $env:APPDATA 'io.github.nu-therabbit.ridge'
 $record = Join-Path $data 'hook-lifecycle.json'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ridge'
 $port = 9333
+# CI runs as administrator, where WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and HKCU; it still reads this.
+$browserArguments = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
 $configs = [ordered]@{
   claude      = Join-Path $env:USERPROFILE '.claude\settings.json'
   codex       = Join-Path $env:USERPROFILE '.codex\hooks.json'
@@ -117,7 +119,6 @@ function Invoke-Notch([string]$expression) {
 }
 
 function Start-Ridge([string]$from = $InstallDir) {
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
   Start-Process (Join-Path $from 'ridge.exe')
   $script:lastError = ''
   try {
@@ -222,6 +223,9 @@ function Test-Case([string]$name, [scriptblock]$body) {
 }
 
 try {
+  New-Item $browserArguments -Force | Out-Null
+  Set-ItemProperty $browserArguments 'ridge.exe' "--remote-debugging-port=$port --remote-allow-origins=*"
+
   Test-Case 'Setup: a first start updates the hooks of a copy that is gone' {
     Reset-Ridge
     foreach ($agent in $agents) { $full[$agent] = (Get-RidgeHooks $agent).Count }
@@ -350,9 +354,11 @@ try {
   if (Test-Path $record) { Get-Content -Raw $record }
   foreach ($agent in $agents) { if (Test-Path $configs[$agent]) { "$agent`: $(Get-RidgeHooks $agent | Select-Object -First 3 | Out-String)" } }
   Get-Process ridge, 'Un*', '*setup*' -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path | Out-String
+  Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { "$($_.ExecutablePath)`n  $($_.CommandLine)" }
   Write-Host "::error::$_"
   Write-Host $_.ScriptStackTrace
   exit 1
 } finally {
+  Remove-ItemProperty $browserArguments 'ridge.exe' -ErrorAction SilentlyContinue
   Get-Process ridge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
