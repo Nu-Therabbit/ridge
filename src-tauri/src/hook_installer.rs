@@ -92,6 +92,10 @@ pub trait ConfigFs {
     fn short_path(&self, _dir: &Path) -> Option<PathBuf> {
         None
     }
+    /// Whether two paths name one file.
+    fn same_file(&self, a: &Path, b: &Path) -> bool {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    }
 }
 
 pub struct RealConfigFs;
@@ -130,6 +134,11 @@ impl ConfigFs for RealConfigFs {
         std::env::var_os("USERPROFILE")
             .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from)
+    }
+
+    /// Resolved on disk, so a short (8.3) or differently written path matches too.
+    fn same_file(&self, a: &Path, b: &Path) -> bool {
+        matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
     }
 
     #[cfg(windows)]
@@ -305,6 +314,15 @@ fn is_ours(entry: &Value, agent: AgentId) -> bool {
     split_program(command).is_some_and(|(program, rest)| {
         is_notify_program(&program) && is_hook_words(&rest.split_whitespace().collect::<Vec<_>>(), agent)
     })
+}
+
+/// The program one of Ridge's entries runs.
+fn program_of(entry: &Value) -> Option<String> {
+    let command = entry.get("command")?.as_str()?.trim();
+    if entry.get("args").is_some() {
+        return Some(command.to_owned());
+    }
+    split_program(command).map(|(program, _)| program)
 }
 
 const ANTIGRAVITY_GROUPS: [&str; 2] = ["ridge", "ridge-hooks"];
@@ -541,6 +559,8 @@ struct Inspection {
     state: HookState,
     /// The user switched off the Antigravity group holding Ridge's hooks: start-up leaves it alone.
     disabled: bool,
+    /// The programs Ridge's entries run, in lower case.
+    programs: Vec<String>,
 }
 
 fn inspect(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool, root: &Value) -> Result<Inspection, HookError> {
@@ -564,7 +584,7 @@ fn inspect(fs: &dyn ConfigFs, exe: &Path, agent: AgentId, codex_approvals: bool,
     } else {
         HookState::NeedsUpdate
     };
-    Ok(Inspection { state, disabled })
+    Ok(Inspection { state, disabled, programs: found.iter().filter_map(|p| program_of(&p.handler)).collect() })
 }
 
 fn status(agent: AgentId, path: Option<&Path>, result: Result<HookState, HookError>) -> AgentHookStatus {
@@ -705,9 +725,31 @@ pub fn sync_paths(fs: &dyn ConfigFs, exe: &Path, codex_approvals: bool) -> Vec<A
         .collect()
 }
 
-#[allow(dead_code)]
-pub fn uninstall_all(fs: &dyn ConfigFs, exe: &Path) {
-    for &agent in &AgentId::ALL {
+/// Whether an agent's hooks run another copy of Ridge that is still there (a portable one, say): they are that copy's.
+/// Hooks whose program is gone belong to no copy, and are removed like this one's.
+fn runs_another_copy(fs: &dyn ConfigFs, exe: &Path, programs: &[String]) -> bool {
+    !programs.is_empty()
+        && programs.iter().all(|program| {
+            let program = Path::new(program);
+            fs.exists(program) && !fs.same_file(program, exe)
+        })
+}
+
+/// The agents whose hooks an uninstall of this copy leaves alone.
+fn agents_of_another_copy(fs: &dyn ConfigFs, exe: &Path) -> Vec<AgentId> {
+    AgentId::ALL
+        .into_iter()
+        .filter(|&agent| {
+            config_of(fs, agent)
+                .and_then(|path| inspect_file(fs, exe, agent, false, &path))
+                .is_ok_and(|i| runs_another_copy(fs, exe, &i.programs))
+        })
+        .collect()
+}
+
+fn uninstall_own(fs: &dyn ConfigFs, exe: &Path) {
+    let others = agents_of_another_copy(fs, exe);
+    for agent in AgentId::ALL.into_iter().filter(|agent| !others.contains(agent)) {
         let _ = uninstall_agent(fs, exe, agent);
     }
 }
@@ -730,21 +772,21 @@ pub fn hooks_install(app: tauri::AppHandle, agent: String, codex_approvals: bool
     let exe = current_notify_exe();
     let res = install_agent(&RealConfigFs, &exe, parse_agent(&agent)?, codex_approvals)?;
     if let Some(dir) = resolve_app_data_dir(&app) {
-        let prompt = pending_restore_prompt(&RealConfigFs, &exe, &dir);
-        if prompt.is_none()
-            && read_lifecycle_record(&RealConfigFs, &dir)
-                .is_some_and(|r| r.state == HookLifecycleState::Uninstalled)
-        {
-            clear_lifecycle_record(&RealConfigFs, &dir);
-        }
-        let _ = app.emit(RESTORE_PROMPT_EVENT, &prompt);
+        forget_agent(&RealConfigFs, &dir, parse_agent(&agent)?);
+        let _ = app.emit(RESTORE_PROMPT_EVENT, &pending_restore_prompt(&RealConfigFs, &exe, &dir));
     }
     Ok(res)
 }
 
 #[tauri::command]
-pub fn hooks_uninstall(agent: String) -> Result<AgentHookStatus, HookError> {
-    uninstall_agent(&RealConfigFs, &current_notify_exe(), parse_agent(&agent)?)
+pub fn hooks_uninstall(app: tauri::AppHandle, agent: String) -> Result<AgentHookStatus, HookError> {
+    let agent = parse_agent(&agent)?;
+    let res = uninstall_agent(&RealConfigFs, &current_notify_exe(), agent)?;
+    // Removed by the user: a restore still owed from an earlier uninstall must not bring them back.
+    if let Some(dir) = resolve_app_data_dir(&app) {
+        forget_agent(&RealConfigFs, &dir, agent);
+    }
+    Ok(res)
 }
 
 pub const LIFECYCLE_RECORD: &str = "hook-lifecycle.json";
@@ -763,7 +805,11 @@ pub enum HookLifecycleState {
 #[serde(rename_all = "camelCase")]
 pub struct HookLifecycleRecord {
     pub state: HookLifecycleState,
+    /// Pending: restored at the next start without asking. Uninstalled: restored only on the user's yes.
     pub agents: Vec<String>,
+    /// While pending: agents of an earlier uninstall that finished and whose question is still open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ask: Vec<String>,
     #[serde(default)]
     pub codex_approvals: bool,
 }
@@ -801,7 +847,7 @@ fn detect_installed_agents(fs: &dyn ConfigFs, exe: &Path) -> (Vec<AgentId>, bool
     for &agent in &AgentId::ALL {
         let Ok(path) = config_of(fs, agent) else { continue };
         let Ok(insp) = inspect_file(fs, exe, agent, false, &path) else { continue };
-        if insp.disabled {
+        if insp.disabled || runs_another_copy(fs, exe, &insp.programs) {
             continue;
         }
         if matches!(insp.state, HookState::Installed | HookState::NeedsUpdate) {
@@ -830,23 +876,58 @@ fn detect_installed_agents(fs: &dyn ConfigFs, exe: &Path) -> (Vec<AgentId>, bool
     (agents, codex_approvals)
 }
 
+/// Known agents only, each once, in the fixed order.
+fn in_order(ids: &[String]) -> Vec<String> {
+    let parsed: Vec<AgentId> = ids.iter().filter_map(|s| AgentId::parse(s)).collect();
+    AgentId::ALL.iter().filter(|a| parsed.contains(a)).map(|a| a.id().to_owned()).collect()
+}
+
 pub fn read_lifecycle_record(fs: &dyn ConfigFs, data_dir: &Path) -> Option<HookLifecycleRecord> {
     let raw = fs.read_to_string(&data_dir.join(LIFECYCLE_RECORD)).ok()?;
     let mut rec: HookLifecycleRecord = serde_json::from_str(raw.trim()).ok()?;
-    let parsed: Vec<AgentId> = rec.agents.iter().filter_map(|s| AgentId::parse(s)).collect();
-    let ordered: Vec<String> = AgentId::ALL
-        .iter()
-        .filter(|a| parsed.contains(a))
-        .map(|a| a.id().to_owned())
-        .collect();
-    if ordered.is_empty() {
-        return None;
-    }
-    rec.agents = ordered;
     if fs.exists(&data_dir.join(LIFECYCLE_DONE)) {
         rec.state = HookLifecycleState::Uninstalled;
     }
-    Some(rec)
+    if rec.state == HookLifecycleState::Uninstalled {
+        let ask = std::mem::take(&mut rec.ask);
+        rec.agents.extend(ask);
+    }
+    rec.agents = in_order(&rec.agents);
+    rec.ask = in_order(&rec.ask);
+    rec.ask.retain(|id| !rec.agents.contains(id));
+    (!rec.agents.is_empty() || !rec.ask.is_empty()).then_some(rec)
+}
+
+/// Writes what is still owed, or removes the record when nothing is.
+fn keep_lifecycle_record(fs: &dyn ConfigFs, data_dir: &Path, mut rec: HookLifecycleRecord) {
+    if rec.agents.is_empty() {
+        rec.state = HookLifecycleState::Uninstalled;
+        rec.agents = std::mem::take(&mut rec.ask);
+    }
+    if rec.agents.is_empty() {
+        return clear_lifecycle_record(fs, data_dir);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&rec) {
+        // The mark goes last: a stop in between leaves a record that asks, not one that restores unasked.
+        if fs.write_string(&data_dir.join(LIFECYCLE_RECORD), &json).is_ok() {
+            let _ = fs.remove_file(&data_dir.join(LIFECYCLE_DONE));
+        }
+    }
+}
+
+/// The user set this agent's hooks themself: nothing is owed for it any more.
+fn forget_agent(fs: &dyn ConfigFs, data_dir: &Path, agent: AgentId) {
+    let Some(mut rec) = read_lifecycle_record(fs, data_dir) else { return };
+    rec.agents.retain(|id| id != agent.id());
+    rec.ask.retain(|id| id != agent.id());
+    keep_lifecycle_record(fs, data_dir, rec);
+}
+
+/// Installs the agents' hooks: those that came back, and those that could not (a config that can't be read or written).
+fn restore_agents(fs: &dyn ConfigFs, exe: &Path, agents: &[String], codex_approvals: bool) -> (Vec<String>, Vec<String>) {
+    agents.iter().cloned().partition(|id| {
+        AgentId::parse(id).is_some_and(|agent| install_agent(fs, exe, agent, codex_approvals).is_ok())
+    })
 }
 
 pub fn clear_lifecycle_record(fs: &dyn ConfigFs, data_dir: &Path) {
@@ -864,98 +945,75 @@ pub fn mark_uninstall_finished(fs: &dyn ConfigFs, data_dir: &Path) {
 pub fn uninstall_for_installer(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path) {
     let prior = read_lifecycle_record(fs, data_dir);
     let (found_now, codex_now) = detect_installed_agents(fs, exe);
-    uninstall_all(fs, exe);
-
-    let mut prior_ids: Vec<AgentId> = prior
-        .as_ref()
-        .map(|r| r.agents.iter().filter_map(|s| AgentId::parse(s)).collect())
-        .unwrap_or_default();
-    for id in found_now {
-        if !prior_ids.contains(&id) {
-            prior_ids.push(id);
+    let codex_approvals = if found_now.contains(&AgentId::Codex) {
+        codex_now
+    } else {
+        prior.as_ref().is_some_and(|r| r.codex_approvals)
+    };
+    let mut agents: Vec<String> = found_now.iter().map(|a| a.id().to_owned()).collect();
+    let mut ask = Vec::new();
+    if let Some(prior) = prior {
+        match prior.state {
+            HookLifecycleState::Pending => {
+                agents.extend(prior.agents);
+                ask = prior.ask;
+            }
+            // Not answered yet: this uninstall being cancelled is no answer.
+            HookLifecycleState::Uninstalled => ask = prior.agents,
         }
     }
-    let agents: Vec<String> = AgentId::ALL
-        .iter()
-        .filter(|a| prior_ids.contains(a))
-        .map(|a| a.id().to_owned())
-        .collect();
-    if agents.is_empty() {
-        return;
+    let agents = in_order(&agents);
+    ask.retain(|id| !agents.contains(id));
+    // Written before the hooks go, so an uninstall that stops in between still brings them back.
+    if !agents.is_empty() || !ask.is_empty() {
+        let rec = HookLifecycleRecord { state: HookLifecycleState::Pending, agents, ask, codex_approvals };
+        keep_lifecycle_record(fs, data_dir, rec);
     }
-    let codex_approvals = prior.is_some_and(|r| r.codex_approvals) || codex_now;
-    let rec = HookLifecycleRecord { state: HookLifecycleState::Pending, agents, codex_approvals };
-    if let Ok(json) = serde_json::to_string_pretty(&rec) {
-        let _ = fs.write_string(&data_dir.join(LIFECYCLE_RECORD), &json);
-        let _ = fs.remove_file(&data_dir.join(LIFECYCLE_DONE));
-    }
+    uninstall_own(fs, exe);
 }
 
+/// At start: hooks a cancelled or failed uninstall took come back at once, those of a finished one are asked about, and
+/// what could not be restored stays owed for the next start.
 pub fn startup_lifecycle(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path, codex_approvals: bool) -> HookStartupResult {
-    match read_lifecycle_record(fs, data_dir) {
-        Some(rec) if rec.state == HookLifecycleState::Pending => {
-            let effective_codex = rec.codex_approvals || codex_approvals;
-            let mut restored = Vec::new();
-            for id_str in &rec.agents {
-                if let Some(agent) = AgentId::parse(id_str) {
-                    if install_agent(fs, exe, agent, effective_codex).is_ok() {
-                        restored.push(agent.id().to_owned());
-                    }
-                }
-            }
-            clear_lifecycle_record(fs, data_dir);
-            let statuses = sync_paths(fs, exe, effective_codex);
-            HookStartupResult {
-                statuses,
-                restored,
-                codex_approvals: effective_codex,
-                prompt: None,
-            }
+    let mut restored = Vec::new();
+    let mut codex = codex_approvals;
+    if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
+        if rec.state == HookLifecycleState::Pending {
+            codex |= rec.codex_approvals && rec.agents.iter().any(|id| id == AgentId::Codex.id());
+            (restored, rec.agents) = restore_agents(fs, exe, &rec.agents, codex);
         }
-        Some(rec) => {
-            let statuses = sync_paths(fs, exe, codex_approvals);
-            let remaining: Vec<String> = rec
-                .agents
-                .into_iter()
-                .filter(|id_str| {
-                    AgentId::parse(id_str).is_some_and(|a| status_for(fs, exe, a, codex_approvals).state == HookState::NotInstalled)
-                })
-                .collect();
-            if remaining.is_empty() {
-                clear_lifecycle_record(fs, data_dir);
-                HookStartupResult {
-                    statuses,
-                    restored: Vec::new(),
-                    codex_approvals,
-                    prompt: None,
-                }
-            } else {
-                HookStartupResult {
-                    statuses,
-                    restored: Vec::new(),
-                    codex_approvals,
-                    prompt: Some(HookRestorePrompt { agents: remaining, codex_approvals: rec.codex_approvals }),
-                }
-            }
+        keep_lifecycle_record(fs, data_dir, rec);
+    }
+    let statuses = sync_paths(fs, exe, codex);
+    let prompt = pending_restore_prompt(fs, exe, data_dir);
+    if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
+        // An agent that has its hooks again needs no question; one whose config can't be read now keeps its own.
+        let asked = asked_of(&mut rec);
+        let before = asked.len();
+        asked.retain(|id| {
+            AgentId::parse(id).is_some_and(|a| matches!(status_for(fs, exe, a, codex).state, HookState::NotInstalled | HookState::Error))
+        });
+        if asked.len() != before {
+            keep_lifecycle_record(fs, data_dir, rec);
         }
-        None => HookStartupResult {
-            statuses: sync_paths(fs, exe, codex_approvals),
-            restored: Vec::new(),
-            codex_approvals,
-            prompt: None,
-        },
+    }
+    HookStartupResult { statuses, restored, codex_approvals: codex, prompt }
+}
+
+/// The agents whose hooks come back only on the user's yes.
+fn asked_of(rec: &mut HookLifecycleRecord) -> &mut Vec<String> {
+    match rec.state {
+        HookLifecycleState::Pending => &mut rec.ask,
+        HookLifecycleState::Uninstalled => &mut rec.agents,
     }
 }
 
 pub fn pending_restore_prompt(fs: &dyn ConfigFs, exe: &Path, data_dir: &Path) -> Option<HookRestorePrompt> {
-    let rec = read_lifecycle_record(fs, data_dir)?;
-    if rec.state != HookLifecycleState::Uninstalled {
-        return None;
-    }
-    let remaining: Vec<String> = rec
-        .agents
+    let mut rec = read_lifecycle_record(fs, data_dir)?;
+    let asked = std::mem::take(asked_of(&mut rec));
+    let remaining: Vec<String> = asked
         .into_iter()
-        .filter(|id_str| AgentId::parse(id_str).is_some_and(|a| status_for(fs, exe, a, false).state == HookState::NotInstalled))
+        .filter(|id| AgentId::parse(id).is_some_and(|a| status_for(fs, exe, a, false).state == HookState::NotInstalled))
         .collect();
     (!remaining.is_empty()).then_some(HookRestorePrompt { agents: remaining, codex_approvals: rec.codex_approvals })
 }
@@ -967,22 +1025,23 @@ pub fn answer_restore_prompt(
     restore: bool,
     codex_approvals: bool,
 ) -> HookRestoreAnswerResult {
-    let mut effective_codex = codex_approvals;
-    if restore {
-        if let Some(rec) = read_lifecycle_record(fs, data_dir) {
-            effective_codex = rec.codex_approvals || codex_approvals;
-            for id_str in &rec.agents {
-                if let Some(agent) = AgentId::parse(id_str) {
-                    let _ = install_agent(fs, exe, agent, effective_codex);
-                }
-            }
+    let mut codex = codex_approvals;
+    if let Some(mut rec) = read_lifecycle_record(fs, data_dir) {
+        // The answer is about the agents the prompt named; one whose config can't be read now is asked about later.
+        let (later, asked): (Vec<_>, Vec<_>) = std::mem::take(asked_of(&mut rec))
+            .into_iter()
+            .partition(|id| AgentId::parse(id).is_some_and(|a| status_for(fs, exe, a, codex).state == HookState::Error));
+        let owed = if rec.state == HookLifecycleState::Pending { std::mem::take(&mut rec.agents) } else { Vec::new() };
+        rec = HookLifecycleRecord { state: HookLifecycleState::Pending, agents: owed, ask: later, ..rec };
+        if restore {
+            codex |= rec.codex_approvals && asked.iter().any(|id| id == AgentId::Codex.id());
+            // The user said yes: one that fails now is tried again at the next start without another question.
+            let (_, failed) = restore_agents(fs, exe, &asked, codex);
+            rec.agents.extend(failed);
         }
+        keep_lifecycle_record(fs, data_dir, rec);
     }
-    clear_lifecycle_record(fs, data_dir);
-    HookRestoreAnswerResult {
-        statuses: status_all(fs, exe, effective_codex),
-        codex_approvals: effective_codex,
-    }
+    HookRestoreAnswerResult { statuses: status_all(fs, exe, codex), codex_approvals: codex }
 }
 
 #[cfg(windows)]
@@ -991,7 +1050,7 @@ pub fn uninstall_for_installer_now() {
     if let Some(dir) = installed_app_data_dir(&RealConfigFs) {
         uninstall_for_installer(&RealConfigFs, &exe, &dir);
     } else {
-        uninstall_all(&RealConfigFs, &exe);
+        uninstall_own(&RealConfigFs, &exe);
     }
 }
 
@@ -1085,7 +1144,7 @@ mod tests {
         }
 
         fn exists(&self, path: &Path) -> bool {
-            self.files.borrow().contains_key(path)
+            self.files.borrow().keys().any(|p| self.same_file(p, path)) // as on Windows, whatever the case
         }
 
         fn env_var(&self, name: &str) -> Option<String> {
@@ -1240,7 +1299,7 @@ mod tests {
         assert!(sync_paths(&fs, Path::new(MOVED), false).iter().all(|s| s.state == HookState::Installed));
         assert_eq!(fs.json(AgentId::Claude)["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert_eq!(fs.json(AgentId::Cursor)["hooks"]["stop"].as_array().unwrap().len(), 2);
-        uninstall_all(&fs, Path::new(MOVED));
+        uninstall_own(&fs, Path::new(MOVED));
         assert!(status_all(&fs, Path::new(MOVED), false).iter().all(|s| s.state == HookState::NotInstalled));
         assert!(fs.text(AgentId::Cursor).contains("\"echo user\""));
     }
@@ -1431,5 +1490,93 @@ mod tests {
         assert!(res9.prompt.is_none());
         assert_eq!(status_for(&fs, port_v2, AgentId::Claude, false).state, HookState::Installed);
         assert_eq!(fs.json(AgentId::Claude)["hooks"]["Stop"].as_array().unwrap().len(), 1);
+    }
+
+    const DATA: &str = r"C:\Users\Tester\AppData\Roaming\io.github.nu-therabbit.ridge";
+
+    fn state_of(fs: &FakeFs, agent: AgentId) -> HookState {
+        status_for(fs, Path::new(EXE), agent, false).state
+    }
+
+    #[test]
+    fn hooks_that_could_not_be_restored_stay_owed_until_they_are() {
+        let (fs, exe, data) = (FakeFs::new(), Path::new(EXE), Path::new(DATA));
+        install_agent(&fs, exe, AgentId::Claude, false).unwrap();
+        install_agent(&fs, exe, AgentId::Cursor, false).unwrap();
+        uninstall_for_installer(&fs, exe, data);
+        fs.put(AgentId::Claude, "{ broken");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).restored, ["cursor"]);
+        assert_eq!(read_lifecycle_record(&fs, data).unwrap().agents, ["claude"]);
+
+        fs.put(AgentId::Claude, "{}");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).restored, ["claude"]);
+        assert!(read_lifecycle_record(&fs, data).is_none());
+
+        // Asked about while its config can't be read: the question waits, and an answer about the others is not its own.
+        uninstall_for_installer(&fs, exe, data);
+        mark_uninstall_finished(&fs, data);
+        fs.put(AgentId::Claude, "{ broken");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).prompt.unwrap().agents, ["cursor"]);
+        answer_restore_prompt(&fs, exe, data, true, false);
+        assert_eq!(state_of(&fs, AgentId::Cursor), HookState::Installed);
+        assert!(startup_lifecycle(&fs, exe, data, false).prompt.is_none());
+        fs.put(AgentId::Claude, "{}");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).prompt.unwrap().agents, ["claude"]);
+
+        // Set by the user meanwhile: nothing is owed any more.
+        forget_agent(&fs, data, AgentId::Claude);
+        assert!(read_lifecycle_record(&fs, data).is_none());
+
+        // A yes that could not be carried out is tried again without another question.
+        install_agent(&fs, exe, AgentId::Claude, false).unwrap();
+        uninstall_own(&fs, exe);
+        fs.put(AgentId::Claude, r#"{ "hooks": { "Stop": "mine" } }"#);
+        let rec = HookLifecycleRecord { state: HookLifecycleState::Uninstalled, agents: vec!["claude".into()], ask: vec![], codex_approvals: false };
+        keep_lifecycle_record(&fs, data, rec);
+        answer_restore_prompt(&fs, exe, data, true, false);
+        assert!(pending_restore_prompt(&fs, exe, data).is_none());
+        fs.put(AgentId::Claude, "{}");
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).restored, ["claude"]);
+    }
+
+    #[test]
+    fn a_cancelled_uninstall_does_not_answer_an_open_question() {
+        let (fs, exe, data) = (FakeFs::new(), Path::new(EXE), Path::new(DATA));
+        install_agent(&fs, exe, AgentId::Codex, true).unwrap();
+        uninstall_for_installer(&fs, exe, data);
+        mark_uninstall_finished(&fs, data);
+        assert!(startup_lifecycle(&fs, exe, data, false).prompt.is_some());
+        // Not answered; Claude's hooks are new. The next uninstall is cancelled, then tried again.
+        install_agent(&fs, exe, AgentId::Claude, false).unwrap();
+        uninstall_for_installer(&fs, exe, data);
+        uninstall_for_installer(&fs, exe, data);
+        let start = startup_lifecycle(&fs, exe, data, false);
+        assert_eq!(start.restored, ["claude"]);
+        assert_eq!(start.prompt.unwrap().agents, ["codex"]);
+        assert!(!start.codex_approvals); // Codex's switch waits for the yes too
+        assert_eq!(state_of(&fs, AgentId::Codex), HookState::NotInstalled);
+        assert!(answer_restore_prompt(&fs, exe, data, true, false).codex_approvals);
+        assert!(read_lifecycle_record(&fs, data).is_none());
+
+        // An uninstall that does finish asks about both.
+        uninstall_for_installer(&fs, exe, data);
+        mark_uninstall_finished(&fs, data);
+        assert_eq!(startup_lifecycle(&fs, exe, data, false).prompt.unwrap().agents, ["claude", "codex"]);
+    }
+
+    #[test]
+    fn uninstalling_leaves_the_hooks_of_another_copy_that_is_still_there() {
+        let (fs, exe, data) = (FakeFs::new(), Path::new(EXE), Path::new(DATA));
+        install_agent(&fs, exe, AgentId::Claude, false).unwrap();
+        install_agent(&fs, Path::new(MOVED), AgentId::Cursor, false).unwrap();
+        install_agent(&fs, Path::new(r"E:\Gone\ridge-notify.exe"), AgentId::Codex, false).unwrap();
+        for there in [EXE, MOVED] {
+            fs.files.borrow_mut().insert(there.into(), String::new());
+        }
+        uninstall_for_installer(&fs, exe, data);
+        assert_eq!(state_of(&fs, AgentId::Claude), HookState::NotInstalled);
+        assert_eq!(state_of(&fs, AgentId::Codex), HookState::NotInstalled); // its copy is gone
+        assert_eq!(status_for(&fs, Path::new(MOVED), AgentId::Cursor, false).state, HookState::Installed);
+        assert_eq!(read_lifecycle_record(&fs, data).unwrap().agents, ["claude", "codex"]);
     }
 }
