@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { livePosition, media, type NowPlaying } from "../../platform/media";
+import { readJson } from "../../platform/http";
 import { isNative } from "../../platform/native";
 import { isNotchWindow } from "../../lib/windowKind";
 import { demo } from "../../dev/showcase-data";
@@ -65,7 +66,7 @@ async function ask(path: "get" | "search", params: Record<string, string>): Prom
     throw new Unavailable();
   }
   if (!r.ok) throw new Unavailable();
-  return r.json();
+  return readJson(r);
 }
 
 /** LRCLIB: the exact match first (it allows 2 s of difference), then a search. */

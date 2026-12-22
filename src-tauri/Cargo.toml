@@ -32,7 +32,7 @@ rustfft = "6"
 reqwest = { version = "0.13", default-features = false, features = ["json", "charset", "native-tls"] }
 sysinfo = "0.39"
 tokio = { version = "1", features = ["net", "io-util", "sync", "time", "macros"] }
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 quick-xml = "0.42.0"
 # Calendar: IANA time zones (bundled database) and the system zone.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
@@ -42,12 +42,13 @@ pinyin = { version = "0.11", default-features = false, features = ["with_tone"] 
 sha1 = "0.10"
 sha2 = "0.10"
 # Custom providers run their scripts in QuickJS (src/custom/engine.rs).
-rquickjs = { version = "0.11", default-features = false, features = ["std"] }
-rqrr = { version = "0.10", default-features = false }
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+rqrr = { version = "0.11", default-features = false }
 # QR codes for sending shelf files to a phone (phone_share.rs); no dependencies of its own.
 qrcodegen = "1.8"
 aes-gcm = "0.10"
-tauri-plugin-updater = "2"
+# Without its zip feature: Ridge installs setup .exe files, and unpacks its portable zips itself (portable.rs).
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2"
 
 [target.'cfg(windows)'.dependencies]

@@ -6,6 +6,12 @@ export interface HookSuggestion {
   label: string;
 }
 
+export interface HookPath {
+  path: string;
+  /** Which end of a move or copy it is, when the tool says so. */
+  role: "source" | "destination" | null;
+}
+
 export interface HookApproval {
   kind: "approval";
   id: number;
@@ -15,7 +21,7 @@ export interface HookApproval {
   cwd: string | null;
   tool: string;
   command: string | null;
-  paths: string[];
+  paths: HookPath[];
   preview: string | null;
   shortened: boolean;
   suggestions: HookSuggestion[];
@@ -90,33 +96,23 @@ export interface HookVisibility {
   locked: boolean;
 }
 
-function isInvisibleOrControl(code: number): boolean {
-  return (
-    code < 0x20 ||
-    code === 0x7f ||
-    (code >= 0x80 && code <= 0x9f) ||
-    code === 0x061c ||
-    (code >= 0x200b && code <= 0x200f) ||
-    code === 0x2028 ||
-    code === 0x2029 ||
-    (code >= 0x202a && code <= 0x202e) ||
-    code === 0x2060 ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
-}
+// Control characters, everything Unicode says to draw as nothing (zero-width and direction marks, soft hyphens, tags, fillers),
+// line separators, interlinear marks.
+const UNSEEN = /[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029\ufff9-\ufffb]/u;
+// Blank, but not the space it looks like: the braille blank and every other space.
+const FALSE_SPACE = /[\p{Zs}\u2800]/u;
+const EMOJI = /\p{Extended_Pictographic}/u;
 
-/** Strips ASCII/C1 control chars, zero-width chars, line separators, and bidi override chars. */
+/** Leaves out what cannot be seen (except U+FE0F, which only makes an emoji colourful). For text nobody approves. */
 export function cleanHookText(value: unknown, multiline = false): string {
   if (typeof value !== "string") return "";
   let out = "";
   for (const ch of value) {
-    const code = ch.codePointAt(0)!;
     if (ch === "\t" || (ch === "\n" && !multiline)) {
       out += " ";
     } else if (ch === "\n" && multiline) {
       out += ch;
-    } else if (isInvisibleOrControl(code)) {
+    } else if (UNSEEN.test(ch) && ch !== "\ufe0f") {
       continue;
     } else {
       out += ch;
@@ -125,14 +121,19 @@ export function cleanHookText(value: unknown, multiline = false): string {
   return out.trim();
 }
 
-/** Reveals control, zero-width, line-separator, and bidi characters in key fields instead of silently dropping them. */
-export function formatHookKeyText(value: unknown, multiline = false): string {
+/**
+ * For text the user approves: what cannot be seen, or looks like a plain space and is none, shows as its code. `file` is for the
+ * content of files, whose tabs and Windows line ends are layout.
+ */
+export function formatHookKeyText(value: unknown, multiline = false, file = false): string {
   if (typeof value !== "string") return "";
+  if (file) value = value.replace(/\r\n/g, "\n");
   let out = "";
-  for (const ch of value) {
+  let last = "";
+  for (const ch of value as string) {
     const code = ch.codePointAt(0)!;
-    if (ch === "\n" && multiline) {
-      out += "\n";
+    if ((ch === "\n" && multiline) || (ch === "\t" && file) || (ch === "\ufe0f" && EMOJI.test(last))) {
+      out += ch;
     } else if (ch === "\n") {
       out += "␊";
     } else if (ch === "\r") {
@@ -143,23 +144,27 @@ export function formatHookKeyText(value: unknown, multiline = false): string {
       out += "␛";
     } else if (code === 0x00) {
       out += "␀";
-    } else if (isInvisibleOrControl(code)) {
+    } else if (ch !== " " && (UNSEEN.test(ch) || FALSE_SPACE.test(ch))) {
       out += `\\u{${code.toString(16).toUpperCase().padStart(4, "0")}}`;
     } else {
       out += ch;
     }
+    last = ch;
   }
   return out;
 }
+
+/** A path the user approves: a space at either end belongs to it and shows. */
+export const formatHookPath = (path: string): string => formatHookKeyText(path).replace(/^ +| +$/g, (s) => "␠".repeat(s.length));
 
 const optText = (v: unknown, multiline = false): string | null => {
   const s = cleanHookText(v, multiline);
   return s ? s : null;
 };
 
-const optKeyText = (v: unknown, multiline = false): string | null => {
+const optKeyText = (v: unknown, multiline = false, file = false): string | null => {
   if (typeof v !== "string" || !v.trim()) return null;
-  return formatHookKeyText(v, multiline);
+  return formatHookKeyText(v, multiline, file);
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -170,21 +175,23 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
   const kind = optText(e.kind);
   if (!kind) return null;
   const sessionId = optText(e.sessionId);
-  const cwd = optText(e.cwd);
+  const cwd = optKeyText(e.cwd);
   const agent = cleanHookText(raw.agent) || "claude-code";
 
   if (kind === "approval") {
     const tool = optKeyText(e.tool)?.trim();
     if (!tool) return null;
     const shortened = e.shortened === true;
-    const paths = Array.isArray(e.paths)
-      ? e.paths.map((p) => (typeof p === "string" && p.trim() ? formatHookKeyText(p).trim() : "")).filter(Boolean)
-      : [];
+    const roles: unknown[] = Array.isArray(e.pathRoles) ? e.pathRoles : [];
+    const paths = (Array.isArray(e.paths) ? e.paths : []).flatMap((p, i): HookPath[] => {
+      const role = roles[i];
+      return typeof p === "string" && formatHookKeyText(p).trim() ? [{ path: formatHookPath(p), role: role === "source" || role === "destination" ? role : null }] : [];
+    });
     const suggestions: HookSuggestion[] =
       !shortened && Array.isArray(e.suggestions)
         ? e.suggestions
             .filter(isObj)
-            .map((s) => ({ id: cleanHookText(s.id), label: formatHookKeyText(s.label).trim() || "Always allow" }))
+            .map((s) => ({ id: cleanHookText(s.id), label: formatHookPath(typeof s.label === "string" ? s.label : "") || "Always allow" }))
             .filter((s) => s.id.length > 0)
         : [];
     return {
@@ -199,7 +206,7 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
         tool,
         command: optKeyText(e.command, true),
         paths,
-        preview: optText(e.preview, true),
+        preview: optKeyText(e.preview, true, true),
         shortened,
         suggestions,
       },
@@ -220,12 +227,12 @@ export function parseHookEvent(raw: HookIn): ParsedHook | null {
             .map((o) => ({
               value: o.label as string,
               label: formatHookKeyText(o.label),
-              description: optText(o.description, true),
+              description: optKeyText(o.description, true, true),
             }))
         : [];
       questions.push({
         question,
-        header: optText(q.header),
+        header: optKeyText(q.header),
         multiSelect: q.multiSelect === true,
         options,
       });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addAsk, optionLabel, removeAsk, type Ask } from "./asks.ts";
+import { addAsk, optionLabel, removeAsk, type Ask, askLine } from "./asks.ts";
 
 const a = (id: number): Ask => ({ id, appId: "cli:agent", appName: "Agent", title: "Run?", body: "", options: ["allow", "deny"], at: id });
 
@@ -22,4 +22,9 @@ test("labels", () => {
   assert.equal(optionLabel("always", tr), "[Immer erlauben]");
   assert.equal(optionLabel("deny", tr), "[Ablehnen]");
   assert.equal(optionLabel("retry-2", tr), "retry-2");
+});
+
+test("a question's line shows where its lines end and the spaces at their ends", () => {
+  assert.equal(askLine({ title: "Bash", body: "echo a\r\n  rm b  \n\nls" }), "Bash · echo a ␊ rm b ␊ ls");
+  assert.equal(askLine({ title: "", body: "del C:\\a\u00A0\n\u3000x\n\u00A0" }), "del C:\\a\\u{00A0} ␊ \\u{3000}x ␊ \\u{00A0}");
 });

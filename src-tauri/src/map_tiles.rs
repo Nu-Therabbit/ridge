@@ -40,9 +40,12 @@ pub async fn map_tile(z: u8, x: u32, y: u32) -> Result<String, String> {
     if !res.status().is_success() {
         return Err(format!("status-{}", res.status().as_u16()));
     }
-    let bytes = res.bytes().await.map_err(net_error)?;
+    let bytes = crate::body::read(res, MAX_BYTES).await.map_err(|e| match e {
+        crate::body::Fail::Net(e) => net_error(e),
+        _ => "not-png".into(),
+    })?;
     // A PNG starts with these eight bytes; anything else is not drawn.
-    if bytes.len() > MAX_BYTES || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("not-png".into());
     }
     let data = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));

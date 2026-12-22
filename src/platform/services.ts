@@ -3,6 +3,7 @@ import { isNotchWindow, isTaskbarWindow } from "../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { readJson } from "./http";
 import { isNative } from "./native";
 import { settings } from "../settings/store";
 import type { BluetoothEvent, DisplayEvent, FocusEvent, LevelEvent, LockEvent, MicEvent, ModeEvent, OutputEvent, PowerState } from "../notch/row/status";
@@ -48,6 +49,15 @@ export const secrets = {
     return Promise.resolve();
   },
 };
+
+/**
+ * Saves a calendar's secret with the server it belongs to; Rust sends it nowhere else. An empty secret keeps the stored one,
+ * and rejects with "need-secret" when that was entered for another server or user.
+ */
+export function saveCalendarSecret(s: { id: string; kind: "ics" | "caldav"; url: string; user: string }, secret: string): Promise<void> {
+  if (isNative) return invoke("calendar_secret_save", { id: s.id, kind: s.kind, url: s.url, user: s.user, secret });
+  return secret ? secrets.set(`calendar.${s.id}`, secret) : Promise.resolve();
+}
 
 /** The day of `d` in the PC's time zone, as YYYY-MM-DD. */
 export function localDate(d: Date): string {
@@ -515,7 +525,7 @@ export async function fetchChangelog(version: string): Promise<ChangelogEntry[] 
     const r = await fetch(`https://raw.githubusercontent.com/Nu-Therabbit/ridge/v${version}/src/changelog.json`, {
       signal: AbortSignal.timeout(8000),
     });
-    return r.ok ? ((await r.json()) as ChangelogEntry[]) : null;
+    return r.ok ? ((await readJson(r)) as ChangelogEntry[]) : null;
   } catch {
     return null;
   }
@@ -1137,6 +1147,11 @@ export function shelfDragOut(paths: string[], text: string | null): Promise<void
   return isNative ? invoke("shelf_drag_out", { paths, text }) : Promise.resolve();
 }
 
+/** The Camera tool is about to ask for the camera; without this the app refuses the request (src-tauri/src/camera.rs). */
+export function cameraOpening(): Promise<void> {
+  return isNative ? invoke("camera_opening") : Promise.resolve();
+}
+
 /** Files served to a phone on the same network (src-tauri/src/phone_share.rs); `qr` is an SVG path in a `size` box. */
 export interface PhoneShare {
   url: string;
@@ -1669,7 +1684,7 @@ export interface CalendarEvent {
 export interface CalendarData {
   calendars: CalendarInfo[];
   events: CalendarEvent[];
-  /** Per source: an error code (no-key, bad-url, auth, not-found, offline, too-large, parse, no-calendars, failed) and when its events were fetched. */
+  /** Per source: an error code (no-key, unconfirmed, moved, bad-url, auth, not-found, offline, too-large, parse, no-calendars, failed) and when its events were fetched. */
   sources: { id: string; error: string | null; fetchedAt: number | null }[];
   fetchedAt: number;
 }

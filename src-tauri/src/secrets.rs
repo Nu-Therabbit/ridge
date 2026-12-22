@@ -18,7 +18,8 @@ const ALLOWED: &[&str] = &["ai.openrouter", "translate.deepl", "usage.deepseek",
 
 const PREFIX: &str = "Ridge/";
 
-/// Calendar sources keep their ICS link or CalDAV password as `calendar.<source id>` (src-tauri/src/calendar.rs).
+/// Calendar sources keep their ICS link or CalDAV password as `calendar.<source id>`, with the server it was entered for
+/// (src-tauri/src/calendar.rs, `Stored`): only `calendar_secret_save` writes one, the page may only delete it here.
 fn calendar_name(name: &str) -> bool {
     name.strip_prefix("calendar.").is_some_and(|id| !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
@@ -109,6 +110,10 @@ fn delete_target(target: &str) -> Result<(), String> {
     }
 }
 
+pub(crate) fn calendar_write(id: &str, record: &str) -> Result<(), String> {
+    write_target(&target_name(&format!("calendar.{id}"))?, record)
+}
+
 pub fn read(name: &str) -> Option<String> {
     read_target(&target_name(name).ok()?)
 }
@@ -119,6 +124,8 @@ pub fn secret_set(name: String, value: String, state: tauri::State<'_, crate::cu
     let value = value.trim();
     if value.is_empty() {
         secret_delete(name.clone())?;
+    } else if calendar_name(&name) {
+        return Err("A calendar's secret is saved with its server".into());
     } else {
         write_target(&target, value)?;
     }

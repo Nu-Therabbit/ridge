@@ -30,19 +30,22 @@ export const NOTICE_BUTTON = 22;
 /** Side padding of a button that shows its label as text (`wide`). */
 export const NOTICE_BUTTON_PAD = 8;
 
-/** A small round button in a closed-notch notice: acts without opening the notch. `wide` shows `children` as a text pill. */
-export function NoticeButton({ label, onClick, children, wide }: { label: string; onClick: () => void; children: ReactNode; wide?: boolean }) {
+/** A small round button in a closed-notch notice: acts without opening the notch. `wide` shows `children` as a text pill. One that `waits` ignores clicks
+ * (not `disabled`, which would also keep the pointer from being noticed). */
+export function NoticeButton({ label, onClick, children, wide, waits }: { label: string; onClick: () => void; children: ReactNode; wide?: boolean; waits?: boolean }) {
   const hover = useNoticeHover();
   return (
     <button
       aria-label={label}
       title={label}
-      className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+      aria-disabled={waits || undefined}
+      className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label transition-opacity hover:bg-fill-3 aria-disabled:opacity-35"
       style={wide ? { height: NOTICE_BUTTON, paddingInline: NOTICE_BUTTON_PAD } : { width: NOTICE_BUTTON, height: NOTICE_BUTTON }}
       onPointerEnter={hover.onPointerEnter}
       onPointerLeave={hover.onPointerLeave}
       onClick={(e) => {
         e.stopPropagation();
+        if (waits) return;
         hover.used();
         onClick();
       }}

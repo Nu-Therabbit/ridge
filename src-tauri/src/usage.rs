@@ -322,7 +322,7 @@ async fn claude_oauth_usage(token: &str, plan: Option<String>) -> Result<Provide
         .await
         .map_err(|_| Fail::new("offline"))?;
     check(&res).map_err(|e| if e.code == "expired" { Fail::new("claude-expired") } else { e })?;
-    let body: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let body: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     Ok(Provider { plan, windows: claude_windows(&body), ..Provider::new("claude") })
 }
 
@@ -464,12 +464,12 @@ async fn fetch_claude_web(key: &str) -> Result<Provider, Fail> {
     };
     let res = get("https://claude.ai/api/organizations".into()).await.map_err(|_| Fail::new("offline"))?;
     check_key(&res)?;
-    let orgs: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let orgs: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     let org = claude_org(&orgs).ok_or("failed")?;
     let uuid = org["uuid"].as_str().ok_or("failed")?;
     let res = get(format!("https://claude.ai/api/organizations/{uuid}/usage")).await.map_err(|_| Fail::new("offline"))?;
     check_key(&res)?;
-    let body: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let body: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     let windows = claude_windows(&body);
     if windows.is_empty() {
         return Err("failed".into());
@@ -522,7 +522,7 @@ async fn fetch_codex_live() -> Result<Provider, Fail> {
     }
     let res = req.send().await.map_err(|_| Fail::new("offline"))?;
     check(&res)?;
-    let body: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let body: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     let limits = &body["rate_limit"];
     let windows: Vec<Window> = ["primary_window", "secondary_window"]
         .iter()
@@ -675,11 +675,11 @@ async fn fetch_antigravity_app(app: &AntigravityApp) -> Result<Provider, Fail> {
     };
     let res = call("RetrieveUserQuotaSummary").await.map_err(|_| Fail::new("offline"))?;
     check(&res)?;
-    let body: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let body: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     let windows = quota_windows(&body["response"]["groups"])?;
     // The plan's name ("Google AI Pro") is extra: without it the limits still show.
     let plan = match call("GetUserStatus").await {
-        Ok(res) if res.status().is_success() => res.json::<Value>().await.ok().and_then(|s| s["userStatus"]["userTier"]["name"].as_str().map(String::from)),
+        Ok(res) if res.status().is_success() => crate::body::json::<Value>(res).await.ok().and_then(|s| s["userStatus"]["userTier"]["name"].as_str().map(String::from)),
         _ => None,
     };
     Ok(Provider { plan, windows, ..Provider::new("gemini") })
@@ -819,7 +819,7 @@ async fn fetch_cursor() -> Result<Provider, Fail> {
         .await
         .map_err(|_| Fail::new("offline"))?;
     check(&res)?;
-    let body: Value = res.json().await.map_err(|_| Fail::new("failed"))?;
+    let body: Value = crate::body::json(res).await.map_err(|_| Fail::new("failed"))?;
     let start = body["startOfMonth"].as_str().and_then(parse_iso_ms);
     let resets_at = start.map(|s| s + 30 * 86_400_000);
     let windows: Vec<Window> = body
@@ -905,7 +905,7 @@ fn key(name: &str) -> Result<String, Fail> {
 async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, Fail> {
     let res = req.header("Accept", "application/json").send().await.map_err(|_| Fail::new("offline"))?;
     check_key(&res)?;
-    res.json().await.map_err(|_| Fail::new("failed"))
+    crate::body::json(res).await.map_err(|_| Fail::new("failed"))
 }
 
 /// GET /api/v1/key (openrouter.ai/docs/api/reference/limits): the key's spend today and this

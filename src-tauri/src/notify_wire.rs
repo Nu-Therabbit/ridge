@@ -230,6 +230,8 @@ pub fn parse(line: &[u8]) -> Result<Request, &'static str> {
     // A question is answered for its whole text, so one that would be cut is refused: the caller then falls back to
     // its own prompt instead of the user approving words they never saw.
     if r.ask.is_some() {
+        r.title = r.title.map(|t| reveal(t, false));
+        r.body = r.body.map(|t| reveal(t, true));
         let fits = |t: &Option<String>, max: usize, multiline| clean(t.clone(), usize::MAX, multiline).is_none_or(|s| s.chars().count() <= max);
         if !fits(&r.title, MAX_TITLE, false) || !fits(&r.body, MAX_BODY, true) {
             return Err("ask-too-long");
@@ -284,6 +286,26 @@ fn check_part(mut p: Part) -> Result<Part, &'static str> {
         return Err("part-empty");
     }
     Ok(p)
+}
+
+/// A question's text with what `clean` would drop as codes instead: the user approves it, so they see all of it. The other
+/// invisible characters get theirs where it is drawn (hooks.ts).
+/// Tabs and, in a title, line ends get the signs hooks.ts draws for them: `clean` would make them spaces, and a second command
+/// would read as the first one's arguments.
+fn reveal(text: String, multiline: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.replace("\r\n", "\n").trim_matches('\n').chars() {
+        match c {
+            '\n' if multiline => out.push(c),
+            '\n' => out.push('␊'),
+            '\t' => out.push('␉'),
+            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => out.push_str(&format!("\\u{{{:04X}}}", c as u32)),
+            // Trimming would take the wide spaces at the ends of a path.
+            c if c.is_control() || (c.is_whitespace() && c != ' ') => out.push_str(&format!("\\u{{{:04X}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 pub fn clean(text: Option<String>, max: usize, multiline: bool) -> Option<String> {
@@ -483,6 +505,15 @@ mod tests {
         assert_eq!(ask(r#"["a"]"#, 601), Err("ask-timeout"));
         // A question needs words.
         assert_eq!(parse(br#"{"ask":{"options":["a"],"timeout":5}}"#), Err("empty"));
+        // Nor does it lose characters without a word.
+        let odd = parse(br#"{"title":"Bash\r\n","body":"ls \u202e\u0007x","ask":{"options":["allow"],"timeout":5}}"#).unwrap();
+        assert_eq!((odd.title.as_deref(), odd.body.as_deref()), (Some("Bash"), Some("ls \\u{202E}\\u{0007}x")));
+        // Nor does a line end or a tab pass for a space.
+        let lines = parse(br#"{"title":"echo ok\nrm x\n","body":"a\tb\nc","ask":{"options":["allow"],"timeout":5}}"#).unwrap();
+        assert_eq!((lines.title.as_deref(), lines.body.as_deref()), (Some("echo ok␊rm x"), Some("a␉b\nc")));
+        // Nor a wide space at the end of a path, which makes it another one.
+        let edge = parse(br#"{"title":"Bash","body":"del C:\\a\u00a0","ask":{"options":["allow"],"timeout":5}}"#).unwrap();
+        assert_eq!(edge.body.as_deref(), Some("del C:\\a\\u{00A0}"));
         // A question is never cut: padding that would hide the tail gets it refused, while a plain notice is still cut.
         let with_body = |body: String, ask: bool| {
             let mut v = serde_json::json!({ "title": "Bash", "body": body });

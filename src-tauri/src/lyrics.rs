@@ -46,14 +46,10 @@ async fn get(client: &reqwest::Client, url: Url, referer: Option<&str>) -> Resul
         req = req.header(reqwest::header::REFERER, r);
     }
     let r = req.send().await.map_err(|_| UNAVAILABLE)?;
-    if !r.status().is_success() || r.content_length().is_some_and(|n| n as usize > MAX_BODY) {
+    if !r.status().is_success() {
         return Err(UNAVAILABLE.into());
     }
-    let body = r.bytes().await.map_err(|_| UNAVAILABLE)?;
-    if body.len() > MAX_BODY {
-        return Err(UNAVAILABLE.into());
-    }
-    Ok(body.to_vec())
+    crate::body::read(r, MAX_BODY).await.map_err(|_| UNAVAILABLE.into())
 }
 
 async fn get_json(client: &reqwest::Client, url: Url, referer: Option<&str>) -> Result<Value, String> {

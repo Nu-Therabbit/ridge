@@ -254,7 +254,7 @@ fn suggestion_label(s: &Value) -> Option<String> {
             }
             let mut list = Vec::with_capacity(dirs.len());
             for d in dirs {
-                let s = d.as_str().map(str::trim).filter(|s| !s.is_empty())?;
+                let s = d.as_str().filter(|s| !s.trim().is_empty())?;
                 list.push(s);
             }
             let base = if list.len() == 1 {
@@ -268,18 +268,21 @@ fn suggestion_label(s: &Value) -> Option<String> {
     }
 }
 
-fn extract_paths<'a>(input: &'a Map<String, Value>, consumed: &mut HashSet<&'a str>) -> Vec<String> {
-    let mut paths = Vec::new();
-    let mut push = |p: &str| {
-        let trimmed = p.trim();
-        if !trimmed.is_empty() && !paths.iter().any(|existing| existing == trimmed) {
-            paths.push(trimmed.to_owned());
+/// The paths of a request, and for each what it is where the input says so (`source`, `destination`): a move reads the same
+/// both ways round otherwise.
+fn extract_paths<'a>(input: &'a Map<String, Value>, consumed: &mut HashSet<&'a str>) -> (Vec<String>, Vec<Option<&'static str>>) {
+    let mut found: Vec<(String, Option<&'static str>)> = Vec::new();
+    let mut add = |p: &str, role: Option<&'static str>| {
+        // As given: a space at its end can make it another path, and the page shows it.
+        // One with a role stays beside the same path without one.
+        if !p.trim().is_empty() && !found.iter().any(|(path, had)| path == p && (role.is_none() || *had == role)) {
+            found.push((p.to_owned(), role));
         }
     };
-    for key in ["file_path", "path", "notebook_path", "target_file", "destination", "source"] {
+    for key in ["file_path", "path", "notebook_path", "target_file", "source", "destination"] {
         if let Some(s) = input.get(key).and_then(Value::as_str) {
             if !s.trim().is_empty() {
-                push(s);
+                add(s, match key { "source" => Some("source"), "destination" => Some("destination"), _ => None });
                 consumed.insert(key);
             }
         }
@@ -291,7 +294,7 @@ fn extract_paths<'a>(input: &'a Map<String, Value>, consumed: &mut HashSet<&'a s
                 .all(|item| item.as_str().is_some_and(|s| !s.trim().is_empty()));
         for item in arr {
             if let Some(s) = item.as_str() {
-                push(s);
+                add(s, None);
             }
         }
         if all_non_empty_strings {
@@ -301,11 +304,11 @@ fn extract_paths<'a>(input: &'a Map<String, Value>, consumed: &mut HashSet<&'a s
     if let Some(edits) = input.get("edits").and_then(Value::as_array) {
         for edit in edits {
             if let Some(s) = edit.as_object().and_then(|o| o.get("file_path")).and_then(Value::as_str) {
-                push(s);
+                add(s, None);
             }
         }
     }
-    paths
+    found.into_iter().unzip()
 }
 
 fn extract_command<'a>(tool: &str, input: &'a Map<String, Value>, consumed: &mut HashSet<&'a str>) -> Option<String> {
@@ -578,7 +581,7 @@ fn prepare_approval(obj: &Map<String, Value>, turn: Turn) -> Option<Prepared> {
 
     let mut consumed = HashSet::new();
     let base_command = extract_command(tool, &input, &mut consumed);
-    let paths = extract_paths(&input, &mut consumed);
+    let (paths, path_roles) = extract_paths(&input, &mut consumed);
     let non_object_input = raw_tool_input.as_ref().is_some_and(|v| !v.is_null() && !v.is_object());
     let may_shorten = preview_may_shorten(tool) && !non_object_input;
     let (command, mut preview) = if non_object_input {
@@ -648,6 +651,7 @@ fn prepare_approval(obj: &Map<String, Value>, turn: Turn) -> Option<Prepared> {
                 "tool": tool,
                 "command": command,
                 "paths": paths,
+                "pathRoles": path_roles,
                 "preview": cur_preview,
                 "shortened": is_shortened,
                 "suggestions": suggestions_meta,
@@ -1045,6 +1049,22 @@ mod tests {
         assert_eq!(h.event["paths"], json!(["E:\\Dev\\Ridge\\a.txt"]));
         assert_eq!(h.event["preview"], "hello world");
         assert_eq!(h.event["suggestions"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_move_says_which_path_is_which() {
+        let event = |input: Value| {
+            let stdin = json!({ "session_id": "s1", "hook_event_name": "PermissionRequest", "tool_name": "mcp__files__move", "tool_input": input }).to_string();
+            prepare(&stdin, None, 1800).unwrap().request.hook.unwrap().event
+        };
+        let moved = event(json!({ "destination": "C:\\b", "source": "C:\\a" }));
+        assert_eq!((&moved["paths"], &moved["pathRoles"]), (&json!(["C:\\a", "C:\\b"]), &json!(["source", "destination"])));
+        // Onto itself, and with a plain path: each still named once per role.
+        let same = event(json!({ "source": "C:\\a", "destination": "C:\\a", "path": "C:\\a" }));
+        assert_eq!(same["pathRoles"], json!([null, "source", "destination"]));
+        assert_eq!(event(json!({ "path": "C:\\a", "paths": ["C:\\a"] }))["pathRoles"], json!([null]));
+        // A path that differs only in a space at its end is another one.
+        assert_eq!(event(json!({ "path": "C:\\a\u{a0}", "paths": ["C:\\a", " "] }))["paths"], json!(["C:\\a\u{a0}", "C:\\a"]));
     }
 
     #[test]

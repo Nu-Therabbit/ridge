@@ -37,6 +37,10 @@ fn main() {
     }
     #[cfg(windows)]
     if let [_, flag, value] = args.as_slice() {
+        // As administrator: what Windows loads later on comes from System32 too, as build.rs has it for the DLLs named in the exe.
+        if ["--sensors-install", "--sensors-remove", "--fps-unlock"].contains(&flag.as_str()) && !ridge_lib::system_dlls_only() {
+            std::process::exit(2);
+        }
         // Elevated helper calls from the switch for Ridge's own sensor reader.
         if flag == "--sensors-install" {
             std::process::exit(ridge_lib::sensors_install(value));

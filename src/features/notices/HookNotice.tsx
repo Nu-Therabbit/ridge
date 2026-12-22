@@ -16,7 +16,9 @@ function summary(req: HookRequest): string {
   if (req.kind === "question") {
     return req.questions.map((q) => q.question).join(" · ");
   }
-  return [req.command, req.paths.join(", "), req.preview].filter(Boolean).join(" · ") || req.tool;
+  // An arrow only for one path to one other; anything more is told apart in the open view.
+  const move = req.paths.length === 2 && req.paths[0].role === "source" && req.paths[1].role === "destination";
+  return [req.command, req.paths.map((p) => p.path).join(move ? " → " : ", "), req.preview].filter(Boolean).join(" · ") || req.tool;
 }
 
 /** A pending agent approval or question in the closed notch: opens the interactive view or hands back to the agent. */

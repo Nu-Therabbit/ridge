@@ -1,5 +1,7 @@
 # Crest features
 
+> This is the guide of [Crest](https://github.com/andrealo20/crest), the app Ridge is built from, with Ridge's own additions. Ridge is for Windows only and has dropped some of the tools described here, such as Vault and LeetCode. Where the text says Crest or `crest-notify`, in Ridge it is Ridge or `ridge-notify`. Ridge's data and network requests are in [PRIVACY.md](../PRIVACY.md), its notices and agent hooks in [notices.md](notices.md).
+
 Everything Crest does, tool by tool. The short version with pictures is in the [README](../README.md).
 
 ## First-run setup
@@ -311,7 +313,7 @@ The vault is off by default; turn it on under **Settings → Tools**.
 
 ## Themes
 
-- Fifteen built-in panel themes (Dark, Light, One Dark Pro, GitHub Dark, GitHub Light, Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Nord, Rosé Pine, Rosé Pine Dawn, Gruvbox Dark, Solarized Light and Everforest) under **Settings → Themes**.
+- Fifteen built-in panel themes (Dark, Light, One Dark Pro, GitHub Dark, GitHub Light, Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Nord, Rosé Pine, Rosé Pine Dawn, Gruvbox Dark, Solarized Light and Everforest) under **Settings → Themes**, after two cards that follow Windows' dark or light side and accent colour: **System** (Dark or Light) and **Windows** (Windows 11's own surface and text colours).
 - The editor changes background, foreground, accent and the warning colours with a colour picker and shows each change on the panel at once.
 - Save the result as your own theme, export and import themes as JSON files, or switch between a day and a night theme, at two times you set or at sunrise and sunset.
 - The closed notch stays black unless a theme opts in to colour it.
@@ -506,7 +508,7 @@ OpenRouter, DeepSeek and Z.ai need an API key, entered under **AI** once the car
 **Calendar.** Under **Connections**, add a calendar:
 
 - *ICS link.* Google Calendar: Settings, your calendar, Integrate calendar, **Secret address in iCal format**. Outlook: Settings, Calendar, Shared calendars, **Publish a calendar**, then the ICS link. iCloud: share the calendar as a **Public Calendar** and copy the `webcal://` link. The link is stored in the Credential Manager (the Keychain on a Mac), since anyone with it can read the calendar.
-- *CalDAV.* The server (for example `https://caldav.icloud.com`, or your Nextcloud or Fastmail CalDAV address), the user name and an app password (for iCloud: appleid.apple.com, Sign-In and Security, App-Specific Passwords). Crest finds the account's calendars on its own; a calendar's own address works too.
+- *CalDAV.* The server (for example `https://caldav.icloud.com`, or your Nextcloud or Fastmail CalDAV address), the user name and an app password (for iCloud: appleid.apple.com, Sign-In and Security, App-Specific Passwords). Ridge finds the account's calendars on its own; a calendar's own address works too. The password goes only to the server you enter: if that one points to another host, Ridge says so and you enter that address instead. After an update from a version before 1.4.5, enter the password once more.
 
 Then switch on the Calendar tool. The notice and the **Next event** part's horizon are set in the same section; the part itself is switched on under **Display**.
 

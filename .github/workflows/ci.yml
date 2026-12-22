@@ -46,7 +46,7 @@ jobs:
       # --bins too, so the command-line tool's own tests run.
       - name: Rust tests
         working-directory: src-tauri
-        run: cargo test --lib --bins
+        run: cargo test --locked --lib --bins
 
   # Builds the real NSIS installer and installs it on the runner: ridge-notify is found next to the app's exe at runtime, so a
   # bundle without it would ship a broken command-line tool and no unit test would notice.
@@ -68,7 +68,7 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - name: Build the installer
-        run: npm run tauri -- build --bundles nsis
+        run: npm run tauri -- build --bundles nsis -- --locked
       - name: Check that ridge-notify.exe is installed next to ridge.exe
         shell: pwsh
         run: |

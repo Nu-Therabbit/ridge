@@ -4,11 +4,13 @@
 //!
 //! One share at a time. It stops accepting after LIFETIME, when another one starts, or on phone_share_stop;
 //! a download already running finishes. Only the files handed in are served, by their index, so no path
-//! from the request ever reaches the file system. Plain HTTP: the token keeps others on the network from
+//! from the request ever reaches the file system, and as they were opened when the share began. Plain HTTP: the token keeps others on the network from
 //! guessing the address, but the bytes travel unencrypted over the Wi-Fi.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::fs::File;
 use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::windows::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -63,9 +65,45 @@ impl Drop for Slot {
     }
 }
 
+/// A file as it was handed in, held open: another one put at its path later is not the one that was shared.
+struct Shared {
+    path: PathBuf,
+    file: File,
+    len: u64,
+}
+
+impl Shared {
+    /// None for anything but a file that can be read.
+    fn open(path: PathBuf) -> Option<Self> {
+        // Before the open, which would wait on a pipe or a device.
+        if !path.is_file() {
+            return None;
+        }
+        let file = File::open(&path).ok()?;
+        let meta = file.metadata().ok().filter(|m| m.is_file())?;
+        Some(Shared { path, file, len: meta.len() })
+    }
+
+    /// Its first `len` bytes. By position: several downloads read the one handle at once.
+    fn send(&self, to: &mut impl Write) -> io::Result<()> {
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut at = 0;
+        while at < self.len {
+            let want = buf.len().min((self.len - at) as usize);
+            let got = self.file.seek_read(&mut buf[..want], at)?;
+            if got == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            to.write_all(&buf[..got])?;
+            at += got as u64;
+        }
+        Ok(())
+    }
+}
+
 struct Share {
     token: String,
-    files: Vec<PathBuf>,
+    files: Vec<Shared>,
     text: PageText,
     /// The computer's name, above the title, so the phone says where the files come from.
     from: Option<String>,
@@ -78,6 +116,8 @@ pub fn phone_share_start(paths: Vec<String>, text: PageText, app: AppHandle) -> 
     if files.is_empty() {
         return Err("Dateien nicht mehr vorhanden".into());
     }
+    // All or none: the panel and the page say how many there are.
+    let files = files.into_iter().map(Shared::open).collect::<Option<Vec<_>>>().ok_or("A file could not be opened")?;
     let ip = lan_ip().ok_or("Kein lokales Netzwerk gefunden")?;
     // Bound to the LAN address only, not every interface.
     let listener = TcpListener::bind((ip, 0)).map_err(|e| e.to_string())?;
@@ -283,9 +323,9 @@ fn handle(mut stream: TcpStream, share: &Share) -> io::Result<()> {
         }
         Some(index) => {
             let file = index.strip_prefix('/').and_then(|i| i.parse::<usize>().ok()).and_then(|i| share.files.get(i));
-            match file.and_then(|p| std::fs::File::open(p).ok().map(|f| (p, f))) {
-                Some((path, mut file)) => {
-                    let len = file.metadata()?.len();
+            match file {
+                Some(shared) => {
+                    let (path, len) = (&shared.path, shared.len);
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     // `?view`: the page's own thumbnail of an image, shown in place instead of saved.
                     let image = image_type(path).filter(|_| query == "view");
@@ -296,7 +336,7 @@ fn handle(mut stream: TcpStream, share: &Share) -> io::Result<()> {
                         image.unwrap_or("application/octet-stream")
                     )?;
                     if !head {
-                        io::copy(&mut file, &mut stream)?;
+                        shared.send(&mut stream)?;
                     }
                     stream.flush()
                 }
@@ -396,9 +436,9 @@ fn page(share: &Share) -> String {
         .files
         .iter()
         .enumerate()
-        .map(|(i, p)| {
+        .map(|(i, shared)| {
+            let (p, len) = (&shared.path, shared.len);
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let len = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
             total += len;
             let ext = extension(p);
             let (k, kb) = tint(&ext);
@@ -484,6 +524,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
         let text = PageText { lang: "it".into(), title: "1 <file>".into(), ..Default::default() };
+        let files = files.into_iter().map(|p| Shared::open(p).unwrap()).collect();
         let share = Share { token: "abc".into(), files, text, from: Some("PC".into()) };
         thread::spawn(move || serve(listener, share, s, lifetime));
         (port, stop)
@@ -529,6 +570,22 @@ mod tests {
         let gone = closes(port);
         let _ = std::fs::remove_dir_all(dir);
         assert!(gone);
+    }
+
+    #[test]
+    fn a_file_put_in_its_place_is_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "shared").unwrap();
+        let (port, stop) = start(vec![file.clone()], LIFETIME);
+        std::fs::rename(&file, dir.path().join("b.txt")).unwrap();
+        std::fs::write(&file, "secret").unwrap();
+        assert!(get(port, "/abc/0").ends_with("\r\n\r\nshared"));
+        // Twice, as two phones would.
+        assert!(get(port, "/abc/0").ends_with("\r\n\r\nshared"));
+        assert!(Shared::open(dir.path().into()).is_none() && Shared::open(dir.path().join("none")).is_none());
+        stop.store(true, Ordering::Relaxed);
+        assert!(closes(port));
     }
 
     #[test]

@@ -1,6 +1,6 @@
-# Contributing to Crest
+# Contributing to Ridge
 
-Bug reports, ideas and pull requests are welcome. For anything larger than a small fix, open an issue first so we can agree on the approach. Before a pull request, run `npm run typecheck`, `npm test`, `npm run i18n` and `cargo test`. The interface is English only. Write new interface text in English inside `t()`; older text has a German id whose English is in `src/i18n/en.json`. Contributions are released under the GPL-3.0, like the rest of the project.
+Bug reports, ideas and pull requests are welcome. For anything larger than a small fix, open an issue first so we can agree on the approach. Before a pull request, run `npm run typecheck`, `npm test`, `npm run i18n` and `cargo test`. Ridge runs on Windows only, x64 and ARM64, and its interface is English only. Write new interface text in English inside `t()`; older text has a German id whose English is in `src/i18n/en.json`. Contributions are released under the GPL-3.0, like the rest of the project.
 
 ## Build from source
 
@@ -13,7 +13,8 @@ Prerequisites:
 - Node.js 24. Node 22 or newer builds the app; `npm test` runs the TypeScript test files directly, which needs Node 22.18 or later.
 - Rust (stable).
 - WebView2 (part of Windows 11; on Windows 10 the installer fetches it).
-- On Windows, the Visual Studio Build Tools with the C++ workload and a Windows 11 SDK, required for linking.
+- The .NET SDK, for the sensor reader: `tauri build` needs it, `tauri dev` does without the reader.
+- The Visual Studio Build Tools with the C++ workload and a Windows 11 SDK, required for linking.
 
 ```bash
 npm install
@@ -22,7 +23,9 @@ npm run tauri dev  # the real app, run it in PowerShell
 npm test           # frontend tests
 npm run typecheck  # before every commit
 npm run i18n       # finds German text outside t() and German ids missing from en.json (add --fix for TODO entries)
+npm run sensors    # builds the sensor reader (x64), which the installer bundles
 npm run icons      # regenerate the app's SVG, PNG and ICO assets after editing src/ui/ridgeArtwork.ts
+npm run audit      # known security advisories for npm, Rust and NuGet packages; exceptions go in scripts/audit-exceptions.json (package, id, until, why)
 cd src-tauri && cargo test   # backend tests
 ```
 
@@ -31,7 +34,7 @@ In the browser, `?showcase` switches to English with curated demo data (music an
 To build a standalone executable:
 
 ```bash
-npx tauri build --no-bundle   # result: src-tauri/target/release/crest.exe
+npx tauri build --no-bundle   # result: src-tauri/target/release/ridge.exe
 ```
 
 Run Tauri and Cargo commands from PowerShell. In Git Bash, `/usr/bin/link` shadows the MSVC linker and the build fails.
@@ -46,7 +49,9 @@ git commit -am "Release 0.2.0"
 git push
 ```
 
-The workflow builds the signed installers and portable zips for x64 and arm64 (arm64 cross-compiled on the x64 runner) and publishes release `v0.2.0` with them, their signatures and `latest.json`, which installed apps and portable copies use to offer the update. A last job adds `SHA256SUMS` with the SHA-256 of every file of the release. Pushes without a version bump don't create a release. The signing key lives in the repository secret `TAURI_SIGNING_PRIVATE_KEY`.
+Then start the **Release** workflow by hand on `main`, in GitHub's Actions tab. It does not run on a push: Ridge has no update feed (`plugins.updater.endpoints` in `src-tauri/tauri.conf.json` is empty) or signing key of its own yet, so installed copies are not offered updates. Setting both up, with `bundle.createUpdaterArtifacts` in the same file, comes before the first release.
+
+The workflow builds the signed installers and portable zips for x64 and arm64 (arm64 cross-compiled on the x64 runner) and publishes release `v0.2.0` with them, their signatures and `latest.json`, which installed apps and portable copies use to offer the update. A last job adds `SHA256SUMS` with the SHA-256 of every file of the release. A run for a version that is already released stops without publishing. The signing key lives in the repository secret `TAURI_SIGNING_PRIVATE_KEY`.
 
 ### Project layout
 
@@ -54,5 +59,5 @@ The workflow builds the signed installers and portable zips for x64 and arm64 (a
 src/            React frontend: notch shape, tools, design tokens, i18n
 src-tauri/      Rust backend: window, hit testing, tray and the Windows APIs
 scripts/        Helper scripts such as the version bump and the i18n check
-docs/           Longer guides, such as live notices and crest-notify
+docs/           Longer guides, such as live notices and ridge-notify
 ```

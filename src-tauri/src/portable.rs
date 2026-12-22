@@ -145,6 +145,9 @@ fn can_write(dir: &Path) -> bool {
     ok
 }
 
+/// The largest executable an update may hold, unpacked: Ridge's is about 16 MB.
+const EXE_MAX: u64 = 256 * 1024 * 1024;
+
 /// The executables from a portable zip: the app's (its one `.exe` other than ridge-notify; the zip wraps the files in a folder and the
 /// copy may have been renamed) and ridge-notify's when the zip has it.
 pub fn exes_from_zip(zip: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
@@ -157,8 +160,12 @@ pub fn exes_from_zip(zip: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
             continue;
         }
         let is_notify = path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(NOTIFY_EXE));
-        let mut bytes = Vec::with_capacity(entry.size() as usize);
-        entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        // The size the zip states is only a claim: what comes out is what counts.
+        let mut bytes = Vec::new();
+        entry.by_ref().take(EXE_MAX + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > EXE_MAX {
+            return Err("an executable in the update is too large".into());
+        }
         if is_notify {
             notify = Some(bytes);
         } else if app.is_none() {

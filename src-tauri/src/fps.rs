@@ -321,7 +321,7 @@ pub(crate) mod unlock {
         }
     }
 
-    unsafe fn sid_string(sid: PSID) -> Option<String> {
+    pub(crate) unsafe fn sid_string(sid: PSID) -> Option<String> {
         let mut text = PWSTR::null();
         unsafe { ConvertSidToStringSidW(sid, &mut text) }.ok()?;
         let s = unsafe { text.to_string() }.ok();

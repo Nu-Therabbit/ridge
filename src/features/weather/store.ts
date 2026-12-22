@@ -1,4 +1,5 @@
 import { isNotchWindow } from "../../lib/windowKind";
+import { readJson } from "../../platform/http";
 import { useEffect, useState } from "react";
 import {
   Cloud,
@@ -129,7 +130,7 @@ async function fetchForecast(lat: number, lon: number): Promise<Forecast> {
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   // A 503 ("The service is overloaded") still has a JSON body, without the forecast.
   if (!res.ok) throw new Error(`open-meteo ${res.status}`);
-  const r = await res.json();
+  const r = await readJson(res);
   return {
     offset: r.utc_offset_seconds,
     current: {
@@ -189,7 +190,7 @@ async function fetchRainMap(lat: number, lon: number, radius: RainRadius): Promi
     "&hourly=precipitation&forecast_days=1&timezone=auto";
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`open-meteo ${res.status}`);
-  return readRainMap(await res.json());
+  return readRainMap(await readJson(res));
 }
 
 /**
@@ -232,7 +233,7 @@ export interface Place {
 export async function searchPlaces(q: string): Promise<Place[]> {
   if (demo) return import("../../dev/demo-data").then((m) => m.searchDemoPlaces(q));
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=4&language=${lang().slice(0, 2)}`;
-  const r = await (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
+  const r = await readJson(await fetch(url, { signal: AbortSignal.timeout(10_000) }));
   return (r.results ?? []).map((p: { name: string; admin1?: string; country?: string; latitude: number; longitude: number }) => ({
     name: p.name,
     detail: [p.admin1, p.country].filter(Boolean).join(", "),
@@ -253,7 +254,7 @@ async function placeFromIp(): Promise<{ name: string; lat: number; lon: number }
   const sources = ["https://get.geojs.io/v1/ip/geo.json", "https://ipwho.is/"];
   for (const url of sources) {
     try {
-      const r = await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json();
+      const r = await readJson(await fetch(url, { signal: AbortSignal.timeout(5000) }));
       const lat = Number(r.latitude);
       const lon = Number(r.longitude);
       if (typeof r.city === "string" && r.city && Number.isFinite(lat) && Number.isFinite(lon)) return { name: r.city, lat, lon };

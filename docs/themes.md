@@ -2,6 +2,8 @@
 
 A theme colours the open panel: its background, text, menus, accents and the warning and critical colours. Pick one under **Settings › Themes**. The closed notch stays black in every theme, so it still blends into the screen edge; a theme can opt in to colour it too.
 
+Two cards before them follow Windows once Ridge has read its colours: **System** is Dark or Light by Windows' dark or light side, and **Windows** has the surface and text colours of Windows 11 for that side. Both take Windows' accent colour.
+
 Built in: Dark (the default), Light, One Dark Pro, GitHub Dark, GitHub Light, Dracula, Night Owl, Catppuccin Mocha, Catppuccin Latte, Nord, Rosé Pine, Rosé Pine Dawn, Gruvbox Dark, Solarized Light and Everforest. All but the first two use the colours of their original palettes under the MIT License, with the few that missed a contrast minimum moved just far enough to pass; the notices are in [`licenses/theme-palettes-MIT.txt`](../licenses/theme-palettes-MIT.txt).
 
 ## Changing colours
@@ -22,7 +24,7 @@ With a Windows contrast theme on, Crest uses the system colours whatever theme i
 
 ## Theme files
 
-A theme is a JSON file. **Export** writes the theme on screen (the unsaved colours too, while editing) to `%APPDATA%\io.github.andrealo20.crest\themes\<id>.json` (in a portable copy that is `data\themes` next to `Crest.exe`, on a Mac `~/Library/Application Support/io.github.andrealo20.crest/themes`). **Import** reads every `.json` file in that folder (**Open folder** opens it, at most 100 files are read) and adds the valid ones to your themes. It never replaces a theme: a file equal to one you have is skipped, and a different file with the id of one of yours comes in beside it as `<id>-2`, so an old export cannot undo later edits. An export of a built-in theme is skipped; a file that reuses a built-in id with other colours is refused. Each file that cannot be used is listed with the reason.
+A theme is a JSON file. **Export** writes the theme on screen (the unsaved colours too, while editing) to `%APPDATA%\io.github.nu-therabbit.ridge\themes\<id>.json` (in a portable copy that is `ridge-data\themes` next to `Ridge.exe`). **Import** reads every `.json` file in that folder (**Open folder** opens it, at most 100 files are read) and adds the valid ones to your themes. It never replaces a theme: a file equal to one you have is skipped, and a different file with the id of one of yours comes in beside it as `<id>-2`, so an old export cannot undo later edits. An export of a built-in theme is skipped; a file that reuses a built-in id with other colours is refused. Each file that cannot be used is listed with the reason.
 
 ```json
 {

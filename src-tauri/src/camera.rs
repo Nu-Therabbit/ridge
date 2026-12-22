@@ -1,6 +1,10 @@
 //! Camera tool: WebView2 asks the host app before a page may use the camera. Ridge's own page gets it, for
 //! video only; the microphone and every other page (a plugin frame, anything navigated to) are refused, so
-//! WebView2 never shows its own prompt either. The grant is not saved in the profile: each request is decided here.
+//! WebView2 never shows its own prompt either. And only right after the Camera tool said it is opening (`camera_opening`): a request
+//! without that is refused. It stops a stray request, not a script that has taken over the page: that could say so itself. The grant is not saved in the profile: each request is decided here.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -9,6 +13,20 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::PermissionRequestedEventHandler;
 use windows::core::{Interface, PWSTR};
+
+/// How long the request may take to follow `camera_opening`.
+const OPENING: Duration = Duration::from_secs(10);
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The Camera tool is on screen and about to ask for the camera: the next request may have it, once.
+#[tauri::command]
+pub fn camera_opening() {
+    *ASKED.lock().unwrap() = Some(Instant::now());
+}
+
+fn take_turn(asked: &Mutex<Option<Instant>>) -> bool {
+    asked.lock().unwrap().take().is_some_and(|at| at.elapsed() < OPENING)
+}
 
 pub fn install(window: &WebviewWindow) {
     let _ = window.with_webview(|webview| unsafe {
@@ -22,6 +40,7 @@ pub fn install(window: &WebviewWindow) {
             let page = uri.to_string().unwrap_or_default();
             windows::Win32::System::Com::CoTaskMemFree(Some(uri.0 as _));
             let Some(allow) = verdict(kind, &page) else { return Ok(()) };
+            let allow = allow && take_turn(&ASKED);
             if let Ok(args3) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
                 let _ = args3.SetSavesInProfile(false);
             }
@@ -46,6 +65,16 @@ fn verdict(kind: COREWEBVIEW2_PERMISSION_KIND, uri: &str) -> Option<bool> {
 mod tests {
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ;
+
+    #[test]
+    fn one_request_soon_after_the_tool_opened() {
+        let asked = Mutex::new(None);
+        assert!(!take_turn(&asked));
+        *asked.lock().unwrap() = Some(Instant::now());
+        assert!(take_turn(&asked) && !take_turn(&asked));
+        *asked.lock().unwrap() = Instant::now().checked_sub(OPENING);
+        assert!(!take_turn(&asked));
+    }
 
     #[test]
     fn camera_only_for_crests_own_page() {

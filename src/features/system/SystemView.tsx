@@ -5,6 +5,7 @@ import { GpuIcon, RamIcon } from "../../ui/icons";
 import { Segmented, Select } from "../../ui/controls";
 import { content, springs } from "../../design/motion";
 import { t } from "../../i18n";
+import { readJson } from "../../platform/http";
 import { openBatteryReport, openIpconfig, powerPlans, revealFile, type GpuReading, type PowerPlans, type ProcReading } from "../../platform/services";
 import { demo } from "../../dev/showcase-data";
 import { settings, updateSettings } from "../../settings/store";
@@ -424,7 +425,7 @@ export function LocalIpChip({ ip }: { ip: string }) {
 async function publicIp(): Promise<string | null> {
   if (demo) return "203.0.113.7";
   try {
-    return publicIpOf(await (await fetch("https://get.geojs.io/v1/ip.json", { signal: AbortSignal.timeout(5000), cache: "no-store" })).json());
+    return publicIpOf(await readJson(await fetch("https://get.geojs.io/v1/ip.json", { signal: AbortSignal.timeout(5000), cache: "no-store" })));
   } catch {
     return null;
   }

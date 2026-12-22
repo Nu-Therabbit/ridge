@@ -11,8 +11,9 @@ name: Release
 on:
   workflow_dispatch:
 
+# Each job that writes to the release says so itself.
 permissions:
-  contents: write
+  contents: read
 
 # One run at a time: a push during a release build waits, instead of building and publishing the same version twice.
 concurrency:
@@ -20,10 +21,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/audit.yml
+
   check:
+    needs: audit
     # A manual run from another branch would publish that branch's version as the latest release.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # deletes an incomplete release
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
@@ -34,6 +42,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Without these the release would go out with nothing an installed copy can update from, or with files it refuses.
+      - name: Ready to release
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          conf=src-tauri/tauri.conf.json
+          ready=true
+          need() { echo "::error::$1"; ready=false; }
+          [ -n "$KEY" ] || need "The secret TAURI_SIGNING_PRIVATE_KEY is not set."
+          jq -e '.bundle.createUpdaterArtifacts == true' "$conf" >/dev/null || need "bundle.createUpdaterArtifacts is off in $conf."
+          jq -e '.plugins.updater.endpoints | length > 0 and all(startswith("https://"))' "$conf" >/dev/null || need "plugins.updater.endpoints in $conf has no https address."
+          $ready
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,6 +90,8 @@ jobs:
     needs: check
     if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       # Both tauri-action runs pass the same body: the release keeps the one it was created with, and latest.json takes its
       # notes from the run that writes it last.
@@ -78,7 +100,7 @@ jobs:
         ${{ needs.check.outputs.highlights }}
 
         **Install**
-        - Windows: `Ridge_${{ needs.check.outputs.version }}_x64-setup.exe`, or `_arm64-setup.exe` on ARM. Already installed? **Settings → General → Updates**. If SmartScreen warns: **More info → Run anyway**.
+        - Windows: `Ridge_${{ needs.check.outputs.version }}_x64-setup.exe`, or `_arm64-setup.exe` on ARM. Already installed? **Settings → General → Updates**. The files are not signed with a Windows certificate yet, so SmartScreen may warn: check the file against `SHA256SUMS` first.
         - Portable: `Ridge-${{ needs.check.outputs.version }}-Portable-x64.zip` (or `-arm64.zip`), unzip and run Ridge.exe; its data stays in the `ridge-data` folder beside it.
         - `SHA256SUMS` has the checksum of every file.
 
@@ -105,7 +127,7 @@ jobs:
           npm test
           if ($LASTEXITCODE) { exit 1 }
           cd src-tauri
-          cargo test --lib --bins
+          cargo test --locked --lib --bins
           if ($LASTEXITCODE) { exit 1 }
       # ridge-notify ships in the portable zips (scripts/portable-package.ps1): a missing exe must stop the run before
       # tauri-action publishes anything. Building it for arm64 here also compiles the app's library and every dependency
@@ -115,7 +137,7 @@ jobs:
         working-directory: src-tauri
         run: |
           foreach ($target in 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
-            cargo build --release --bin ridge-notify --target $target
+            cargo build --locked --release --bin ridge-notify --target $target
             if ($LASTEXITCODE) { exit 1 }
             if (-not (Test-Path "target/$target/release/ridge-notify.exe")) { Write-Error "target/$target/release/ridge-notify.exe is missing"; exit 1 }
           }
@@ -126,7 +148,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          args: --target x86_64-pc-windows-msvc
+          args: --target x86_64-pc-windows-msvc -- --locked
           tagName: v__VERSION__
           releaseName: Ridge v__VERSION__
           releaseDraft: false
@@ -140,7 +162,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          args: --target aarch64-pc-windows-msvc
+          args: --target aarch64-pc-windows-msvc -- --locked
           tagName: v__VERSION__
           releaseName: Ridge v__VERSION__
           releaseDraft: false
@@ -179,6 +201,8 @@ jobs:
   checksums:
     needs: [check, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
