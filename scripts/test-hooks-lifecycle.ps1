@@ -172,6 +172,9 @@ function Install-Ridge([string[]]$flags = @('/S')) {
 # The installer then sees an older version there, as in a real upgrade.
 function Set-OldVersion { Set-ItemProperty $uninstallKey DisplayVersion '0.0.1' }
 
+# Without this, an installer that did nothing would pass as one that kept the hooks.
+function Assert-Upgraded { Assert ((Get-ItemProperty $uninstallKey).DisplayVersion -ne '0.0.1') 'the installer replaced the old version' }
+
 # As Windows' Settings runs it: the uninstaller copies itself away and the first process ends at once.
 function Uninstall-Ridge {
   Start-Process "$InstallDir\uninstall.exe" -ArgumentList '/S' -Wait
@@ -222,8 +225,10 @@ function Test-Case([string]$name, [scriptblock]$body) {
   Write-Host "  ($([int]$watch.Elapsed.TotalSeconds) s)"
 }
 
+$hadBrowserArguments = Test-Path $browserArguments
 try {
-  New-Item $browserArguments -Force | Out-Null
+  # -Force on a key that is there would drop its other values.
+  if (-not $hadBrowserArguments) { New-Item $browserArguments -Force | Out-Null }
   Set-ItemProperty $browserArguments 'ridge.exe' "--remote-debugging-port=$port --remote-allow-origins=*"
 
   Test-Case 'Setup: a first start updates the hooks of a copy that is gone' {
@@ -237,6 +242,7 @@ try {
     Set-OldVersion
     $before = Get-ConfigTexts
     Install-Ridge '/P', '/UPDATE'
+    Assert-Upgraded
     Assert ((Get-ConfigTexts) -ceq $before) 'the installer changes no config'
     Assert (-not (Test-Path $record)) 'nothing is recorded'
     Start-Ridge
@@ -249,6 +255,7 @@ try {
     Set-OldVersion
     $before = Get-ConfigTexts
     Install-Ridge
+    Assert-Upgraded
     Assert ((Get-ConfigTexts) -ceq $before) 'the installer changes no config'
     Start-Ridge
     Start-Sleep 3
@@ -350,15 +357,19 @@ try {
   }
   Write-Host "`nAll cases passed."
 } catch {
-  Write-Host "`n--- State at the failure"
-  if (Test-Path $record) { Get-Content -Raw $record }
-  foreach ($agent in $agents) { if (Test-Path $configs[$agent]) { "$agent`: $(Get-RidgeHooks $agent | Select-Object -First 3 | Out-String)" } }
-  Get-Process ridge, 'Un*', '*setup*' -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path | Out-String
-  Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { "$($_.ExecutablePath)`n  $($_.CommandLine)" }
   Write-Host "::error::$_"
   Write-Host $_.ScriptStackTrace
+  # The state may be what broke: a config that cannot be read must not hide the error above.
+  try {
+    Write-Host "`n--- State at the failure"
+    if (Test-Path $record) { Get-Content -Raw $record }
+    foreach ($agent in $agents) { if (Test-Path $configs[$agent]) { "$agent`: $(Get-RidgeHooks $agent | Select-Object -First 3 | Out-String)" } }
+    Get-Process ridge, 'Un*', '*setup*' -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path | Out-String
+    Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -notmatch '--type=' | ForEach-Object { "$($_.ExecutablePath)`n  $($_.CommandLine)" }
+  } catch { Write-Host "the state could not be shown: $_" }
   exit 1
 } finally {
-  Remove-ItemProperty $browserArguments 'ridge.exe' -ErrorAction SilentlyContinue
+  if ($hadBrowserArguments) { Remove-ItemProperty $browserArguments 'ridge.exe' -ErrorAction SilentlyContinue }
+  else { Remove-Item $browserArguments -ErrorAction SilentlyContinue }
   Get-Process ridge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
