@@ -104,7 +104,7 @@ fn method(front_lang: u32) -> Option<String> {
 /// Windows would give the caller's own.
 fn front_layout() -> Option<usize> {
     let tid = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), None) };
-    (tid != 0).then(|| unsafe { GetKeyboardLayout(tid) }.0 as usize)
+    (tid != 0).then(|| unsafe { GetKeyboardLayout(tid) }.0 as usize).filter(|&layout| layout != 0)
 }
 
 /// Keyboard layout `layout` as Windows' indicator writes it: "ITA" over "IT"; None where Windows shows no indicator (`shown`), or
