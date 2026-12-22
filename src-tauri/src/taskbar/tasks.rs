@@ -462,13 +462,11 @@ pub(super) fn on_shell(code: u32, hwnd: isize) {
     }
 }
 
-/// The bar's input language is read again (input.rs). False while `on_timer` holds the list: the next event or tick reads it.
-pub(super) fn language_changed() -> bool {
-    let app = TRACK.with_borrow(|t| t.as_ref().map(|t| t.app.clone()));
-    if let Some(app) = &app {
-        input::changed(app);
+/// The bar's input language is read again (input.rs). Not while `on_timer` holds the list: the next event or tick reads it.
+pub(super) fn language_changed() {
+    if let Some(app) = TRACK.with_borrow(|t| t.as_ref().map(|t| t.app.clone())) {
+        input::changed(&app);
     }
-    app.is_some()
 }
 
 /// The list timer fired (mod.rs): the list is made again, and each bar gets the windows on its monitor if they changed. A bar
