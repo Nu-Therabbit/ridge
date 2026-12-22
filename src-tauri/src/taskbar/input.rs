@@ -1,12 +1,16 @@
 //! The bar's input language (Windows only): the keyboard layout of the window in front, as Windows' indicator by the tray
-//! writes it, with the input method's name from Windows' text services (TSF). Read again when the front changes and on the
-//! shell hook's `HSHELL_LANGUAGE` (tasks.rs), never polled.
+//! writes it, with the input method's name from Windows' text services (TSF). Read again when the front changes (tasks.rs) and,
+//! while the main bar draws it, by a timer that compares the front's layout. Windows tells a change to the window typed in alone
+//! (WM_INPUTLANGCHANGE) and to hooks inside every app; the shell hook's `HSHELL_LANGUAGE` never came on Windows 11 26300.
 
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use windows::core::{Interface, PCWSTR};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO3166CTRYNAME, LOCALE_SISO639LANGNAME2};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList};
@@ -14,9 +18,21 @@ use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, ITfInputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD, TF_INPUTPROCESSORPROFILE,
     TF_PROFILETYPE_INPUTPROCESSOR,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, KillTimer, SetTimer};
 
-use super::bar;
+use super::{bar, tasks};
+use crate::sysevents;
+
+/// Compares the front's layout, on the taskbar thread's window (mod.rs).
+pub(super) const INPUT_TIMER: usize = 5;
+const INPUT_MS: u32 = 500;
+/// The main bar draws the input language (`taskbar_input_watch`).
+static WATCHED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// The layout the timer last saw.
+    static SEEN: Cell<usize> = const { Cell::new(0) };
+}
 
 /// "ITA" over "IT", and the input method's name where it is more than a keyboard layout: Microsoft Pinyin, WeChat Input, Rime
 /// and Sogou all share one zh-CN layout (#99).
@@ -95,6 +111,46 @@ pub fn taskbar_input() -> Option<InputLang> {
     now
 }
 
+/// The main bar's page draws the input language, or no longer does.
+#[tauri::command]
+pub fn taskbar_input_watch(on: bool) {
+    WATCHED.store(on, Ordering::SeqCst);
+    super::input_watched();
+}
+
+/// On the taskbar thread, as it starts and when the page's wish changes: the timer runs only while the button is drawn.
+pub(super) fn arm(window: HWND) {
+    unsafe {
+        if WATCHED.load(Ordering::SeqCst) {
+            let _ = SetTimer(Some(window), INPUT_TIMER, INPUT_MS, None);
+        } else {
+            let _ = KillTimer(Some(window), INPUT_TIMER);
+        }
+    }
+}
+
+/// The bar is off (mod.rs `stop`): its page went without saying so.
+pub(super) fn forget() {
+    WATCHED.store(false, Ordering::SeqCst);
+}
+
+/// Whether the layout `now` is one to read the language for: 0 is no answer, from a front that is just changing.
+fn is_new(now: usize, seen: usize) -> bool {
+    now != 0 && now != seen
+}
+
+/// The timer: three short questions to Windows, and the language itself only when the layout is another. Nobody sees it on a
+/// locked screen or a bar that is away; the first tick after catches up.
+pub(super) fn on_timer() {
+    if sysevents::locked() || !bar::shown(bar::LABEL) {
+        return;
+    }
+    let now = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) }.0 as usize;
+    if is_new(now, SEEN.get()) && tasks::language_changed() {
+        SEEN.set(now);
+    }
+}
+
 /// The front or the layout changed (tasks.rs): the primary bar hears the input language when it is another. Only the primary
 /// bar draws it, as Windows draws it by the main taskbar's tray.
 pub(super) fn changed(app: &AppHandle) {
@@ -126,6 +182,12 @@ mod tests {
             assert!(shown(1, langid), "{langid:#06x}");
         }
         assert!(!shown(0, 0x0409));
+    }
+
+    #[test]
+    fn only_another_layout_is_read() {
+        assert!(is_new(0x0409_0409, 0) && is_new(0x041e_041e, 0x0409_0409));
+        assert!(!is_new(0x0409_0409, 0x0409_0409) && !is_new(0, 0x0409_0409));
     }
 
     #[test]

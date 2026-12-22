@@ -445,7 +445,8 @@ fn desktop_itself(hwnd: HWND) -> bool {
 }
 
 /// A shell hook code (mod.rs): flashing and ghost windows wait for the next list; a window moved to another monitor only needs
-/// one, which moves its button to that monitor's bar. A new keyboard layout goes to the bar's input language.
+/// one, which moves its button to that monitor's bar. A new keyboard layout goes to the bar's input language, where Windows sends the
+/// code: it is not among those promised to a window, so input.rs' timer looks too.
 pub(super) fn on_shell(code: u32, hwnd: isize) {
     if matches!(code, HSHELL_FLASH | HSHELL_REDRAW | HSHELL_WINDOWREPLACING | HSHELL_WINDOWREPLACED) {
         TRACK.with_borrow_mut(|t| {
@@ -461,11 +462,13 @@ pub(super) fn on_shell(code: u32, hwnd: isize) {
     }
 }
 
-/// The bar's input language is read again (input.rs). Not while `on_timer` holds the list: the next event reads it.
-fn language_changed() {
-    if let Some(app) = TRACK.with_borrow(|t| t.as_ref().map(|t| t.app.clone())) {
-        input::changed(&app);
+/// The bar's input language is read again (input.rs). False while `on_timer` holds the list: the next event or tick reads it.
+pub(super) fn language_changed() -> bool {
+    let app = TRACK.with_borrow(|t| t.as_ref().map(|t| t.app.clone()));
+    if let Some(app) = &app {
+        input::changed(app);
     }
+    app.is_some()
 }
 
 /// The list timer fired (mod.rs): the list is made again, and each bar gets the windows on its monitor if they changed. A bar

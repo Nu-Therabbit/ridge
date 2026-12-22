@@ -84,6 +84,8 @@ const REAPPBAR: u32 = WM_APP + 3;
 const REORDER: u32 = WM_APP + 5;
 /// Posted by `start_changed`: Start showed or hid, so the bars stepped aside for SearchHost's panel come back or go (search.rs `retell`).
 const START_CHANGED: u32 = WM_APP + 6;
+/// Posted by `input_watched`: the input language's timer starts or stops (input.rs `arm`).
+const INPUT_WATCHED: u32 = WM_APP + 7;
 /// Auto-hide a hide could not set is tried again this often while it is still to do (`try_autohide`).
 const AUTOHIDE_TIMER: usize = 3;
 const AUTOHIDE_MS: u32 = 5000;
@@ -171,6 +173,11 @@ pub(crate) fn start_changed() {
     post_to_thread(START_CHANGED, 0);
 }
 
+/// The main bar draws the input language, or no longer does (input.rs `taskbar_input_watch`).
+fn input_watched() {
+    post_to_thread(INPUT_WATCHED, 0);
+}
+
 fn post_to_thread(msg: u32, wparam: usize) {
     // Only to the thread running now: a window handle kept from before may belong to another app by then.
     if let Some((window, _)) = THREAD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -201,6 +208,7 @@ pub(crate) fn stop() {
     pins::unwatch();
     badges::unwatch();
     tasks::clear();
+    input::forget();
 }
 
 /// Ridge quits (`RunEvent::Exit`, sign-out and an installer's close included): Windows' taskbar comes back, then the thread ends.
@@ -243,6 +251,8 @@ unsafe fn run(ready: Sender<isize>, app: AppHandle) {
             listen(window);
             tasks::begin(app.clone(), window);
             recycle::begin(app, window);
+            // The page may have asked before this thread had its window.
+            input::arm(window);
             let _ = ready.send(window.0 as isize);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -306,6 +316,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let _ = KillTimer(Some(hwnd), RETRY_TIMER);
             let _ = KillTimer(Some(hwnd), tasks::LIST_TIMER);
             let _ = KillTimer(Some(hwnd), AUTOHIDE_TIMER);
+            let _ = KillTimer(Some(hwnd), input::INPUT_TIMER);
             recycle::end(hwnd);
             let _ = DeregisterShellHookWindow(hwnd);
             PostQuitMessage(0);
@@ -330,6 +341,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
     if msg == WM_TIMER && wparam.0 == AUTOHIDE_TIMER {
         try_autohide(hwnd);
+        return LRESULT(0);
+    }
+    if msg == WM_TIMER && wparam.0 == input::INPUT_TIMER {
+        input::on_timer();
+        return LRESULT(0);
+    }
+    if msg == INPUT_WATCHED {
+        input::arm(hwnd);
         return LRESULT(0);
     }
     if msg == RELIST {

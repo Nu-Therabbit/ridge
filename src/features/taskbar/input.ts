@@ -16,9 +16,13 @@ export function startInput(): () => void {
     fresh = true;
     inputLang.set(lang);
   });
+  taskbar.inputWatch(true);
   // The language before this page listened; a newer one may already be here.
   void taskbar.input().then((lang) => {
     if (!fresh) inputLang.set(lang);
   }, () => {});
-  return off;
+  return () => {
+    taskbar.inputWatch(false);
+    off();
+  };
 }

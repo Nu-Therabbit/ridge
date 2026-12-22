@@ -1434,6 +1434,10 @@ export const taskbar = {
   shell: (action: "start" | "winx" | "quick" | "taskmgr" | "search" | "taskview" | "widgets" | "input" | "desktop" | "keyboard" | "cast"): Promise<void> => (isNative ? invoke("taskbar_shell", { action }) : Promise.resolve()),
   /** The keyboard language of the window in front, as Windows' indicator writes it; null with one layout installed. */
   input: (): Promise<InputLang | null> => (isNative ? invoke<InputLang | null>("taskbar_input") : Promise.resolve(null)),
+  /** The main bar draws the input language, or no longer does: Rust looks for a change only meanwhile. */
+  inputWatch: (on: boolean): void => {
+    if (isNative) void invoke("taskbar_input_watch", { on }).catch(() => {});
+  },
   /** The input language each time it changes; Rust sends it to the primary bar only. */
   onInput(handler: (lang: InputLang | null) => void): () => void {
     if (!isNative) return () => {};
