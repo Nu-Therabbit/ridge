@@ -4,6 +4,7 @@ import { ArrowCounterClockwise, ArrowDown, ArrowUp, MagnifyingGlass, MapPin, Moo
 import { content, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton, activeTool } from "../../notch/header";
 import { navigate } from "../../notch/nav";
+import { readJson } from "../../platform/http";
 import { windowShell } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { formatTemp, formatTime } from "../../lib/format";
@@ -161,7 +162,7 @@ async function readTemps(spots: Spot[]): Promise<(number | null)[]> {
   if (demo) return import("../../dev/demo-data").then((m) => spots.map((s) => m.demoForecast(s.lat, s.lon).current.temp));
   const res = await fetch(tempsUrl(spots), { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`open-meteo ${res.status}`);
-  return parseTemps(await res.json(), spots.length);
+  return parseTemps(await readJson(res), spots.length);
 }
 
 /** "+3 h 15 min", "-45 min". */

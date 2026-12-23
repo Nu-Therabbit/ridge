@@ -92,6 +92,7 @@ mod taskbar;
 mod text_scale;
 mod timer_window;
 mod themes;
+mod body;
 mod custom;
 pub mod usage;
 mod mic;
@@ -131,30 +132,31 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Res
 /// page would get the app's commands.
 pub(crate) fn own_page(url: &tauri::Url) -> bool {
     match url.scheme() {
-        "tauri" | "about" => true,
+        "tauri" => url.host_str() == Some("localhost"),
+        "about" => url.path() == "blank",
         "http" | "https" => url.host_str() == Some("tauri.localhost") || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
         _ => false,
     }
 }
 
-/// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
-/// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
-const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pinned", "set_passthrough", "set_passthrough_config", "tray_set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
-    "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure", "notices_hook_ack", "notices_hook_answer",
-    "hooks_sync_paths",
-    "notices_banners", "notices_sounds", "sharing_hide", "keep_awake_set",
-    "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
-    "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
-    "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
-    "taskbar_settings", "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel",
-    "taskbar_bt_devices", "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_own_pins_keep",
-    "display_rescale", "taskbar_input", "taskbar_input_watch", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
-    "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
-    "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
-    "taskbar_disk_scan", "taskbar_disk_scan_stop",
-    "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
-    "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
+/// What the settings window may call: what its pages, their previews and the first setup read, save and switch. Not the tools' own
+/// actions (files, clipboard, capture, sharing), nor what acts on the window calling it or applies the settings to the system: the
+/// notch applies what the settings window saves. A new command is refused here until it is listed.
+const SETTINGS_ALLOWED: &[&str] = &[
+    "idle_seconds", "media_get", "media_sources", "media_lyrics", "audio_levels", "secret_set", "secret_has", "currency_rates", "usage_fetch",
+    "custom_fetch", "custom_test", "custom_confirm", "custom_confirmed", "custom_remove", "custom_revoke", "usage_tokens", "system_stats",
+    "resources_now", "status_seed", "coexistence_paused", "system_icon", "reveal_file", "open_path", "display_monitors", "display_screen",
+    "display_fullscreen", "display_fullscreen_any", "display_raise", "display_island", "display_apps", "display_cursor_monitor", "crash_log",
+    "gaming_fps", "fps_unlock", "sensors_status", "sensors_set", "sensors_driver_page", "volume_get", "audio_outputs", "focus_get", "power_plans",
+    "privacy_state", "autostart_get", "autostart_set", "app_quit", "build_info", "diagnostics_info", "open_bug_report", "brightness_get", "quick_get",
+    "translate_status", "translate_download", "translate_remove", "translate_deepl", "settings_window_open", "settings_window_section",
+    "settings_window_query", "settings_window_background", "notch_open", "notices_sound_pick", "notices_sound_read", "hooks_installer_status",
+    "hooks_install", "hooks_uninstall", "hooks_restore_prompt", "hooks_restore_answer", "themes_folder", "themes_read", "themes_write",
+    "system_accent", "launcher_apps", "launcher_icons", "taskbar_windows", "taskbar_icons", "taskbar_keys_status", "taskbar_hello",
+    "taskbar_calendar", "taskbar_import_pins", "taskbar_front", "taskbar_slide_blocked", "taskbar_reserve_reachable", "map_tile", "calendar_fetch",
+    "calendar_secret_save", "lyrics_fetch", "lyrics_romanize", "lyrics_dict_status", "lyrics_dict_download", "lyrics_dict_remove", "notices_status",
+    "notices_request_access", "notices_remove_windows", "notices_icon", "backup_save", "backup_open", "portable_info", "portable_check",
+    "portable_install", "glass_live_supported",
 ];
 
 /// What the bar may call: its own hit zones, window list and window in front, listing and starting apps, pinning a listed window,
@@ -191,7 +193,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "audio_outputs", "audio_set_output", "brightness_get", "brightness_set", "focus_get", "focus_set", "quick_get", "quick_radio",
     "quick_dark", "quick_night_light", "mic_mute", "quick_power", "web_search", "web_search_browser",
     "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel", "taskbar_bt_devices",
-    "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_input_watch", "taskbar_app_volume",
+    "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_input_watch", "taskbar_input_list", "taskbar_input_set", "taskbar_app_volume",
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
@@ -208,7 +210,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
 fn command_allowed(window: &str, command: &str) -> bool {
     match window {
         "notch" => true,
-        "settings" => !SETTINGS_DENIED.contains(&command),
+        "settings" => SETTINGS_ALLOWED.contains(&command),
         "timer" => command == "timer_window_close",
         w if w.starts_with("mirror-") => command == "mirror_picture",
         w if w == "taskbar" || w.starts_with("taskbar-") => TASKBAR_ALLOWED.contains(&command),
@@ -264,6 +266,13 @@ pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Res
 pub(crate) fn opener() -> std::process::Command {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     std::process::Command::new(std::path::Path::new(&root).join("explorer.exe"))
+}
+
+/// For main.rs, before anything it does as administrator: DLLs only from System32, never from the exe's own folder.
+#[cfg(windows)]
+pub fn system_dlls_only() -> bool {
+    use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_ok()
 }
 
 /// For main.rs: elevated "Unlock FPS" call (see fps::fps_unlock).
@@ -686,11 +695,18 @@ pub fn run() {
             #[cfg(windows)]
             taskbar::input::taskbar_input_watch,
             #[cfg(windows)]
+            taskbar::input::taskbar_input_list,
+            #[cfg(windows)]
+            taskbar::input::taskbar_input_set,
+            #[cfg(windows)]
             taskbar::tasks::taskbar_app_volume,
             #[cfg(windows)]
             taskbar::screens::taskbar_spread,
+            #[cfg(windows)]
+            camera::camera_opening,
             map_tiles::map_tile,
             calendar::calendar_fetch,
+            calendar::calendar_secret_save,
             calendar::calendar_open_link,
             lyrics::lyrics_fetch,
             romanize::lyrics_romanize,
@@ -1121,10 +1137,10 @@ fn tray_set_passthrough(on: bool, state: State<'_, TrayItems>) {
 #[cfg(windows)]
 fn dark_menus() {
     use windows::core::{w, PCSTR};
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
     const FORCE_DARK: i32 = 2;
     unsafe {
-        let Ok(uxtheme) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+        let Ok(uxtheme) = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return };
         if let Some(f) = GetProcAddress(uxtheme, PCSTR(135 as *const u8)) {
             let set_preferred_app_mode: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
             set_preferred_app_mode(FORCE_DARK);
@@ -1246,7 +1262,7 @@ mod tests {
             assert!(!REMOVED.iter().any(|p| command.starts_with(p)), "{command}");
         }
         // A list naming a command that is gone would let a later one of that name in unnoticed.
-        for listed in super::SETTINGS_DENIED.iter().chain(super::TASKBAR_ALLOWED) {
+        for listed in super::SETTINGS_ALLOWED.iter().chain(super::TASKBAR_ALLOWED) {
             assert!(commands.contains(listed), "{listed} is listed but not registered");
         }
     }
@@ -1256,7 +1272,7 @@ mod tests {
         for command in registered() {
             let ok = |window: &str| super::command_allowed(window, command);
             assert!(ok("notch"), "{command}");
-            assert_eq!(ok("settings"), !super::SETTINGS_DENIED.contains(&command), "{command}");
+            assert_eq!(ok("settings"), super::SETTINGS_ALLOWED.contains(&command), "{command}");
             for bar in ["taskbar", "taskbar-1"] {
                 assert_eq!(ok(bar), super::TASKBAR_ALLOWED.contains(&command), "{command}");
             }
@@ -1277,6 +1293,9 @@ mod tests {
         assert!(!ok("plugin", "secret_set") && !ok("", "mirror_picture"));
         assert!(ok("settings", "secret_set") && ok("settings", "settings_window_section") && ok("settings", "notch_open"));
         assert!(!ok("settings", "display_apply") && !ok("settings", "keyboard_focus") && !ok("settings", "hotkeys_apply"));
+        // Reading files, screen, sound or clipboard is for the tools; a command nobody listed is refused.
+        assert!(["file_preview", "phone_share_start", "capture_start", "clipboard_read", "camera_opening", "a_new_command"].iter().all(|c| !ok("settings", c)));
+        assert!(!ok("taskbar", "camera_opening") && ok("notch", "camera_opening"));
         // Focus mode makes the notch ignore the mouse: only the notch may turn that on.
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));
@@ -1309,7 +1328,7 @@ mod tests {
         }
         // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
         assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
-        assert!(!ok("taskbar", "calendar_fetch"));
+        assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "calendar_secret_save"));
         // The Terminal and Genie are gone: the taskbar's allow-list no longer names their commands (the settings window's deny-list
         // passes any name, and with no handler left an invoke of one fails anyway).
         assert!(["terminal_start", "terminal_write", "taskbar_buttons", "taskbar_window_animation"].iter().all(|c| !ok("taskbar", c)));
@@ -1471,6 +1490,7 @@ mod tests {
     fn windows_stay_on_crests_own_pages() {
         let ok = |u: &str| super::own_page(&u.parse().unwrap());
         assert!(ok("http://tauri.localhost/index.html") && ok("tauri://localhost/") && ok("about:blank"));
+        assert!(!ok("tauri://elsewhere/") && !ok("about:settings"));
         // A page on another host or a website dropped as a link.
         assert!(!ok("http://crestplugin.localhost/hello/index.html"));
         assert!(!ok("https://example.com/") && !ok("file:///C:/Windows/") && !ok("http://tauri.localhost.example.com/"));

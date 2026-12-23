@@ -110,6 +110,8 @@ export interface TaskbarSettings {
   middleClick: "new" | "close" | "none";
   /** A small count of its windows on an app with two or more. */
   windowCount: boolean;
+  /** A button's name in a label above it while the pointer is on it; what went wrong and notes show either way. */
+  hoverNames: boolean;
   /** The wheel over the whole bar changes the volume: an app's own over its button, Windows' elsewhere (over Stato it always does). */
   wheelVolume: boolean;
   /** The battery's percentage after it, in Stato and the Battery widget's Classic version. */
@@ -187,6 +189,7 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   flashing: true,
   middleClick: "new",
   windowCount: false,
+  hoverNames: true,
   wheelVolume: false,
   batteryPercent: true,
   statusIcons: { net: "apple", sound: "apple", battery: "apple" },
@@ -352,6 +355,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     flashing: s.flashing !== false,
     middleClick: s.middleClick === "close" || s.middleClick === "none" ? s.middleClick : "new",
     windowCount: s.windowCount === true,
+    hoverNames: s.hoverNames !== false,
     wheelVolume: s.wheelVolume === true,
     batteryPercent: s.batteryPercent !== false,
     statusIcons: statusIcons(s.statusIcons, s.statusStyle),

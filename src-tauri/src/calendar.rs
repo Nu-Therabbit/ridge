@@ -1,9 +1,10 @@
 //! Calendar, read-only: events from ICS links (Google, Outlook, iCloud "secret address" links, any webcal URL) and CalDAV
 //! accounts, for a window from two months back to about three months ahead (DAYS_BACK, DAYS_AHEAD). The ICS link and the CalDAV app password live in Credential
-//! Manager as `calendar.<source id>`; the settings only hold the CalDAV server and user name.
+//! Manager as `calendar.<source id>`; the settings only hold the CalDAV server and user name. The secret is kept with the
+//! server and user it was entered for (`Stored`) and goes nowhere else: the settings can come from a backup someone changed.
 //! The last good result per source is kept in memory and in `calendar-cache.json` in the app data folder, so the agenda
 //! shows offline; a source that fails keeps its cached events and reports its error.
-//! Errors: no-key, bad-url, auth, not-found, offline, too-large, parse, no-calendars, failed.
+//! Errors: no-key, unconfirmed, moved, bad-url, auth, not-found, offline, too-large, parse, no-calendars, failed.
 
 mod caldav;
 mod ics;
@@ -64,6 +65,104 @@ pub struct CalendarInfo {
     color: String,
 }
 
+/// What Credential Manager holds for a source: the secret and where the user said it goes.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+struct Stored {
+    kind: String,
+    /// CalDAV: the server's address as parsed; empty for ICS, whose link is the secret.
+    url: String,
+    user: String,
+    secret: String,
+    /// Random, new with each secret: tells the cache that it changed without saying anything about the secret.
+    version: String,
+}
+
+impl Stored {
+    fn new((kind, url, user): (String, String, String), secret: &str) -> Result<Self, String> {
+        Ok(Self { kind, url, user, secret: secret.into(), version: crate::phone_share::random_hex(8)? })
+    }
+
+    fn is_for(&self, (kind, url, user): &(String, String, String)) -> bool {
+        self.kind == *kind && self.url == *url && self.user == *user
+    }
+}
+
+/// Kind, address and user a secret belongs to.
+fn destination(kind: &str, url: &str, user: &str) -> Result<(String, String, String), String> {
+    match kind {
+        "ics" => Ok(("ics".into(), String::new(), String::new())),
+        "caldav" => {
+            let url = web_url(url)?;
+            // The account is the `user` beside it; one in the address would be sent instead.
+            if has_account(&url) {
+                return Err("bad-url".into());
+            }
+            Ok(("caldav".into(), url.to_string(), user.trim().into()))
+        }
+        _ => Err("failed".into()),
+    }
+}
+
+/// The secret to use for `to` from what is stored. Versions before 1.4.5 stored the bare secret: a link is its own
+/// destination and is taken over (true: to be saved). A password says nothing about its server, and the one in the settings may be
+/// from a backup someone changed: it has to be typed again.
+fn unlock(raw: Option<&str>, to: &(String, String, String)) -> Result<(Stored, bool), String> {
+    let raw = raw.ok_or("no-key")?;
+    match serde_json::from_str::<Stored>(raw) {
+        Ok(s) if s.is_for(to) => Ok((s, false)),
+        Ok(_) => Err("unconfirmed".into()),
+        Err(_) if to.0 == "ics" && is_link(raw) => Ok((Stored::new(to.clone(), raw)?, true)),
+        Err(_) => Err("unconfirmed".into()),
+    }
+}
+
+/// Whether a bare secret is surely an ICS link and no password, which would be looked up as a host name. A link saved without its
+/// `https://` is not told apart and has to be entered again.
+fn is_link(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    ["https://", "http://", "webcal://", "webcals://"].iter().any(|scheme| lower.starts_with(scheme)) && web_url(raw).is_ok()
+}
+
+/// A user name or password inside the address.
+fn has_account(url: &Url) -> bool {
+    !url.username().is_empty() || url.password().is_some()
+}
+
+/// What to store when the user saves a source; None: it stays. Without a new secret the stored one is kept only for the
+/// place it was entered for.
+fn record(raw: Option<&str>, to: (String, String, String), secret: &str) -> Result<Option<Stored>, String> {
+    let secret = secret.trim();
+    if !secret.is_empty() {
+        return Stored::new(to, secret).map(Some);
+    }
+    // A calendar from a backup, without its link: its name and colour can change all the same.
+    if raw.is_none() && to.0 == "ics" {
+        return Ok(None);
+    }
+    match unlock(raw, &to) {
+        Ok((s, save)) => Ok(save.then_some(s)),
+        Err(_) => Err("need-secret".into()),
+    }
+}
+
+fn store(id: &str, record: &Stored) -> Result<(), String> {
+    crate::secrets::calendar_write(id, &serde_json::to_string(record).map_err(|e| e.to_string())?)
+}
+
+/// Saves a source's secret together with where it goes. An empty `secret` keeps the stored one, unless the server or the
+/// user changed or it is a password from before 1.4.5: then it must be typed again (`need-secret`).
+#[tauri::command]
+pub fn calendar_secret_save(id: String, kind: String, url: String, user: String, secret: String) -> Result<(), String> {
+    if !valid_id(&id) {
+        return Err("failed".into());
+    }
+    let raw = crate::secrets::read(&format!("calendar.{id}"));
+    match record(raw.as_deref(), destination(&kind, &url, &user)?, &secret)? {
+        Some(r) => store(&id, &r),
+        None => Ok(()),
+    }
+}
+
 /// A source's last good fetch; `key` changes with its address, user or secret, so an edited source never shows old data.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,20 +202,13 @@ struct Cache {
 #[derive(Default)]
 pub struct CalendarState(tokio::sync::Mutex<Cache>);
 
-/// The body as text, at most `max` bytes. Content-Length is missing on chunked replies, so the bytes are counted as
-/// they arrive instead of buffering a huge reply first.
-async fn read_capped(mut r: reqwest::Response, max: usize) -> Result<String, String> {
-    if r.content_length().is_some_and(|n| n as usize > max) {
-        return Err("too-large".into());
+/// The body as text, at most `max` bytes.
+async fn read_capped(r: reqwest::Response, max: usize) -> Result<String, String> {
+    match crate::body::read(r, max).await {
+        Ok(body) => Ok(String::from_utf8_lossy(&body).into_owned()),
+        Err(crate::body::Fail::Net(e)) => Err(net_error(e)),
+        Err(_) => Err("too-large".into()),
     }
-    let mut body = Vec::new();
-    while let Some(chunk) = r.chunk().await.map_err(net_error)? {
-        if body.len() + chunk.len() > max {
-            return Err("too-large".into());
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 fn check_status(status: reqwest::StatusCode) -> Result<(), String> {
@@ -148,7 +240,7 @@ fn web_url(raw: &str) -> Result<Url, String> {
     let url = Url::parse(&fixed).map_err(|_| "bad-url".to_string())?;
     let ok = match url.scheme() {
         "https" => url.host_str().is_some(),
-        "http" => matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
+        "http" => this_computer(&url),
         _ => false,
     };
     if !ok {
@@ -181,10 +273,28 @@ fn cache_path(app: &AppHandle) -> Option<PathBuf> {
     crate::portable::app_data_dir(app).ok().map(|d| d.join(CACHE_FILE))
 }
 
-/// CalDAV follows redirects itself (caldav.rs), keeping PROPFIND and REPORT as they are.
+fn this_computer(url: &Url) -> bool {
+    matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
+/// Whether an ICS link may be redirected to `next`: never from https to plain http, which only this computer may use, and never to
+/// an address with an account in it, which would be signed in with.
+fn may_follow(previous: &[Url], next: &Url) -> bool {
+    let plain = |u: &Url| u.scheme() == "http" && this_computer(u);
+    !has_account(next) && (next.scheme() == "https" || (plain(next) && previous.iter().all(plain)))
+}
+
+/// CalDAV follows redirects itself (caldav.rs), keeping PROPFIND and REPORT as they are. No Referer: an ICS link is a secret,
+/// and the place it redirects to would get it.
 fn client(follow_redirects: bool) -> Result<reqwest::Client, String> {
-    let policy = if follow_redirects { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
-    reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Ridge").redirect(policy).build().map_err(|_| "failed".to_string())
+    let policy = if follow_redirects { reqwest::redirect::Policy::custom(|next| {
+        if next.previous().len() > 5 || !may_follow(next.previous(), next.url()) {
+            next.error("redirect refused")
+        } else {
+            next.follow()
+        }
+    }) } else { reqwest::redirect::Policy::none() };
+    reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Ridge").referer(false).redirect(policy).build().map_err(|_| "failed".to_string())
 }
 
 /// Fetches one source; `key` is its fingerprint for the cache.
@@ -205,7 +315,7 @@ async fn fetch(src: &Source, secret: &str, key: &str, local: &TimeZone, (from, t
         events = list;
     } else {
         let url = web_url(&src.url)?;
-        let auth = caldav::Auth { user: src.user.trim(), pass: secret };
+        let auth = caldav::Auth { user: src.user.trim(), pass: secret, server: &url };
         let fmt = |t: Timestamp| t.strftime("%Y%m%dT%H%M%SZ").to_string();
         // One calendar the account cannot read (shared with fewer rights, a broken event) does not hide the others;
         // the source fails only when none could be read.
@@ -250,13 +360,20 @@ pub async fn calendar_fetch(app: AppHandle, sources: Vec<Source>, force: bool, s
         cache.loaded = true;
         cache.entries = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     }
-    // Each source with its secret (read here, never sent to the page) and fingerprint.
-    let keyed: Vec<(Source, Option<String>, String)> = sources
+    // Each source with its secret (read here, never sent to the page) and fingerprint, which holds nothing of the secret.
+    let keyed: Vec<(Source, Result<String, String>, String)> = sources
         .into_iter()
         .map(|s| {
-            let secret = crate::secrets::read(&format!("calendar.{}", s.id));
-            let key = hash([s.kind.as_str(), s.url.trim(), s.user.trim(), secret.as_deref().unwrap_or("")]);
-            (s, secret, key)
+            let stored = destination(&s.kind, &s.url, &s.user).and_then(|to| {
+                let (stored, save) = unlock(crate::secrets::read(&format!("calendar.{}", s.id)).as_deref(), &to)?;
+                if save {
+                    let _ = store(&s.id, &stored);
+                }
+                Ok(stored)
+            });
+            let version = stored.as_ref().map_or_else(|e| e.as_str(), |s| s.version.as_str());
+            let key = hash([s.kind.as_str(), s.url.trim(), s.user.trim(), version]);
+            (s, stored.map(|s| s.secret), key)
         })
         .collect();
     let sig = hash(keyed.iter().map(|(s, _, k)| format!("{}:{k}:{}:{}", s.id, s.name, s.color)));
@@ -272,8 +389,8 @@ pub async fn calendar_fetch(app: AppHandle, sources: Vec<Source>, force: bool, s
     for (src, secret, key) in &keyed {
         let cached = cache.entries.get(&src.id).filter(|e| e.key == *key).cloned();
         let result = match secret {
-            None => Err("no-key".to_string()),
-            Some(secret) => tokio::time::timeout(SOURCE_DEADLINE, fetch(src, secret, key, &local, span)).await.unwrap_or_else(|_| Err("offline".into())),
+            Err(e) => Err(e.clone()),
+            Ok(secret) => tokio::time::timeout(SOURCE_DEADLINE, fetch(src, secret, key, &local, span)).await.unwrap_or_else(|_| Err("offline".into())),
         };
         let (entry, error) = match result {
             Ok(e) => (Some(e), None),
@@ -362,6 +479,68 @@ mod tests {
         assert!(web_url("http://nextcloud.lan/remote.php/dav").is_err());
         assert!(web_url("http://localhost.example.com/x").is_err());
         assert!(web_url("http://localhost@evil.example/x").is_err());
+    }
+
+    fn caldav(url: &str, user: &str) -> (String, String, String) {
+        destination("caldav", url, user).unwrap()
+    }
+
+    #[test]
+    fn a_password_only_goes_where_it_was_entered_for() {
+        let home = caldav("https://caldav.example.com/dav", " me ");
+        let saved = serde_json::to_string(&record(None, home.clone(), "pw").unwrap().unwrap()).unwrap();
+        assert_eq!(unlock(Some(&saved), &home).unwrap().0.secret, "pw");
+        // What a changed backup could bring under the same id.
+        for other in [
+            caldav("https://evil.example/dav", "me"),
+            caldav("https://caldav.example.com:8443/dav", "me"),
+            caldav("https://caldav.example.com/other", "me"),
+            caldav("https://caldav.example.com/dav", "you"),
+            destination("ics", "", "").unwrap(),
+        ] {
+            assert_eq!(unlock(Some(&saved), &other).unwrap_err(), "unconfirmed");
+            assert_eq!(record(Some(&saved), other.clone(), " ").unwrap_err(), "need-secret");
+            assert_eq!(record(Some(&saved), other, "new").unwrap().unwrap().secret, "new");
+        }
+        assert_eq!(record(Some(&saved), home.clone(), "").unwrap(), None);
+        assert_eq!(unlock(None, &home).unwrap_err(), "no-key");
+        assert_eq!(record(None, home, "").unwrap_err(), "need-secret");
+        assert_eq!(record(None, destination("ics", "", "").unwrap(), ""), Ok(None));
+    }
+
+    #[test]
+    fn a_caldav_address_carries_no_account() {
+        assert_eq!(destination("caldav", "https://you@caldav.example.com", "me").unwrap_err(), "bad-url");
+        assert_eq!(destination("caldav", "https://:pw@caldav.example.com", "me").unwrap_err(), "bad-url");
+    }
+
+    #[test]
+    fn secrets_of_older_versions() {
+        let (home, ics) = (caldav("https://caldav.example.com", "me"), destination("ics", "", "").unwrap());
+        // A password is never bound to what the settings say now, whatever server, user or kind that is; a link is taken over.
+        for to in [&home, &caldav("https://evil.example", "me"), &caldav("https://caldav.example.com", "you"), &ics] {
+            assert_eq!(unlock(Some("abcd-efgh"), to).unwrap_err(), "unconfirmed");
+            assert_eq!(record(Some("abcd-efgh"), to.clone(), " ").unwrap_err(), "need-secret");
+        }
+        assert_eq!(record(Some("abcd-efgh"), home.clone(), "typed").unwrap().unwrap().secret, "typed");
+        let (link, save) = unlock(Some("webcal://x.example/a.ics"), &ics).unwrap();
+        assert!(save && link.secret == "webcal://x.example/a.ics");
+        // Neither is ever taken for the other.
+        for password in ["a.b/c", "x://y.z", "pass/word.1", "https://"] {
+            assert_eq!(unlock(Some(password), &ics).unwrap_err(), "unconfirmed", "{password}");
+        }
+        assert_eq!(record(Some("https://x.example/a.ics"), home, "").unwrap_err(), "need-secret");
+    }
+
+    #[test]
+    fn an_ics_link_never_steps_down_from_https() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(may_follow(&[u("https://a.example/x")], &u("https://b.example/x")));
+        assert!(!may_follow(&[u("https://a.example/x")], &u("http://a.example/x")));
+        assert!(!may_follow(&[u("https://a.example/x")], &u("http://127.0.0.1/x")));
+        assert!(!may_follow(&[u("https://localhost/x")], &u("http://localhost/x")));
+        assert!(!may_follow(&[u("https://a.example/x")], &u("https://me:pw@b.example/x")));
+        assert!(may_follow(&[u("http://localhost/x")], &u("http://localhost:81/x")));
     }
 
     #[test]

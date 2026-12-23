@@ -57,8 +57,8 @@ pub async fn lyrics_dict_download(app: AppHandle) -> Result<u64, String> {
     if !r.status().is_success() {
         return Err("unavailable".into());
     }
-    let zip = r.bytes().await.map_err(|_| "unavailable")?;
-    if zip.len() > DICT_MAX_DOWNLOAD || format!("{:x}", Sha256::digest(&zip)) != DICT_SHA256 {
+    let zip = crate::body::read(r, DICT_MAX_DOWNLOAD).await.map_err(|e| if matches!(e, crate::body::Fail::TooLarge) { "checksum" } else { "unavailable" })?;
+    if format!("{:x}", Sha256::digest(&zip)) != DICT_SHA256 {
         return Err("checksum".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

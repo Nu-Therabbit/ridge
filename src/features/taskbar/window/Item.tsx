@@ -79,7 +79,8 @@ export function Item(props: {
   const material = design.use() === "material";
   const edge = useBarEdge();
   const lifted = useHovered(props.hover);
-  const label = props.label !== undefined ? props.label : lifted ? (props.hoverLabel ?? null) : null;
+  const { hoverNames } = settings.use().taskbar;
+  const label = props.label !== undefined ? props.label : lifted && hoverNames ? (props.hoverLabel ?? null) : null;
   const shape = itemLayer({ size: props.size, width: props.width ?? props.size + 16, layer: props.layer, tile: props.tile });
   const pill = props.mark !== undefined && marks(props.mark, "material").pill;
   // Stato draws a pill of its own, inside the lifted span: its layer rides there, over the pill's fill, as the pill lifts.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FlipHorizontal, VideoCamera, VideoCameraSlash } from "../../ui/iconset";
 import { HeaderActions, HeaderButton, activeTool } from "../../notch/header";
-import { windowShell } from "../../platform/services";
+import { cameraOpening, windowShell } from "../../platform/services";
 import { settings, updateSettings, type Settings } from "../../settings/store";
 import { Button, Empty, Select } from "../../ui/controls";
 import { t } from "../../i18n";
@@ -39,9 +39,10 @@ export function CameraView() {
     const stop = (s: MediaStream) => s.getTracks().forEach((track) => track.stop());
     // `ideal`, not `exact`: a remembered camera that was unplugged falls back to another one.
     const constraints = { video: cfg.deviceId ? { deviceId: { ideal: cfg.deviceId } } : true, audio: false };
-    navigator.mediaDevices
-      .getUserMedia(constraints)
+    cameraOpening()
+      .then(() => (gone ? null : navigator.mediaDevices.getUserMedia(constraints)))
       .then(async (s) => {
+        if (!s) return;
         if (gone) return stop(s);
         stream = s;
         if (video.current) video.current.srcObject = s;

@@ -142,11 +142,11 @@ async fn fetch(client: &reqwest::Client, location: &str, sha256: &str, size: u64
     if !res.status().is_success() {
         return Err("unavailable".into());
     }
-    let bytes = res.bytes().await.map_err(|_| "unavailable")?;
+    let bytes = crate::body::read(res, size as usize).await.map_err(|e| if matches!(e, crate::body::Fail::TooLarge) { "checksum" } else { "unavailable" })?;
     if bytes.len() as u64 != size || format!("{:x}", Sha256::digest(&bytes)) != sha256 {
         return Err("checksum".into());
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
@@ -170,7 +170,7 @@ pub async fn translate_download(from: String, to: String, app: AppHandle) -> Res
     struct Catalog {
         data: Vec<Record>,
     }
-    let catalog: Catalog = client.get(CATALOG).send().await.map_err(|_| "unavailable")?.json().await.map_err(|_| "unavailable")?;
+    let catalog: Catalog = crate::body::json(client.get(CATALOG).send().await.map_err(|_| "unavailable")?).await.map_err(|_| "unavailable")?;
     let files = pick(&catalog.data, &from, &to).ok_or("no-model")?;
     // A new version can bring other files: the old set goes first.
     let _ = std::fs::remove_dir_all(&dir);
@@ -266,7 +266,7 @@ pub async fn translate_deepl(text: String, from: Option<String>, to: String) -> 
     if !res.status().is_success() {
         return Err(format!("Fehler {status}: DeepL"));
     }
-    let parsed: DeepLResponse = res.json().await.map_err(|e| format!("Keine Verbindung: {e}"))?;
+    let parsed: DeepLResponse = crate::body::json(res).await.map_err(|_| "Übersetzung fehlgeschlagen")?;
     parsed.translations.into_iter().next().map(|t| t.text).ok_or_else(|| "Übersetzung fehlgeschlagen".into())
 }
 

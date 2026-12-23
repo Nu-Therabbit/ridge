@@ -463,7 +463,7 @@ export function TaskbarApps() {
  * Its theme and its coloured icons are the ones of Notch → Themes until it gets its own; the glass's sliders always are.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, theme: themeId, iconColors, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify, magnifyScale, magnifySpread } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, padLeft, padRight, edgeGap, surface, theme: themeId, iconColors, transparency, glass, autoHide, position, marks, startIcon, keepClear, magnify, hoverNames, magnifyScale, magnifySpread } = settings.use().taskbar;
   // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
   const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
@@ -524,6 +524,9 @@ export function TaskbarLook() {
             { value: "line", label: t("Linie") },
           ]}
         />
+      </Row>
+      <Row icon="info" label={t("Namen beim Zeigen anzeigen")}>
+        <Switch label={t("Namen beim Zeigen anzeigen")} checked={hoverNames} onChange={(on) => setTaskbar({ hoverNames: on })} />
       </Row>
       <Row icon="zoom_in" label={t("Symbole unter dem Zeiger vergrößern")} hint={t("Ausgeschaltet heben sich die Symbole nur ein wenig an, wie wenn das System Animationen ausschaltet")}>
         <Switch label={t("Symbole unter dem Zeiger vergrößern")} checked={magnify} onChange={(on) => setTaskbar({ magnify: on })} />

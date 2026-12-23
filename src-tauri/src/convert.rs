@@ -79,12 +79,43 @@ pub fn copy_files(paths: Vec<String>) -> Result<(), String> {
     arboard::Clipboard::new().and_then(|mut c| c.set().file_list(&files)).map_err(|e| e.to_string())
 }
 
-/// Preview for image files (PNG data URL), otherwise None.
+/// A file on one of this PC's own drives. The Shelf draws its pictures by itself, and its list can come from a backup: a path
+/// on another machine (`\\host\share`, a device path, a mapped network drive, a link to one of these) would connect there and offer
+/// the user's sign-in. Looks at the drive and, one by one from its root, at the folders, without following any link.
+fn on_this_pc(path: &str) -> bool {
+    let b = path.as_bytes();
+    if !(b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        /// Removable, fixed, CD and RAM disk; they live in a feature Ridge does not turn on (as in taskbar/jumplist.rs).
+        const LOCAL_DRIVES: [u32; 4] = [2, 3, 5, 6];
+        let root = windows::core::HSTRING::from(format!("{}:\\", b[0] as char));
+        LOCAL_DRIVES.contains(&unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&root) }) && !through_a_link(Path::new(path))
+    }
+    #[cfg(not(windows))]
+    true
+}
+
+/// Whether a symbolic link or a junction is on the way to `path` or is `path`, or that cannot be told. Where it leads is not
+/// looked at. Folders of a cloud drive are no links.
+#[cfg(windows)]
+fn through_a_link(path: &Path) -> bool {
+    let mut at = PathBuf::new();
+    path.components().any(|part| {
+        at.push(part);
+        // `C:` alone is the current folder of that drive.
+        !matches!(part, std::path::Component::Prefix(_)) && std::fs::symlink_metadata(&at).map_or(true, |m| m.file_type().is_symlink())
+    })
+}
+
+/// Preview for image files on this PC (PNG data URL), otherwise None.
 #[tauri::command]
 pub async fn file_preview(path: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = Path::new(&path);
-        crate::clipboard::is_image_file(p).then(|| crate::clipboard::file_thumbnail(p)).flatten()
+        (on_this_pc(&path) && crate::clipboard::is_image_file(p)).then(|| crate::clipboard::file_thumbnail(p)).flatten()
     })
     .await
     .ok()
@@ -135,5 +166,48 @@ fn kind_of(ext: &str) -> &'static str {
         "table"
     } else {
         "other"
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::on_this_pc;
+
+    #[test]
+    fn a_link_on_the_way_is_not_followed() {
+        let temp = tempfile::tempdir().unwrap();
+        // The temp folder's own path may go through a link.
+        let base = std::fs::canonicalize(temp.path()).unwrap();
+        let base = std::path::Path::new(base.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let (real, link) = (base.join("real"), base.join("link"));
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("a.png"), "x").unwrap();
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &real]).output().unwrap().status.success());
+        let ok = |p: std::path::PathBuf| on_this_pc(p.to_str().unwrap());
+        assert!(link.join("a.png").is_file());
+        assert!(ok(real.join("a.png")));
+        assert!(!ok(link.join("a.png")) && !ok(link.clone()) && !ok(real.join("missing.png")));
+    }
+
+    #[test]
+    fn only_paths_on_this_pcs_drives_are_previewed() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        assert!(on_this_pc(&windows) && on_this_pc(&windows.replace('\\', "/")));
+        for path in [
+            r"\\host\share\a.png",
+            "//host/share/a.png",
+            r"\/host\share\a.png",
+            r"\\?\UNC\host\share\a.png",
+            r"\\.\UNC\host\share\a.png",
+            r"\??\UNC\host\share\a.png",
+            r"\\host@80\dav\a.png",
+            "file://host/share/a.png",
+            r"C:a.png",
+            r"\a.png",
+            "a.png",
+            "",
+        ] {
+            assert!(!on_this_pc(path), "{path}");
+        }
     }
 }

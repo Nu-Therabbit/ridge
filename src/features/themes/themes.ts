@@ -248,10 +248,16 @@ export const BUILT_IN_THEMES: readonly ThemeFile[] = [
 /** The System card's id: Dark or Light by the system's side, with the system's accent (systemTheme). */
 export const SYSTEM_THEME = "system";
 
-export const isBuiltIn = (id: string) => id === SYSTEM_THEME || BUILT_IN_THEMES.some((t) => t.id === id);
+/** The Windows card's id: the surface colours of Windows 11's own menus by the system's side, with the system's accent. */
+export const WINDOWS_THEME = "windows";
 
-/** The ids a new theme cannot take: the built-ins, the System card's and the custom themes'. */
-export const takenIds = (custom: readonly ThemeFile[]): Set<string> => new Set([...BUILT_IN_THEMES.map((t) => t.id), SYSTEM_THEME, ...custom.map((t) => t.id)]);
+/** The ids of the cards made from the system's reading (systemTheme, windowsTheme). */
+const READ_THEMES: readonly string[] = [SYSTEM_THEME, WINDOWS_THEME];
+
+export const isBuiltIn = (id: string) => READ_THEMES.includes(id) || BUILT_IN_THEMES.some((t) => t.id === id);
+
+/** The ids a new theme cannot take: the built-ins, the System and Windows cards' and the custom themes'. */
+export const takenIds = (custom: readonly ThemeFile[]): Set<string> => new Set([...BUILT_IN_THEMES.map((t) => t.id), ...READ_THEMES, ...custom.map((t) => t.id)]);
 
 /** The System card from the system's reading; null without one, and then there is no card. */
 export function systemTheme(a: { accent: string; dark: boolean } | null): ThemeFile | null {
@@ -261,15 +267,36 @@ export function systemTheme(a: { accent: string; dark: boolean } | null): ThemeF
   return { format: 1, id: SYSTEM_THEME, name: "System", colors: { ...side.colors, accent: a.accent } };
 }
 
-/** The themes to pick from, in the order of their cards: the System card first when the system was read, the built-ins, one's own. */
-export const themeChoices = (system: ThemeFile | null, custom: readonly ThemeFile[]): ThemeFile[] => [...(system ? [system] : []), ...BUILT_IN_THEMES, ...custom];
+/** Windows 11's surfaces and text (WinUI's SolidBackgroundFillColorBase and the text fill colours), dark and light. */
+const WINDOWS_COLORS = {
+  dark: { background: "#202020", elevated: "#2c2c2c", foreground: "#ffffff", secondary: "rgb(255 255 255 / 0.77)", tertiary: "rgb(255 255 255 / 0.53)" },
+  light: { background: "#f3f3f3", elevated: "#ffffff", foreground: "rgb(0 0 0 / 0.9)", secondary: "rgb(0 0 0 / 0.62)", tertiary: "rgb(0 0 0 / 0.45)" },
+} as const;
+
+/** One card per System card, so a caller that compares the theme by identity sees the same one until the reading changes. */
+const windowsCards = new WeakMap<ThemeFile, ThemeFile>();
+
+/** The Windows card, from the System card: its side and accent. */
+export function windowsTheme(system: ThemeFile): ThemeFile {
+  let card = windowsCards.get(system);
+  if (!card) {
+    const side = isDark(parseColor(system.colors.background)!) ? WINDOWS_COLORS.dark : WINDOWS_COLORS.light;
+    card = { format: 1, id: WINDOWS_THEME, name: "Windows", colors: { ...system.colors, ...side } };
+    windowsCards.set(system, card);
+  }
+  return card;
+}
+
+/** The themes to pick from, in the order of their cards: the System and Windows cards first when the system was read, the built-ins, one's own. */
+export const themeChoices = (system: ThemeFile | null, custom: readonly ThemeFile[]): ThemeFile[] => [...(system ? [system, windowsTheme(system)] : []), ...BUILT_IN_THEMES, ...custom];
 
 /**
- * The theme an id names, among the built-ins, the System card (`system`, the card's theme when the system was read) and the
- * custom themes; a missing one (a deleted file, a System card never read) falls back to Dark.
+ * The theme an id names, among the built-ins, the System card (`system`, the card's theme when the system was read), the
+ * Windows card made from it and the custom themes; a missing one (a deleted file, a system never read) falls back to Dark.
  */
 export function findTheme(id: string, custom: readonly ThemeFile[], system: ThemeFile | null = null): ThemeFile {
   if (id === SYSTEM_THEME) return system ?? BUILT_IN_THEMES[0];
+  if (id === WINDOWS_THEME) return system ? windowsTheme(system) : BUILT_IN_THEMES[0];
   return BUILT_IN_THEMES.find((t) => t.id === id) ?? custom.find((t) => t.id === id) ?? BUILT_IN_THEMES[0];
 }
 
@@ -697,14 +724,19 @@ export function normalizeThemeSettings(raw: unknown, legacyIconColors = false): 
   for (const t of Array.isArray(s.custom) ? s.custom : []) {
     const check = validateTheme(t);
     const id = check.theme?.id ?? "";
-    if (check.theme && (id === SYSTEM_THEME || !isBuiltIn(id)) && !custom.some((c) => c.id === id)) custom.push(check.theme);
+    if (check.theme && (READ_THEMES.includes(id) || !isBuiltIn(id)) && !custom.some((c) => c.id === id)) custom.push(check.theme);
   }
-  // A theme of one's own saved as "system" before the System card took the id: it keeps its colours under a new id, and the
-  // choices that named it follow it.
-  const clash = custom.findIndex((c) => c.id === SYSTEM_THEME);
-  const renamed = clash < 0 ? null : uniqueId(SYSTEM_THEME, takenIds(custom));
-  if (renamed) custom[clash] = { ...custom[clash], id: renamed };
-  const chosen = (v: string) => (renamed && v === SYSTEM_THEME ? renamed : v);
+  // A theme of one's own saved as "system" or "windows" before that card took the id: it keeps its colours under a new id,
+  // and the choices that named it follow it.
+  const renamed = new Map<string, string>();
+  for (const taken of READ_THEMES) {
+    const clash = custom.findIndex((c) => c.id === taken);
+    if (clash < 0) continue;
+    const id = uniqueId(taken, takenIds(custom));
+    custom[clash] = { ...custom[clash], id };
+    renamed.set(taken, id);
+  }
+  const chosen = (v: string) => renamed.get(v) ?? v;
   const d = THEME_DEFAULTS.schedule;
   const sc = (typeof s.schedule === "object" && s.schedule !== null ? s.schedule : {}) as Partial<ThemeSettings["schedule"]>;
   const text = (v: unknown, fallback: string) => (typeof v === "string" && v ? v : fallback);

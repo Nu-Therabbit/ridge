@@ -9,6 +9,8 @@ use reqwest::{Method, Url};
 pub struct Auth<'a> {
     pub user: &'a str,
     pub pass: &'a str,
+    /// The address the user entered the password for; it goes nowhere but there and where `may_go` allows.
+    pub server: &'a Url,
 }
 
 pub struct Calendar {
@@ -167,34 +169,38 @@ pub fn multistatus(xml: &str) -> Vec<Response> {
     out
 }
 
-/// A server may point to another host of its own (iCloud: caldav.icloud.com → p52-caldav.icloud.com), never elsewhere:
-/// the same host, or one under the same parent domain, and no step down from https.
-/// shortcut: "parent domain" is the host minus its first label, which is too wide for a bare "example.co.uk"; a public suffix list would be exact.
-fn same_site(base: &Url, next: &Url) -> bool {
-    let (Some(a), Some(b)) = (base.host_str(), next.host_str()) else { return false };
-    if base.scheme() == "https" && next.scheme() != "https" {
-        return false;
-    }
-    if a.eq_ignore_ascii_case(b) {
-        return true;
-    }
-    match a.split_once('.') {
-        Some((_, parent)) if parent.contains('.') => b.to_ascii_lowercase().ends_with(&format!(".{}", parent.to_ascii_lowercase())),
-        _ => false,
-    }
+/// iCloud keeps each account on a numbered host (caldav.icloud.com → p52-caldav.icloud.com): the domain, when `host` is one of
+/// its CalDAV servers.
+fn icloud(host: &str) -> Option<&'static str> {
+    ["icloud.com", "icloud.com.cn"].into_iter().find(|domain| {
+        let Some(name) = host.strip_suffix(domain).and_then(|h| h.strip_suffix('.')) else { return false };
+        let number = name.strip_prefix('p').and_then(|n| n.strip_suffix("-caldav"));
+        name == "caldav" || number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
-fn join(base: &Url, href: &str) -> Result<Url, String> {
+/// Where the password may go: the scheme, host and port it was entered for, or between iCloud's CalDAV servers. Not to a subdomain,
+/// which can be someone else's. An account in the address would take the place of the user's.
+fn may_go(server: &Url, next: &Url) -> bool {
+    let (Some(a), Some(b)) = (server.host_str(), next.host_str()) else { return false };
+    if super::has_account(next) || server.scheme() != next.scheme() || server.port_or_known_default() != next.port_or_known_default() {
+        return false;
+    }
+    a == b || (next.scheme() == "https" && next.port().is_none() && icloud(a).is_some_and(|domain| icloud(b) == Some(domain)))
+}
+
+/// `href` as read at `base`, if the password may go there.
+fn join(base: &Url, href: &str, auth: &Auth<'_>) -> Result<Url, String> {
     let url = base.join(href.trim()).map_err(|_| "parse".to_string())?;
-    if same_site(base, &url) {
+    if may_go(auth.server, &url) {
         Ok(url)
     } else {
-        Err("failed".into())
+        Err("moved".into())
     }
 }
 
 /// The client must not follow redirects itself: it would turn PROPFIND into GET. Redirects are followed here, with the
-/// same method and body, only within the server (`same_site`). Answers the final URL, which relative hrefs are read against.
+/// same method and body, only where the password may go (`may_go`). Answers the final URL, which relative hrefs are read against.
 async fn request(client: &reqwest::Client, method: &str, url: &Url, depth: &str, body: &str, auth: &Auth<'_>) -> Result<(Url, Vec<Response>), String> {
     let method = Method::from_bytes(method.as_bytes()).map_err(|_| "failed".to_string())?;
     let mut at = url.clone();
@@ -217,7 +223,7 @@ async fn request(client: &reqwest::Client, method: &str, url: &Url, depth: &str,
         if hops > 5 {
             return Err("failed".into());
         }
-        at = join(&at, next)?;
+        at = join(&at, next, auth)?;
     };
     super::check_status(r.status())?;
     let text = super::read_capped(r, MAX_BYTES).await?;
@@ -230,7 +236,7 @@ pub async fn discover(client: &reqwest::Client, url: &Url, auth: &Auth<'_>) -> R
     let mut first = request(client, "PROPFIND", url, "0", PRINCIPAL, auth).await;
     let says_nothing = |r: &Result<(Url, Vec<Response>), String>| match r {
         Ok((_, list)) => list.iter().all(|x| !x.is_calendar() && x.href_of("calendar-home-set").is_none() && x.href_of("current-user-principal").is_none()),
-        Err(e) => e == "not-found" || e == "failed",
+        Err(e) => e == "not-found" || e == "failed" || e == "moved",
     };
     if says_nothing(&first) && matches!(url.path(), "" | "/") {
         let known = url.join("/.well-known/caldav").map_err(|_| "bad-url".to_string())?;
@@ -238,15 +244,15 @@ pub async fn discover(client: &reqwest::Client, url: &Url, auth: &Auth<'_>) -> R
     }
     let (at, first) = first?;
     if let Some(cal) = first.iter().find(|r| r.is_calendar()) {
-        let href = if cal.href.is_empty() { at.clone() } else { join(&at, &cal.href)? };
+        let href = if cal.href.is_empty() { at.clone() } else { join(&at, &cal.href, auth)? };
         let name = cal.props.get("displayname").map(|p| p.text.trim().to_string()).unwrap_or_default();
         return Ok(vec![Calendar { href, name, color: String::new() }]);
     }
-    let mut home = first.iter().find_map(|r| r.href_of("calendar-home-set")).map(|h| join(&at, h)).transpose()?;
+    let mut home = first.iter().find_map(|r| r.href_of("calendar-home-set")).map(|h| join(&at, h, auth)).transpose()?;
     if home.is_none() {
         if let Some(principal) = first.iter().find_map(|r| r.href_of("current-user-principal")) {
-            let (principal, r) = request(client, "PROPFIND", &join(&at, principal)?, "0", PRINCIPAL, auth).await?;
-            home = r.iter().find_map(|x| x.href_of("calendar-home-set")).map(|h| join(&principal, h)).transpose()?;
+            let (principal, r) = request(client, "PROPFIND", &join(&at, principal, auth)?, "0", PRINCIPAL, auth).await?;
+            home = r.iter().find_map(|x| x.href_of("calendar-home-set")).map(|h| join(&principal, h, auth)).transpose()?;
         }
     }
     // Nothing points further: take the URL as the calendar home.
@@ -256,7 +262,7 @@ pub async fn discover(client: &reqwest::Client, url: &Url, auth: &Auth<'_>) -> R
         .filter(|r| r.is_calendar())
         .filter(|r| r.props.get("supported-calendar-component-set").is_none_or(|p| p.comps.is_empty() || p.comps.iter().any(|c| c == "VEVENT")))
         .filter_map(|r| {
-            let href = join(&home, &r.href).ok()?;
+            let href = join(&home, &r.href, auth).ok()?;
             let fallback = href.path_segments().and_then(|s| s.filter(|x| !x.is_empty()).last()).unwrap_or("").to_string();
             let name = r.props.get("displayname").map(|p| p.text.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(fallback);
             let color = r.props.get("calendar-color").and_then(|p| super::ics::hex_color(&p.text)).unwrap_or_default();
@@ -324,13 +330,61 @@ mod tests {
     }
 
     #[test]
-    fn hrefs_stay_on_the_server() {
-        let base = Url::parse("https://caldav.icloud.com/").unwrap();
-        assert!(join(&base, "https://p52-caldav.icloud.com/1/calendars/").is_ok());
-        assert!(join(&base, "/1/principal/").is_ok());
-        assert!(join(&base, "https://evil.example/").is_err());
-        assert!(join(&base, "http://p52-caldav.icloud.com/").is_err());
-        let bare = Url::parse("https://localhost:5232/").unwrap();
-        assert!(join(&bare, "https://other:5232/").is_err());
+    fn the_password_stays_on_the_server() {
+        let goes = |server: &str, href: &str| {
+            let server = Url::parse(server).unwrap();
+            join(&server, href, &Auth { user: "u", pass: "p", server: &server }).is_ok()
+        };
+        assert!(goes("https://caldav.icloud.com/", "https://p52-caldav.icloud.com/1/calendars/"));
+        assert!(goes("https://caldav.icloud.com/", "/1/principal/"));
+        assert!(goes("https://p52-caldav.icloud.com/", "https://p7-caldav.icloud.com/1/"));
+        assert!(goes("https://example.com/", "https://EXAMPLE.com:443/dav/"));
+        assert!(goes("https://nas.lan:5001/", "https://nas.lan:5001/dav/"));
+        for (server, href) in [
+            ("https://caldav.icloud.com/", "https://evil.example/"),
+            ("https://caldav.icloud.com/", "http://p52-caldav.icloud.com/"),
+            ("https://caldav.icloud.com/", "https://p52-caldav.icloud.com:8443/"),
+            ("https://caldav.icloud.com/", "https://icloud.com.evil.example/"),
+            ("https://evil.example/", "https://caldav.icloud.com/"),
+            ("https://caldav.icloud.com/", "https://www.icloud.com/"),
+            ("https://caldav.icloud.com/", "https://p-caldav.icloud.com/"),
+            ("https://caldav.icloud.com/", "https://p52-caldav.icloud.com.cn/"),
+            ("https://caldav.icloud.com/", "https://x.p52-caldav.icloud.com/"),
+            ("https://www.icloud.com/", "https://caldav.icloud.com/"),
+            ("https://example.com/", "https://cal.example.com/dav/"),
+            ("https://example.com/", "https://you:pw@example.com/dav/"),
+            ("https://example.co.uk/", "https://other.co.uk/"),
+            ("https://me.hosting.example/", "https://you.hosting.example/"),
+            ("https://example.com/", "https://notexample.com/"),
+            ("https://example.com/", "https://example.com:8443/"),
+            ("https://nas.lan:5001/", "https://nas.lan:5002/"),
+            ("https://nas.lan/", "http://nas.lan/"),
+            ("https://localhost:5232/", "https://other:5232/"),
+        ] {
+            assert!(!goes(server, href), "{server} -> {href}");
+        }
+    }
+
+    /// A redirect to another port of this computer is another server: it must never see the password.
+    #[tokio::test]
+    async fn a_redirect_elsewhere_is_not_followed() {
+        use std::io::{Read, Write};
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (port, other) = (listener.local_addr().unwrap().port(), elsewhere.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            write!(s, "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{other}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_lowercase()
+        });
+        let url = Url::parse(&format!("http://127.0.0.1:{port}/dav")).unwrap();
+        let client = super::super::client(false).unwrap();
+        let result = request(&client, "PROPFIND", &url, "0", PRINCIPAL, &Auth { user: "u", pass: "p", server: &url }).await;
+        assert_eq!(result.err().as_deref(), Some("moved"));
+        assert!(server.join().unwrap().contains("authorization: basic"));
+        assert!(elsewhere.accept().is_err(), "nothing connected to the other server");
     }
 }

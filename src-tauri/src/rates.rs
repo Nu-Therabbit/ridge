@@ -54,10 +54,10 @@ fn client() -> Result<reqwest::Client, String> {
 }
 
 /// A public JSON endpoint; errors are short codes without the URL.
-async fn get_json<T: for<'de> Deserialize<'de>>(client: &reqwest::Client, url: &str) -> Result<T, String> {
+async fn get_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T, String> {
     let res = client.get(url).send().await.map_err(|e| format!("network:{}", e.without_url()))?;
     match res.status().as_u16() {
-        200..=299 => res.json::<T>().await.map_err(|e| format!("network:unreadable response ({})", e.without_url())),
+        200..=299 => crate::body::json::<T>(res).await.map_err(|_| "network:unreadable response".to_string()),
         429 => Err("rate".into()),
         code => Err(format!("network:HTTP {code}")),
     }

@@ -5,13 +5,31 @@ import { measureText } from "../../notch/row/measure";
 import { NOTICE_BUTTON as BUTTON, NOTICE_BUTTON_PAD as PAD, NoticeButton } from "../../notch/row/NoticeButton";
 import { ICON_BOX, noticeCard } from "../../notch/row/NoticeCard";
 import { AppIcon, brandAccent } from "./NoticePop";
-import { optionLabel, type Ask } from "./asks";
+import { askLine, optionLabel, type Ask } from "./asks";
 import { answerAsk } from "./store";
+import { useArmed } from "./useArmed";
 
 const ICON = 16, LOGO = ICON_BOX, BUTTON_GAP = 4, LABEL_MAX = 110;
 
-// The whole body on one line: a command is allowed as a whole, so none of its lines may stay hidden.
-const askLine = (a: Ask) => [a.title, a.body.split("\n").map((l) => l.trim()).filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+/** One button per option and close (no choice); none of them acts in the question's first moments. */
+function AskButtons({ a, wide }: { a: Ask; wide?: boolean }) {
+  const waits = !useArmed(a.id);
+  return (
+    <>
+      {a.options.map((o) => {
+        const label = optionLabel(o, t);
+        return (
+          <NoticeButton key={o} wide={wide} waits={waits} label={label} onClick={() => answerAsk(a.id, o)}>
+            {wide ? <span className="truncate text-footnote font-medium" style={{ maxWidth: LABEL_MAX }}>{label}</span> : <OptionIcon id={o} label={label} />}
+          </NoticeButton>
+        );
+      })}
+      <NoticeButton label={t("Schließen")} waits={waits} onClick={() => answerAsk(a.id, null)}>
+        <X size={12} weight="bold" />
+      </NoticeButton>
+    </>
+  );
+}
 
 /** A question in the closed notch as a card: the logo, the source, the text scrolling three laps, one button per option, and close (no choice). */
 export function askNotice(a: Ask, max: number) {
@@ -30,14 +48,7 @@ export function askNotice(a: Ask, max: number) {
       actionsWidth: buttons,
       actions: (
         <span className="flex" style={{ gap: BUTTON_GAP }}>
-          {a.options.map((o, i) => (
-            <NoticeButton key={o} wide label={labels[i]} onClick={() => answerAsk(a.id, o)}>
-              <span className="truncate text-footnote font-medium" style={{ maxWidth: LABEL_MAX }}>{labels[i]}</span>
-            </NoticeButton>
-          ))}
-          <NoticeButton label={t("Schließen")} onClick={() => answerAsk(a.id, null)}>
-            <X size={12} weight="bold" />
-          </NoticeButton>
+          <AskButtons key={a.id} a={a} wide />
         </span>
       ),
     },
@@ -61,17 +72,7 @@ export function askColumn(a: Ask): { w: number; h: number; draw: () => ReactNode
     draw: () => (
       <span className="flex flex-col items-center" style={{ gap: BUTTON_GAP }} title={askLine(a)}>
         <AppIcon n={a} size={ICON} />
-        {a.options.map((o) => {
-          const label = optionLabel(o, t);
-          return (
-            <NoticeButton key={o} label={label} onClick={() => answerAsk(a.id, o)}>
-              <OptionIcon id={o} label={label} />
-            </NoticeButton>
-          );
-        })}
-        <NoticeButton label={t("Schließen")} onClick={() => answerAsk(a.id, null)}>
-          <X size={12} weight="bold" />
-        </NoticeButton>
+        <AskButtons key={a.id} a={a} />
       </span>
     ),
   };

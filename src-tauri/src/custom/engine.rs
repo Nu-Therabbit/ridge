@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rquickjs::{Context, Ctx, Error, Function, Promise, Runtime, Value as JsValue};
+use rquickjs::{qjs, Context, Ctx, Error, Function, Promise, Runtime, Value as JsValue};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -225,9 +225,25 @@ fn settle<'js>(ctx: &Ctx<'js>, promise: &Promise<'js>, deadline: Instant, stoppe
         if let Some(answer) = promise.result() {
             return answer;
         }
-        if !ctx.execute_pending_job() {
+        if !run_job(ctx) {
             return Err(Error::WouldBlock);
         }
+    }
+}
+
+/// Runs one queued job; false when there was none. rquickjs only offers the whole queue at once (`Ctx::drain_jobs`), which a
+/// script that keeps queueing jobs never lets come back.
+fn run_job(ctx: &Ctx<'_>) -> bool {
+    let this = ctx.as_raw().as_ptr();
+    let mut of = std::ptr::null_mut();
+    // SAFETY: `ctx` is alive and its runtime locked by `Context::with`, on this thread.
+    unsafe {
+        let ran = qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(this), &mut of);
+        if ran < 0 {
+            // What a job threw is nobody's to read; left pending it would show up as the next call's error.
+            qjs::JS_FreeValue(this, qjs::JS_GetException(this));
+        }
+        ran != 0
     }
 }
 

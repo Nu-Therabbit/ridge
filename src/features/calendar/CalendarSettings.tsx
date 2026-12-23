@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import { Plus, X } from "../../ui/iconset";
-import { secrets } from "../../platform/services";
+import { saveCalendarSecret, secrets } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import { t } from "../../i18n";
 import { HORIZONS, MAX_SOURCES, PALETTE, linkHost, newSourceId, nextColor, type CalendarSettings as Config, type CalendarSource } from "./model";
-import { calendar } from "./store";
+import { calendar, refreshCalendar } from "./store";
 import { calendarError } from "./CalendarView";
 
 type Draft = { id: string | null; kind: "ics" | "caldav"; name: string; color: string; url: string; user: string; secret: string };
@@ -53,7 +53,7 @@ export function CalendarSettings() {
         );
       })}
       {draft ? (
-        <SourceForm draft={draft} onChange={setDraft} onDone={() => setDraft(null)} />
+        <SourceForm draft={draft} unbound={status.some((x) => x.id === draft.id && x.error === "unconfirmed")} onChange={setDraft} onDone={() => setDraft(null)} />
       ) : (
         <Row icon="add" label={c.sources.length ? "" : t("Noch kein Kalender")} hint={c.sources.length ? undefined : t("Nur lesen: Ridge ändert keine Termine")}>
           <Button icon={Plus} disabled={c.sources.length >= MAX_SOURCES} onClick={() => setDraft({ id: null, kind: "ics", name: "", color: nextColor(c.sources), url: "", user: "", secret: "" })}>
@@ -91,11 +91,17 @@ export function CalendarSettings() {
   );
 }
 
-function SourceForm({ draft: d, onChange, onDone }: { draft: Draft; onChange: (d: Draft) => void; onDone: () => void }) {
+/** `unbound`: Rust does not know for which server the stored secret was entered, so it must be typed again. */
+function SourceForm({ draft: d, unbound, onChange, onDone }: { draft: Draft; unbound: boolean; onChange: (d: Draft) => void; onDone: () => void }) {
   const set = (patch: Partial<Draft>) => onChange({ ...d, ...patch });
   const isNew = d.id === null;
-  // A new source needs its secret; an edited one keeps the stored one when the field stays empty.
-  const valid = d.kind === "ics" ? (isNew ? !!linkHost(d.secret) : !d.secret.trim() || !!linkHost(d.secret)) : !!linkHost(d.url) && !!d.user.trim() && (!isNew || !!d.secret.trim());
+  const [error, setError] = useState<string | null>(null);
+  const before = settings.get().calendar.sources.find((s) => s.id === d.id);
+  // A new source needs its secret; an edited one keeps the stored one when the field stays empty, but only for the same server and user.
+  const moved = d.kind === "caldav" && !!before && (before.url.trim() !== d.url.trim() || before.user.trim() !== d.user.trim());
+  const again = moved || unbound;
+  const kept = !isNew && !again && !d.secret.trim();
+  const valid = d.kind === "ics" ? kept || !!linkHost(d.secret) : !!linkHost(d.url) && !!d.user.trim() && (kept || !!d.secret.trim());
 
   // A second Enter or click while the secret is being stored would add the source twice.
   const saving = useRef(false);
@@ -104,17 +110,19 @@ function SourceForm({ draft: d, onChange, onDone }: { draft: Draft; onChange: (d
     saving.current = true;
     const sources = settings.get().calendar.sources;
     const id = d.id ?? newSourceId(sources.map((s) => s.id));
-    const before = sources.find((s) => s.id === id);
-    // The secret first: the settings change starts a fetch, which reads it.
-    try {
-      if (d.secret.trim()) await secrets.set(`calendar.${id}`, d.secret.trim());
-    } catch (e) {
-      saving.current = false;
-      throw e;
-    }
     const host = d.kind === "ics" ? (d.secret.trim() ? linkHost(d.secret) : (before?.host ?? "")) : "";
     const source: CalendarSource = { id, kind: d.kind, name: d.name.trim(), color: d.color, url: d.kind === "caldav" ? d.url.trim() : "", user: d.kind === "caldav" ? d.user.trim() : "", host };
+    // The secret first: the settings change starts a fetch, which reads it.
+    try {
+      await saveCalendarSecret(source, d.secret.trim());
+    } catch (e) {
+      saving.current = false;
+      setError(typeof e === "string" && e in calendarError ? e : "failed");
+      return;
+    }
     setCalendar((cur) => ({ sources: before ? cur.sources.map((s) => (s.id === id ? source : s)) : [...cur.sources, source] }));
+    // A new password alone changes no setting, so nothing else would fetch.
+    void refreshCalendar(true);
     onDone();
   };
 
@@ -140,7 +148,7 @@ function SourceForm({ draft: d, onChange, onDone }: { draft: Draft; onChange: (d
           label={t("Link")}
           hint={t("Die geheime iCal-Adresse aus Google, Outlook oder iCloud; liegt in der Anmeldeinformationsverwaltung")}
         >
-          <TextField secret value={d.secret} onChange={(secret) => set({ secret })} placeholder={isNew ? "webcal://…" : t("Gespeichert")} width="w-52" onSubmit={() => void save()} autoFocus />
+          <TextField secret value={d.secret} onChange={(secret) => set({ secret })} placeholder={isNew || again ? "webcal://…" : t("Gespeichert")} width="w-52" onSubmit={() => void save()} autoFocus />
         </Row>
       ) : (
         <>
@@ -150,8 +158,8 @@ function SourceForm({ draft: d, onChange, onDone }: { draft: Draft; onChange: (d
           <Row icon="person" label={t("Nutzername")}>
             <TextField value={d.user} onChange={(user) => set({ user })} width="w-52" />
           </Row>
-          <Row icon="password" label={t("App-Passwort")} hint={t("Ein App-Passwort, nicht das Konto-Passwort; liegt in der Anmeldeinformationsverwaltung")}>
-            <TextField secret value={d.secret} onChange={(secret) => set({ secret })} placeholder={isNew ? "" : t("Gespeichert")} width="w-52" onSubmit={() => void save()} />
+          <Row icon="password" label={t("App-Passwort")} hint={unbound ? t("Check the server and the user name, then enter the password again") : moved ? t("Enter the password again for the changed server or user") : t("Ein App-Passwort, nicht das Konto-Passwort; liegt in der Anmeldeinformationsverwaltung")}>
+            <TextField secret value={d.secret} onChange={(secret) => set({ secret })} placeholder={isNew || again ? "" : t("Gespeichert")} width="w-52" onSubmit={() => void save()} />
           </Row>
         </>
       )}
@@ -173,7 +181,7 @@ function SourceForm({ draft: d, onChange, onDone }: { draft: Draft; onChange: (d
           ))}
         </div>
       </Row>
-      <Row icon="check" label="">
+      <Row icon="check" label="" hint={error ? <span className="text-orange">{error === "failed" ? t("Could not save the calendar") : t(calendarError[error])}</span> : undefined}>
         <div className="flex gap-1.5">
           <Button onClick={onDone}>{t("Abbrechen")}</Button>
           <Button primary disabled={!valid} onClick={() => void save()}>

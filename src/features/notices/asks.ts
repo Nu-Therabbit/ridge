@@ -1,4 +1,5 @@
 // Questions from `ridge-notify ask`, waiting for a click in the closed notch. Pure; `tr` is passed in so this stays free of i18n.
+import { formatHookKeyText } from "./hooks.ts";
 
 /** One question as Rust sends it (`notices://ask`). */
 export interface Ask {
@@ -20,6 +21,15 @@ export function addAsk(list: Ask[], a: Ask): Ask[] {
 
 export function removeAsk(list: Ask[], id: number): Ask[] {
   return list.filter((a) => a.id !== id);
+}
+
+/**
+ * Title and whole body on one line: a command is allowed as a whole, so none of its lines may stay hidden, and where one ends
+ * shows as ␊. Only plain spaces around a line go, after the others got their codes.
+ */
+export function askLine(a: Pick<Ask, "title" | "body">): string {
+  const lines = (text: string) => text.split(/\r?\n/).map((l) => formatHookKeyText(l).trim()).filter(Boolean).join(" ␊ ");
+  return [lines(a.title), lines(a.body)].filter(Boolean).join(" · ");
 }
 
 type Tr = (de: string) => string;

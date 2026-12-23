@@ -18,6 +18,9 @@ const DAYS = 7;
 /** Error codes from Rust (src-tauri/src/calendar.rs). */
 export const calendarError: Record<string, string> = {
   "no-key": "Link oder Passwort fehlt",
+  "need-secret": "Enter the password or link again",
+  unconfirmed: "Edit this calendar and enter its password or link again",
+  moved: "The server points to another address; enter that one",
   "bad-url": "Adresse ungültig",
   auth: "Anmeldung abgelehnt",
   "not-found": "Kalender nicht gefunden",

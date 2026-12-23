@@ -9,6 +9,9 @@ fn main() {
             println!("cargo:rustc-link-arg-bin=ridge=/DELAYLOAD:{dll}");
         }
         println!("cargo:rustc-link-arg-bin=ridge=delayimp.lib");
+        // The DLLs named in the exe only from System32: its own folder is one any program of the user can write to, and Ridge also
+        // runs from there as administrator (unlock::run_elevated).
+        println!("cargo:rustc-link-arg-bin=ridge=/DEPENDENTLOADFLAG:0x800");
     }
     // The sensor reader (scripts/sensors.mjs), built before every `tauri build`; empty where it was not, and on ARM64, which its
     // driver does not support: own.rs then offers none.

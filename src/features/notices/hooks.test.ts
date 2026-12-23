@@ -11,6 +11,7 @@ import {
   clearSessionWaiting,
   collectHandBackIds,
   formatHookKeyText,
+  formatHookPath,
   parseHookEvent,
   pruneStaleHookSessions,
   removeHookRequest,
@@ -56,6 +57,28 @@ test("formatHookKeyText and parseHookEvent reveal invisible/control characters i
   }
 });
 
+test("everything unseen in approval text shows as its code", () => {
+  assert.equal(formatHookKeyText("a\u00ADb\u3164c\u{E0041}d\u2800e\u00A0f\u3000g h"), "a\\u{00AD}b\\u{3164}c\\u{E0041}d\\u{2800}e\\u{00A0}f\\u{3000}g h");
+  // An emoji's own variation selector is no secret; one anywhere else is.
+  assert.equal(formatHookKeyText("\u26A0\uFE0F a\uFE0F"), "\u26A0\uFE0F a\\u{FE0F}");
+  assert.equal(formatHookKeyText("สวัสดี ครับ café"), "สวัสดี ครับ café");
+  assert.equal(formatHookKeyText("a\tb\r\nc\rd", true, true), "a\tb\nc␍d");
+  assert.equal(formatHookKeyText("a\tb\r\nc", true), "a␉b␍\nc");
+  assert.equal(cleanHookText("a\u00ADb\u3164 \u26A0\uFE0F"), "ab \u26A0\uFE0F");
+});
+
+test("the preview hides nothing and paths keep their role", () => {
+  const parsed = parseHookEvent({
+    id: 5,
+    agent: "claude-code",
+    at: 1,
+    event: { kind: "approval", tool: "mcp__files__move", preview: "x\u200B\u202Ey", paths: ["", "C:\\a", "C:\\b", "C:\\c"], pathRoles: [null, "source", "destination", "other"] },
+  });
+  assert.ok(parsed?.kind === "request" && parsed.request.kind === "approval");
+  assert.equal(parsed.request.preview, "x\\u{200B}\\u{202E}y");
+  assert.deepEqual(parsed.request.paths, [{ path: "C:\\a", role: "source" }, { path: "C:\\b", role: "destination" }, { path: "C:\\c", role: null }]);
+});
+
 test("parseHookEvent sanitizes fields and strips suggestions when shortened", () => {
   const parsed = parseHookEvent({
     id: 3,
@@ -74,7 +97,7 @@ test("parseHookEvent sanitizes fields and strips suggestions when shortened", ()
   assert.equal(parsed?.kind, "request");
   if (parsed?.kind === "request" && parsed.request.kind === "approval") {
     assert.equal(parsed.request.tool, "Write\\u{202E}");
-    assert.deepEqual(parsed.request.paths, ["C:\\a\\u{0007}.txt"]);
+    assert.deepEqual(parsed.request.paths, [{ path: "C:\\a\\u{0007}.txt", role: null }]);
     assert.equal(parsed.request.shortened, true);
     assert.deepEqual(parsed.request.suggestions, []);
   }
@@ -181,4 +204,10 @@ test("applyHookSession keeps waiting phase while request is pending, prunes stal
 
   assert.equal(isSessionUuid("550e8400-e29b-41d4-a716-446655440000"), true);
   assert.equal(isSessionUuid("x & calc"), false);
+});
+
+test("spaces at the ends of a path show", () => {
+  assert.equal(formatHookPath(" C:\\a b\u00A0"), "␠C:\\a b\\u{00A0}");
+  assert.equal(formatHookPath("\u3000/etc/x  "), "\\u{3000}/etc/x␠␠");
+  assert.equal(formatHookPath("C:\\a b"), "C:\\a b");
 });

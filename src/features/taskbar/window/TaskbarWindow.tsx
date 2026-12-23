@@ -21,7 +21,7 @@ import { awakeOn } from "../../overview/awake";
 import { awake, startAwake, stopAwake } from "../../overview/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
-import { COMPACT_PAD, DRAG_REST, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
+import { variantOf, COMPACT_PAD, DRAG_REST, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, cornerReach, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
 import { BarEdgeContext, barEdgeNow } from "./barEdge";
@@ -43,7 +43,7 @@ import { OnBar, useHue } from "../../themes/hues";
 import { BarGlass, useBarSurface } from "./BarGlass";
 import { Capsule } from "./Capsule";
 import { AppsPanel, FolderIcon } from "./AppsPanel";
-import { AppMenu, BarMenu, RidgeMenu, FolderMenu, GroupMenu, MoveMenu, RecycleMenu, WindowList, WindowMenu, closeWindows, type HitRect } from "./BarMenu";
+import { AppMenu, BarMenu, RidgeMenu, FolderMenu, GroupMenu, MoveMenu, InputMenu, RecycleMenu, WindowList, WindowMenu, closeWindows, type HitRect } from "./BarMenu";
 import { BarPanel } from "./BarPanel";
 import { dropStaleScan } from "./DisksPanel";
 import { EjectMenu } from "./EjectMenu";
@@ -82,7 +82,7 @@ export const primary = !isNative || getCurrentWebviewWindow().label === "taskbar
  * folder's, a folder's own, the Ridge menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
  * widget's own.
  */
-type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
+type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "input" } | { kind: "widget"; id: PartId };
 /** An open menu, the button it opened from (null: a right click beside the buttons) and the span it opens over, CSS px. */
 type OpenMenu = Menu & { anchor: Element | null; x: number; w: number };
 /** The open preview card: the app's button, the span it opens over, CSS px, and whether a rest on the button or a click opened it. */
@@ -551,10 +551,13 @@ export function TaskbarWindow() {
    * Timer on its countdown, the exchange rate the Converter on its currencies. On the main bar the weather of the clock's Time and
    * weather and of the date's week opens Weather; on the other bars, which get no weather from the notch, the whole clock opens its panel.
    */
+  const fansOnly = (id: PartId) => id === "temps" && variantOf(s.taskbar.variants, "temps") === "fans";
   const clickWidget = (id: PartId, button: HTMLElement, key: FaceKey | null, slot: number | null = null) => {
     setError(null);
     setMenu(null);
     if (id === "unread") return openUnread(slot);
+    // The fan speeds are only read: a click on them opens nothing.
+    if (fansOnly(id)) return;
     if (key === "weather") {
       if (primary) return openTool("weather", button);
     } else if (key || id === "mic") return runFaceKey(key ?? "mic", (text) => setError({ key: id, text }));
@@ -835,7 +838,9 @@ export function TaskbarWindow() {
             ...item(id, t(partInfo[id].label)),
             kind: id,
             tile: free ? undefined : tile(),
-            expanded: own
+            expanded: fansOnly(id)
+              ? undefined
+              : own
               ? open?.content.kind === own || (split && open?.content.kind === "tool" && open.content.tool === "weather")
               : tool === null || !opensInBar({ kind: "tool", tool })
                 ? undefined
@@ -896,7 +901,7 @@ export function TaskbarWindow() {
           }}
           dragged={free ? () => false : afterDrag}
           onOpen={
-            sys === "recent" || sys === "eject"
+            sys === "recent" || sys === "eject" || sys === "input"
               ? (anchor) => toggle({ kind: sys }, anchor)
               : sys === "searchbox"
                 ? openSearch
@@ -1114,7 +1119,7 @@ export function TaskbarWindow() {
                     ? t("Papierkorb")
                     : menu.kind === "recent"
                       ? t("Zuletzt geöffnet")
-                      : menu.kind === "eject" || menu.kind === "hotspot"
+                      : menu.kind === "eject" || menu.kind === "hotspot" || menu.kind === "input"
                         ? t(SYS_INFO[menu.kind].label)
                         : menu.kind === "widget"
                           ? t(partInfo[menu.id].label)
@@ -1140,6 +1145,8 @@ export function TaskbarWindow() {
                 <EjectMenu close={closeMenu} say={(text, failed) => (failed ? setError : setNote)({ key: "sys:eject", text })} />
               ) : menu.kind === "hotspot" ? (
                 <HotspotMenu close={closeMenu} />
+              ) : menu.kind === "input" ? (
+                <InputMenu close={closeMenu} />
               ) : menu.kind === "widget" ? (
                 <WidgetMenu
                   id={menu.id}

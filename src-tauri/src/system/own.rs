@@ -13,17 +13,24 @@
 //! Which accounts have it on is kept in the folder, not in the settings: it is a fact about the PC.
 
 use std::io::{Cursor, Read, Write};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use windows::core::{w, BSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::core::{w, BSTR, HSTRING};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT};
+use windows::Win32::Security::{
+    GetAce, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+};
+use windows::Win32::Storage::FileSystem::{CreateDirectoryW, FILE_ATTRIBUTE_REPARSE_POINT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ};
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE};
 use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler, TASK_CREATE, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::System::Variant::VARIANT;
@@ -376,30 +383,130 @@ fn failed(what: &str) -> std::io::Error {
 }
 
 fn install(dir: &Path, sid: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir.join(USERS))?;
-    let others = accounts(dir);
-    // Off while its files change, so this account's Ridge does not start it again meanwhile.
-    let _ = std::fs::remove_file(dir.join(USERS).join(sid));
-    unpack(PACKED, dir, || others.iter().for_each(|sid| stop(sid)))?;
+    // SYSTEM runs what lies there: whoever can change Program Files could put another folder in its place.
+    if !dir.parent().is_some_and(protected) {
+        return Err(failed("others can change the folder it goes into"));
+    }
+    let users = accounts(dir, protected);
+    // Off until all is in place, so this account's Ridge does not start it meanwhile.
+    if !users.is_empty() {
+        let _ = std::fs::remove_file(dir.join(USERS).join(sid));
+    }
+    let others: Vec<String> = users.iter().filter(|account| *account != sid).cloned().collect();
+    unpack(PACKED, dir, &others, || users.iter().for_each(|sid| stop(sid)), make_folder)?;
     register(sid, &dir.join(EXE))?;
     std::fs::write(dir.join(USERS).join(sid), "")
 }
 
 /// Takes the reader from one account, and its folder with the last one.
 fn remove(dir: &Path, sid: &str) -> std::io::Result<()> {
+    // Before the folder is checked: a task that runs as SYSTEM must not stay on one others can change.
     stop(sid);
     unregister(sid)?;
-    match std::fs::remove_file(dir.join(USERS).join(sid)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    if accounts(dir).is_empty() && dir.exists() {
-        retrying(|| std::fs::remove_dir_all(dir))?;
-    }
-    Ok(())
+    remove_files(dir, sid, protected)
 }
 
-fn accounts(dir: &Path) -> Vec<String> {
+/// With administrator rights, a path someone else can redirect deletes or writes where they like. So nothing is touched under a
+/// parent that is not `safe`, and where the folder itself or its list of accounts is not, it goes as a whole: that follows no link.
+fn remove_files(dir: &Path, sid: &str, safe: fn(&Path) -> bool) -> std::io::Result<()> {
+    if !dir.parent().is_some_and(safe) {
+        return Err(failed("others can change the folder it is in"));
+    }
+    if accounts(dir, safe).iter().any(|account| account != sid) {
+        return match std::fs::remove_file(dir.join(USERS).join(sid)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    retrying(|| remove_folder(&dir.with_extension("old")).and_then(|()| remove_folder(dir)))
+}
+
+/// The folder with all in it, if there is one. A link, as itself or anywhere inside, goes itself; what it points to stays.
+fn remove_folder(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Administrators and SYSTEM own and change it, everyone may read; the last entry takes from any other owner of a file in it the
+/// right to change its rights.
+const FOLDER_RIGHTS: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)(A;OICI;RC;;;OW)";
+
+/// Its rights are its own from the first moment, whatever the folder above hands down.
+fn make_folder(dir: &Path) -> std::io::Result<()> {
+    make_folder_with(dir, &format!("O:BAG:BA{FOLDER_RIGHTS}"))
+}
+
+fn make_folder_with(dir: &Path, rights: &str) -> std::io::Result<()> {
+    unsafe {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(rights), SDDL_REVISION_1, &mut descriptor, None)?;
+        let attributes = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: descriptor.0, bInheritHandle: false.into() };
+        // An error when something is there already.
+        let made = CreateDirectoryW(&HSTRING::from(dir), Some(&attributes));
+        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        Ok(made?)
+    }
+}
+
+/// Whether this is a real folder (no link to another) that only Windows and administrators can change.
+fn only_admins_change(dir: &Path) -> std::io::Result<bool> {
+    // SYSTEM, administrators, TrustedInstaller.
+    const TRUSTED: [&str; 3] = ["S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"];
+    const OWNER_RIGHTS: &str = "S-1-3-4";
+    // Add files and folders, write attributes (which can make it a link), delete it or what is in it, change rights or owner, and
+    // the generic rights that hold these.
+    const CHANGE: u32 = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x1_0000 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return Ok(false);
+    }
+    unsafe {
+        let (mut owner, mut list, mut descriptor) = (PSID::default(), std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default());
+        GetNamedSecurityInfoW(&HSTRING::from(dir), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, Some(&mut owner), None, Some(&mut list), None, &mut descriptor).ok()?;
+        let trusted = |sid: &Option<String>| sid.as_deref().is_some_and(|s| TRUSTED.contains(&s));
+        // An owner may change the rights, unless an entry says what owners may do.
+        let mut owner_held = trusted(&unlock::sid_string(owner));
+        // No list at all lets everyone in.
+        let mut safe = !list.is_null();
+        for i in 0..if safe { (*list).AceCount as u32 } else { 0 } {
+            let mut entry = std::ptr::null_mut();
+            if GetAce(list, i, &mut entry).is_err() {
+                safe = false;
+                break;
+            }
+            let head = &*(entry as *const ACE_HEADER);
+            // Only for what is made inside it, or taking rights away.
+            if head.AceFlags as u32 & INHERIT_ONLY_ACE.0 != 0 || head.AceType as u32 == ACCESS_DENIED_ACE_TYPE {
+                continue;
+            }
+            if head.AceType as u32 != ACCESS_ALLOWED_ACE_TYPE {
+                safe = false;
+                break;
+            }
+            let allowed = &*(entry as *const ACCESS_ALLOWED_ACE);
+            let who = unlock::sid_string(PSID(&allowed.SidStart as *const u32 as *mut _));
+            if !trusted(&who) && allowed.Mask & CHANGE != 0 {
+                safe = false;
+                break;
+            }
+            owner_held |= who.as_deref() == Some(OWNER_RIGHTS);
+        }
+        let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+        Ok(safe && owner_held)
+    }
+}
+
+fn protected(dir: &Path) -> bool {
+    only_admins_change(dir).unwrap_or(false)
+}
+
+/// The accounts it is on for; none where the folder or the list in it is not `safe`.
+fn accounts(dir: &Path, safe: fn(&Path) -> bool) -> Vec<String> {
+    if !safe(dir) || !safe(&dir.join(USERS)) {
+        return Vec::new();
+    }
     std::fs::read_dir(dir.join(USERS)).map(|list| list.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
 }
 
@@ -414,13 +521,14 @@ fn retrying(mut act: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()>
     }
 }
 
-/// The packed files into `dir`, in place of an older version's; the version last. `stop` ends the readers that keep them.
-fn unpack(packed: &[u8], dir: &Path, stop: impl Fn()) -> std::io::Result<()> {
+/// The packed files into `dir`, which `make` makes anew: nothing of an older one stays but `users`, the accounts it is on for,
+/// neither its files nor its rights. The version last. `stop` ends the readers that keep the old files.
+fn unpack(packed: &[u8], dir: &Path, users: &[String], stop: impl Fn(), make: impl Fn(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
     let mut zip = zip::ZipArchive::new(Cursor::new(packed)).map_err(std::io::Error::other)?;
     let mut files = Vec::new();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).map_err(std::io::Error::other)?;
-        let name = file.name().to_string();
+        let name = file.name().map_err(std::io::Error::other)?.into_owned();
         if file.is_dir() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
             return Err(failed("an unexpected file in the package"));
         }
@@ -428,13 +536,24 @@ fn unpack(packed: &[u8], dir: &Path, stop: impl Fn()) -> std::io::Result<()> {
         file.read_to_end(&mut bytes)?;
         files.push((name, bytes));
     }
-    for old in std::fs::read_dir(dir)?.flatten().filter(|f| f.file_type().is_ok_and(|t| t.is_file())) {
-        // Each time: another account's Ridge may start it again in between.
-        retrying(|| {
-            stop();
-            std::fs::remove_file(old.path())
-        })?;
-    }
+    // Moved aside whole and only then deleted: while something keeps it, all of it stays, the other accounts' reader included.
+    let old = dir.with_extension("old");
+    // Each time: another account's Ridge may start it again in between.
+    retrying(|| {
+        stop();
+        remove_folder(&old)?;
+        // A link moves itself.
+        match std::fs::rename(dir, &old) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    })?;
+    // What is left of it goes the next time.
+    let _ = retrying(|| remove_folder(&old));
+    make(dir)?;
+    // First, so an error further on does not turn it off for the others.
+    std::fs::create_dir(dir.join(USERS))?;
+    users.iter().try_for_each(|sid| std::fs::write(dir.join(USERS).join(sid), ""))?;
     files.sort_by_key(|(name, _)| name == VERSION_FILE);
     for (name, bytes) in files {
         std::fs::File::create(dir.join(name))?.write_all(&bytes)?;
@@ -555,18 +674,131 @@ mod tests {
         zip.finish().unwrap().into_inner()
     }
 
+    fn junction(link: &Path, target: &Path) {
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([link, target]).output().unwrap().status.success());
+    }
+
+    /// `protected` for folders a test without administrator rights can fill.
+    fn no_link(dir: &Path) -> bool {
+        std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0)
+    }
+
+    #[test]
+    fn removal_follows_no_link_and_needs_a_protected_parent() {
+        const ME: &str = "S-1-5-21-1";
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let kept = target.join(ME);
+        std::fs::write(&kept, "x").unwrap();
+
+        // The list of accounts leads elsewhere: the folder goes, what it led to stays.
+        let dir = temp.path().join("reader");
+        std::fs::create_dir(&dir).unwrap();
+        junction(&dir.join(USERS), &target);
+        assert!(accounts(&dir, no_link).is_empty());
+        // Others can change the folder it is in: nothing is touched.
+        assert!(remove_files(&dir, ME, protected).is_err());
+        assert!(dir.join(USERS).exists() && kept.is_file());
+        remove_files(&dir, ME, no_link).unwrap();
+        assert!(!dir.exists() && kept.is_file());
+
+        // The folder itself does.
+        std::fs::create_dir(target.join(USERS)).unwrap();
+        std::fs::write(target.join(USERS).join(ME), "x").unwrap();
+        junction(&dir, &target);
+        remove_files(&dir, ME, no_link).unwrap();
+        assert!(std::fs::symlink_metadata(&dir).is_err() && target.join(USERS).join(ME).is_file());
+
+        // The folder it is in does.
+        let parent = temp.path().join("parent");
+        junction(&parent, temp.path());
+        assert!(remove_files(&parent.join("target"), ME, no_link).is_err());
+        assert!(target.join(USERS).join(ME).is_file());
+    }
+
+    #[test]
+    fn the_folder_goes_with_its_last_account() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("reader");
+        std::fs::create_dir_all(dir.join(USERS)).unwrap();
+        for sid in ["S-1-5-21-1", "S-1-5-21-2"] {
+            std::fs::write(dir.join(USERS).join(sid), "").unwrap();
+        }
+        remove_files(&dir, "S-1-5-21-1", no_link).unwrap();
+        assert_eq!(accounts(&dir, no_link), ["S-1-5-21-2"]);
+        remove_files(&dir, "S-1-5-21-2", no_link).unwrap();
+        assert!(!dir.exists());
+        remove_files(&dir, "S-1-5-21-2", no_link).unwrap();
+    }
+
+    /// The list of accounts takes its rights from the folder, and an upgrade must find it `protected`.
+    #[test]
+    fn the_accounts_folder_is_protected_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("reader");
+        // As FOLDER_RIGHTS, with leave to add the folder inside it, which the rights handed down do not have.
+        make_folder_with(&dir, &format!("{FOLDER_RIGHTS}(A;;0x4;;;BU)")).unwrap();
+        std::fs::create_dir(dir.join(USERS)).unwrap();
+        assert!(protected(&dir.join(USERS)));
+    }
+
     #[test]
     fn a_new_version_replaces_every_file_and_keeps_the_accounts() {
         let dir = std::env::temp_dir().join(format!("ridge-sensors-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join(USERS)).unwrap();
         std::fs::write(dir.join(USERS).join("S-1-5-21-1"), "").unwrap();
-        unpack(&packed(&[(VERSION_FILE, "1"), (EXE, "a"), ("old.dll", "x")]), &dir, || {}).unwrap();
-        unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir, || {}).unwrap();
-        let bad = unpack(&packed(&[("../out.dll", "x")]), &dir, || {});
-        let state = (std::fs::read_to_string(dir.join(VERSION_FILE)).unwrap(), std::fs::read_to_string(dir.join(EXE)).unwrap(), dir.join("old.dll").exists(), accounts(&dir));
+        let users = accounts(&dir, no_link);
+        unpack(&packed(&[(VERSION_FILE, "1"), (EXE, "a"), ("old.dll", "x")]), &dir, &users, || {}, |d| std::fs::create_dir(d)).unwrap();
+        unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir, &users, || {}, |d| std::fs::create_dir(d)).unwrap();
+        let bad = unpack(&packed(&[("../out.dll", "x")]), &dir, &users, || {}, |d| std::fs::create_dir(d));
+        let state = (std::fs::read_to_string(dir.join(VERSION_FILE)).unwrap(), std::fs::read_to_string(dir.join(EXE)).unwrap(), dir.join("old.dll").exists(), accounts(&dir, no_link));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(state, ("2".into(), "b".into(), false, vec!["S-1-5-21-1".to_string()]));
         assert!(bad.is_err());
+    }
+
+    #[test]
+    fn an_upgrade_that_cannot_replace_the_folder_leaves_it_whole() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("reader");
+        std::fs::create_dir_all(dir.join(USERS)).unwrap();
+        std::fs::write(dir.join(USERS).join("S-1-5-21-2"), "").unwrap();
+        std::fs::write(dir.join(EXE), "a").unwrap();
+        let held = std::fs::File::open(dir.join(EXE)).unwrap();
+        let users = accounts(&dir, no_link);
+        assert!(unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir, &users, || {}, |d| std::fs::create_dir(d)).is_err());
+        drop(held);
+        assert_eq!((accounts(&dir, no_link), std::fs::read_to_string(dir.join(EXE)).unwrap()), (users.clone(), "a".into()));
+        unpack(&packed(&[(VERSION_FILE, "2"), (EXE, "b")]), &dir, &users, || {}, |d| std::fs::create_dir(d)).unwrap();
+        assert!(!dir.with_extension("old").exists() && accounts(&dir, no_link) == users);
+    }
+
+    #[test]
+    fn a_folder_others_can_change_is_told_apart() {
+        assert!(only_admins_change(folder().unwrap().parent().unwrap()).unwrap(), "Program Files");
+        let temp = tempfile::tempdir().unwrap();
+        assert!(!only_admins_change(temp.path()).unwrap());
+        // Made in a folder of the user's, it takes none of that folder's rights, and its owner has no more than others.
+        let own = temp.path().join("own");
+        make_folder_with(&own, FOLDER_RIGHTS).unwrap();
+        assert!(only_admins_change(&own).unwrap());
+        assert!(make_folder_with(&own, FOLDER_RIGHTS).is_err(), "one that is there is not taken over");
+        let open = temp.path().join("open");
+        make_folder_with(&open, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;WD)").unwrap();
+        assert!(!only_admins_change(&open).unwrap());
+    }
+
+    #[test]
+    fn a_link_in_its_place_goes_and_its_target_stays() {
+        let temp = tempfile::tempdir().unwrap();
+        let (target, link) = (temp.path().join("target"), temp.path().join("link"));
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), "x").unwrap();
+        junction(&link, &target);
+        assert!(!only_admins_change(&link).unwrap());
+        unpack(&packed(&[(VERSION_FILE, "1"), (EXE, "a")]), &link, &[], || {}, |d| std::fs::create_dir(d)).unwrap();
+        assert!(target.join("keep.txt").is_file() && !target.join(EXE).exists() && link.join(EXE).is_file());
     }
 
     #[test]
@@ -575,8 +807,8 @@ mod tests {
             return; // A build without `npm run sensors`.
         }
         let zip = zip::ZipArchive::new(Cursor::new(PACKED)).unwrap();
-        let names: Vec<_> = zip.file_names().collect();
-        assert!(names.contains(&EXE) && names.contains(&VERSION_FILE), "{names:?}");
+        let names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+        assert!([EXE, VERSION_FILE].iter().all(|f| names.iter().any(|n| n == f)), "{names:?}");
         assert!(!names.iter().any(|n| n.eq_ignore_ascii_case("BlackSharp.Driver.dll")), "HAWK");
         assert!(packed_version().is_some_and(|v| v.len() == 16));
     }

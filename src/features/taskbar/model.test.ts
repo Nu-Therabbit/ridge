@@ -267,6 +267,7 @@ test("a double click on the empty bar does nothing at first, and junk is repaire
   assert.deepEqual([normalizeTaskbar({}).flashing, normalizeTaskbar({}).middleClick, normalizeTaskbar({}).windowCount], [true, "new", false]);
   assert.deepEqual([normalizeTaskbar({ flashing: false }).flashing, normalizeTaskbar({ middleClick: "close" }).middleClick, normalizeTaskbar({ windowCount: true }).windowCount], [false, "close", true]);
   assert.equal(normalizeTaskbar({ middleClick: "none" }).middleClick, "none");
+  assert.deepEqual([normalizeTaskbar({}).hoverNames, normalizeTaskbar({ hoverNames: false }).hoverNames], [true, false]);
   assert.deepEqual([normalizeTaskbar({ flashing: 0 }).flashing, normalizeTaskbar({ middleClick: "x" }).middleClick, normalizeTaskbar({ windowCount: 1 }).windowCount], [true, "new", false]);
   for (const v of ["desktop", "taskmgr"]) assert.equal(normalizeTaskbar({ emptyDouble: v }).emptyDouble, v);
   for (const v of ["x", 1, null, true]) assert.equal(normalizeTaskbar({ emptyDouble: v }).emptyDouble, "none");

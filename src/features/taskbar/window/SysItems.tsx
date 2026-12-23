@@ -65,7 +65,7 @@ export function SysButton({ id, item, dragged, onOpen, say }: {
   onOpen?: (anchor: HTMLElement, keyboard?: boolean) => void;
   say: (text: string, failed: boolean) => void;
 }) {
-  if (id === "input") return <InputButton item={item} dragged={dragged} />;
+  if (id === "input") return <InputButton item={item} dragged={dragged} onOpen={onOpen} />;
   if (id === "privacy") return <PrivacyButton item={item} dragged={dragged} />;
   if (id === "recycle") return <RecycleButton item={item} dragged={dragged} onOpen={onOpen} />;
   if (id === "theme") return <ThemeButton item={item} dragged={dragged} />;
@@ -166,9 +166,14 @@ export function SearchBoxFace({ k }: { k: number }) {
  * The input language, as Windows' indicator by the tray: the language over the region ("ITA" over "IT"), nothing while Windows has
  * one keyboard layout and it is not Chinese, Japanese or Korean. An input method other than a plain layout takes the region's place
  * by its short name ("ZHO" over "微信"), and its full name goes in the button's name and label: Microsoft Pinyin, WeChat Input, Rime
- * and Sogou share one layout (#99). It follows the window in front (taskbar/input.rs); a click opens Windows' switcher, as Win+Space.
+ * and Sogou share one layout (#99). It follows the window in front (taskbar/input.rs); a click opens a menu of the keyboard layouts,
+ * or, with an input method, Windows' switcher as Win+Space, which alone lists those that share a layout.
  */
-function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "children">; dragged: (e: { detail: number }) => boolean }) {
+function InputButton({ item, dragged, onOpen }: {
+  item: Omit<ItemProps, "onClick" | "children">;
+  dragged: (e: { detail: number }) => boolean;
+  onOpen?: (anchor: HTMLElement) => void;
+}) {
   useEffect(() => startInput(), []);
   const lang = inputLang.use();
   if (!lang) return null;
@@ -181,6 +186,7 @@ function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "chi
       magnify={undefined}
       onClick={(e) => {
         if (dragged(e)) return;
+        if (!lang.method && onOpen) return onOpen(e.currentTarget);
         holdBriefly();
         void taskbar.shell("input").catch(() => {});
       }}

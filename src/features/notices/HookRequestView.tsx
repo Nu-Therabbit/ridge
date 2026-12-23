@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { Check, Checks, Prohibit, Robot, WarningCircle } from "../../ui/iconset";
+import { CaretDown, Check, Checks, Prohibit, Robot, WarningCircle } from "../../ui/iconset";
 import { BrandLogo } from "../../ui/brands";
 import { content } from "../../design/motion";
 import { t } from "../../i18n";
@@ -8,6 +8,7 @@ import { keyboardFocus } from "../../platform/native";
 import { Button, Empty, TextField } from "../../ui/controls";
 import type { HookAnswerItem } from "../../platform/services";
 import type { HookApproval, HookQuestion } from "./hooks";
+import { useArmed } from "./useArmed";
 import { agentLabel, answerHook, hookRequests } from "./hooksStore";
 import { panelTakesKeyboard } from "../../notch/passthrough";
 import { passthroughActive } from "../../notch/passthroughStore";
@@ -48,7 +49,7 @@ export function HookRequestView() {
           ) : (
             <Robot size={14} className="shrink-0 text-label" />
           )}
-          <span className="truncate text-body font-semibold text-label">
+          <span className="truncate text-body font-semibold text-label" title={req.tool}>
             {req.kind === "question" ? `${agentLabel(req.agent)} · ${t("Question")}` : `${agentLabel(req.agent)} · ${req.tool}`}
           </span>
           {req.shortened && (
@@ -75,16 +76,39 @@ export function HookRequestView() {
   );
 }
 
-const ARM_DELAY_MS = 700;
-
-function useArmed(id: number): boolean {
-  const [armed, setArmed] = useState(false);
+/** Scrolling content that says so: a visible scrollbar, and a button while there is more below. */
+function Scroll({ className, children }: { className: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = () => {
+    const el = box.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+  };
   useEffect(() => {
-    setArmed(false);
-    const timer = window.setTimeout(() => setArmed(true), ARM_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [id]);
-  return armed;
+    const el = box.current!;
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(el);
+    for (const child of el.children) resized.observe(child);
+    return () => resized.disconnect();
+  }, []);
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={box} tabIndex={0} onScroll={measure} className={`flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:thin] ${className}`}>
+        {children}
+      </div>
+      {more && (
+        <button
+          type="button"
+          onClick={() => box.current?.scrollBy({ top: box.current.clientHeight * 0.8, behavior: "smooth" })}
+          className="pressable absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-orange px-2.5 py-0.5 text-caption font-semibold text-black"
+        >
+          <CaretDown size={11} weight="bold" />
+          {t("More below")}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ApprovalBody({ req }: { req: HookApproval }) {
@@ -108,7 +132,7 @@ function ApprovalBody({ req }: { req: HookApproval }) {
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-[12px] bg-fill-1 p-3 [scrollbar-width:none]">
+      <Scroll className="gap-2 rounded-[12px] bg-fill-1 p-3">
         {req.command && (
           <pre dir="ltr" className="font-mono text-[12px] leading-[18px] break-all whitespace-pre-wrap text-label">
             {req.command}
@@ -116,19 +140,20 @@ function ApprovalBody({ req }: { req: HookApproval }) {
         )}
         {req.paths.length > 0 && (
           <div className="flex flex-col gap-0.5 text-caption text-label-2">
-            {req.paths.map((p) => (
-              <div key={p} dir="ltr" className="break-all whitespace-pre-wrap font-mono text-[11px]" title={p}>
-                {p}
+            {req.paths.map(({ path, role }, i) => (
+              <div key={i} dir="ltr" className="break-all whitespace-pre-wrap font-mono text-[11px]">
+                {role && <span className="font-sans font-semibold text-label">{role === "source" ? t("From") : t("To")} </span>}
+                {path}
               </div>
             ))}
           </div>
         )}
         {req.preview && (
-          <pre dir="ltr" className="border-t border-separator pt-2 font-mono text-[11px] leading-[16px] whitespace-pre-wrap text-label-2">
+          <pre dir="ltr" className="border-t border-separator pt-2 font-mono text-[11px] leading-[16px] [overflow-wrap:anywhere] whitespace-pre-wrap text-label-2">
             {req.preview}
           </pre>
         )}
-      </div>
+      </Scroll>
 
       {error && (
         <div className="flex shrink-0 items-center gap-1.5 text-caption text-red" role="status">
@@ -220,7 +245,7 @@ function QuestionBody({ req }: { req: HookQuestion }) {
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 [scrollbar-width:none]">
+      <Scroll className="gap-3 pr-1">
         {req.questions.map((q, qi) => (
           <div key={qi} className="flex flex-col gap-1.5 rounded-[12px] bg-fill-1 p-3">
             {q.header && <div className="text-caption font-semibold text-label-3">{q.header}</div>}
@@ -260,7 +285,7 @@ function QuestionBody({ req }: { req: HookQuestion }) {
             </div>
           </div>
         ))}
-      </div>
+      </Scroll>
 
       {error && (
         <div className="flex shrink-0 items-center gap-1.5 text-caption text-red" role="status">

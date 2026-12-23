@@ -5,7 +5,7 @@ import { design } from "../../../design/design";
 import { popover } from "../../../design/motion";
 import { t } from "../../../i18n";
 import { onNativeBlur, settingsWindow } from "../../../platform/native";
-import { autostart, taskbar } from "../../../platform/services";
+import { type InputLayout, autostart, taskbar } from "../../../platform/services";
 import { settings, updateSettings } from "../../../settings/store";
 import { MENU_PANEL_CLASS, MENU_ROW_CLASS } from "../../../ui/menu";
 import { toggleFavorite, type Favorite } from "../../launcher/apps";
@@ -362,6 +362,50 @@ export function RidgeMenu({ close }: { close: () => void }) {
       />
       <Row label={t("Ridge beenden")} onClick={run(taskbar.quit)} />
     </>
+  );
+}
+
+/** The input language's menu: each keyboard layout, the one in use checked; a click gives it to the app in front. */
+export function InputMenu({ close }: { close: () => void }) {
+  const [list, setList] = useState<InputLayout[] | null>(null);
+  useEffect(() => void taskbar.inputList().then(setList, () => setList([])), []);
+  // The menu opened with no row yet: the keyboard goes to the layout in use once they are there.
+  useEffect(() => {
+    const menu = "[role=menu]:not([inert])";
+    (document.querySelector<HTMLElement>(`${menu} [aria-checked=true]`) ?? document.querySelector<HTMLElement>(`${menu} ${ROWS}`))?.focus({ preventScroll: true });
+  }, [list]);
+  // No layouts read: Windows' own switcher still lists them.
+  const windows = () => void taskbar.shell("input").catch(() => {});
+  if (!list?.length) return <Row label={list ? t("Eingabesprache") : t("Wird gelesen …")} disabled={!list} onClick={() => (close(), windows())} />;
+  // As Windows' own switcher: two lines a layout, the one in use marked at its start, the shortcut at the foot.
+  return (
+    <div className="w-72">
+      <p className="px-2.5 pt-1.5 pb-2 text-footnote font-medium text-label-2">{t("Tastatur")}</p>
+      {list.map((l) => (
+        <button
+          key={l.id}
+          role="menuitemcheckbox"
+          aria-checked={l.current}
+          onClick={() => {
+            close();
+            // Windows keeps the request from an app run as administrator: its switcher then.
+            void taskbar.inputSet(l.id).catch(windows);
+          }}
+          className="pressable-wide relative flex w-full items-center gap-3 rounded-[6px] px-3 py-2 text-start outline-none hover:bg-fill-2 aria-checked:bg-fill-2 focus-visible:bg-fill-3 material:rounded-[12px]"
+        >
+          {l.current && <span aria-hidden className="absolute start-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent" />}
+          <span className="w-9 shrink-0 text-body font-semibold text-label">{l.lang}</span>
+          <span className="min-w-0 flex-1">
+            <span dir="auto" className="block truncate text-body text-label">{l.name}</span>
+            <span dir="auto" className="block truncate text-footnote text-label-3">{l.keyboard}</span>
+          </span>
+        </button>
+      ))}
+      <p className="mt-1.5 flex justify-between gap-3 border-t border-separator px-2.5 pt-2 pb-1 text-footnote text-label-3">
+        <span>{t("Schnell wechseln")}</span>
+        <span dir="ltr">Win + Space</span>
+      </p>
+    </div>
   );
 }
 
