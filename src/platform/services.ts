@@ -2112,11 +2112,18 @@ export const screenColour = {
 
 // ---------- Backup ----------
 
+export interface LatestBackup {
+  path: string;
+  made: string;
+}
+
 /** Backup files (backup.rs): errors are short codes ("too-big", "unreadable", "write", "no-folder"). Native only. */
 export const backupFiles = {
   /** Writes a new file into Documents/Ridge/Backups; its path. */
   save: (text: string, beforeRestore: boolean): Promise<string> =>
     isNative ? invoke<string>("backup_save", { text, beforeRestore }) : Promise.reject(new Error("unsupported")),
+  /** The newest backup the user made, by the local time in its name ("2026-11-10T14:05:01"); null without one. */
+  latest: (): Promise<LatestBackup | null> => (isNative ? invoke<LatestBackup | null>("backup_latest") : Promise.resolve(null)),
   /** The text of the backup file the user picks; null when cancelled. */
   open: (): Promise<string | null> => (isNative ? invoke<string | null>("backup_open") : Promise.resolve(null)),
   /** Restarts Ridge, which applies a pending restore before anything reads the saved data. */
