@@ -1,10 +1,9 @@
 // Data model of the to-dos: projects, tasks, order and the migration from the old flat list. Pure.
 
-import { nextDue, type Repeat } from "./schedule.ts";
+import { REPEATS, nextDue, type Repeat } from "./schedule.ts";
 
 export const TASK_COLORS = ["red", "orange", "yellow", "green", "blue"] as const;
 export type TaskColor = (typeof TASK_COLORS)[number];
-export const REPEATS: readonly Repeat[] = ["day", "weekday", "week", "month"];
 
 export interface Project { id: string; name: string }
 export interface Task {
@@ -61,7 +60,8 @@ function task(raw: unknown, projectId: string, i: number, now: number): Task | n
     createdAt: num(raw.createdAt) ?? now - i,
     doneAt: done ? (num(raw.doneAt) ?? now) : null,
     ...(repeat && { repeat }),
-    ...(done && typeof raw.nextId === "string" && { nextId: raw.nextId }),
+    // The link goes with a repeat that is not usable: undoing the tick must not remove a to-do on its word.
+    ...(done && typeof raw.nextId === "string" && (repeat || raw.repeat === undefined) && { nextId: raw.nextId }),
   };
 }
 
@@ -117,9 +117,9 @@ export function withDue(t: Task, due: number | null): Task {
 
 /**
  * Marks an open task done at `now`: the one way for the list, the notice, the bar and the shortcut. A repeating one stays as done
- * and adds an open copy with the next due time. Returns `tasks` unchanged when there is nothing to mark.
+ * and adds an open copy with the next due time and the id `newId`. Returns `tasks` unchanged when there is nothing to mark.
  */
-export function complete(tasks: Task[], id: string, now: number, newId: string = crypto.randomUUID()): Task[] {
+export function complete(tasks: Task[], id: string, now: number, newId: string): Task[] {
   const task = tasks.find((t) => t.id === id);
   if (!task || task.done) return tasks;
   const done: Task = { ...task, done: true, doneAt: now, alertAt: null };
@@ -136,19 +136,23 @@ export function complete(tasks: Task[], id: string, now: number, newId: string =
 export function reopen(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((t) => t.id === id);
   if (!task || !task.done) return tasks;
-  const added = tasks.find((t) => t.id === task.nextId && !t.done);
+  // A tick adds to the task's own project, so a link that leads elsewhere is not one a tick made.
+  const added = tasks.find((t) => t.id === task.nextId && t.projectId === task.projectId && !t.done);
   const open: Task = { ...unlinked(task), done: false, doneAt: null, alertAt: task.due !== null && task.due > now ? task.due : null };
   if (added) return tasks.filter((t) => t !== added).map((t) => (t === task ? open : t));
   return tasks.map((t) => (t === task ? withRepeat(open, null) : t.nextId === id ? unlinked(t) : t));
 }
+
+/** Deletes a task. A repeating one ends with it: no next one is added. */
+export const removeTask = (tasks: Task[], id: string): Task[] => tasks.filter((t) => t.id !== id);
 
 function unlinked(t: Task): Task {
   const { nextId: _, ...rest } = t;
   return rest;
 }
 
-/** Marks `projectId`'s current next open task as done at `now`, or returns `tasks` unchanged when none is open. */
-export function completeNextTask(tasks: Task[], projectId: string, now: number, newId?: string): Task[] {
+/** Marks `projectId`'s current next open task as done at `now` (see complete), or returns `tasks` unchanged when none is open. */
+export function completeNextTask(tasks: Task[], projectId: string, now: number, newId: string): Task[] {
   const next = nextTask(tasks, projectId);
   return next ? complete(tasks, next.id, now, newId) : tasks;
 }

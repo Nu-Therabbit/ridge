@@ -1,7 +1,7 @@
 import { createStore } from "../../lib/store";
 import { alarmRinging, playAlarm } from "../../lib/sound";
 import { settings } from "../../settings/store";
-import { DEFAULT_PROJECT, complete, completeNextTask, migrate, reopen, withDue, withRepeat, type Task, type TodoState } from "./model";
+import { DEFAULT_PROJECT, complete, completeNextTask, migrate, removeTask, reopen, withDue, withRepeat, type Task, type TodoState } from "./model";
 import { MAX_WAIT_MS, dueReminders, nextAlert, snoozeAt, wait, type Repeat } from "./schedule";
 
 const KEY = "notch:todo-projects";
@@ -41,14 +41,15 @@ export const todoActions = {
     }));
   },
   patch: (id: string, p: Partial<Pick<Task, "text" | "starred" | "color">>) => patchTask(id, p),
-  remove: (id: string) => todos.set((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) })),
+  remove: (id: string) => setTasks((tasks) => removeTask(tasks, id)),
   /** A new due time also re-arms the reminder and restarts a repeat; null removes all three. */
   setDue: (id: string, due: number | null) => changeTask(id, (t) => withDue(t, due)),
   /** How often it comes back, null = once. The due time and the reminder stay. */
   setRepeat: (id: string, every: Repeat | null) => changeTask(id, (t) => withRepeat(t, every)),
-  toggleDone: (id: string) => setTasks((tasks) => (tasks.find((t) => t.id === id)?.done ? reopen : complete)(tasks, id, Date.now())),
-  done: (id: string) => setTasks((tasks) => complete(tasks, id, Date.now())),
-  doneNext: () => setTasks((tasks, s) => completeNextTask(tasks, s.active, Date.now())),
+  toggleDone: (id: string) =>
+    setTasks((tasks) => (tasks.find((t) => t.id === id)?.done ? reopen(tasks, id, Date.now()) : complete(tasks, id, Date.now(), crypto.randomUUID()))),
+  done: (id: string) => setTasks((tasks) => complete(tasks, id, Date.now(), crypto.randomUUID())),
+  doneNext: () => setTasks((tasks, s) => completeNextTask(tasks, s.active, Date.now(), crypto.randomUUID())),
   snooze: (id: string) => patchTask(id, { alertAt: snoozeAt(Date.now()) }),
   clearDone: (projectId: string) => todos.set((s) => ({ ...s, tasks: s.tasks.filter((t) => !(t.projectId === projectId && t.done)) })),
 

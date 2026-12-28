@@ -46,7 +46,8 @@ export function defaultDay(now: number, h: number, m: number): 0 | 1 {
 }
 
 /** How often a to-do comes back; "weekday" is Monday to Friday. */
-export type Repeat = "day" | "weekday" | "week" | "month";
+export const REPEATS = ["day", "weekday", "week", "month"] as const;
+export type Repeat = (typeof REPEATS)[number];
 
 /**
  * The first date of a repeat that is after both `due` and `now`, so dates missed meanwhile are skipped. `start` is the due time

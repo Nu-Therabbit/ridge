@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_PROJECT, complete, completeNextTask, migrate, nextTask, reopen, sortTasks, todoLine, withDue, withRepeat, type Task } from "./model.ts";
+import { DEFAULT_PROJECT, complete, completeNextTask, migrate, nextTask, removeTask, reopen, sortTasks, todoLine, withDue, withRepeat, type Task } from "./model.ts";
+import { dueReminders, nextAlert } from "./schedule.ts";
 
 test("old flat list moves into the default project, order kept", () => {
   const legacy = [
@@ -69,7 +70,7 @@ test("completeNextTask marks the current next open task done and leaves empty or
     tk("star", { starred: true, alertAt: 900 }),
     tk("other", { projectId: "q" }),
   ];
-  const after1 = completeNextTask(list, "p", 1234);
+  const after1 = completeNextTask(list, "p", 1234, "new");
   assert.notEqual(after1, list);
   assert.deepEqual(
     after1.find((t) => t.id === "star"),
@@ -77,11 +78,11 @@ test("completeNextTask marks the current next open task done and leaves empty or
   );
   assert.equal(nextTask(after1, "p")?.id, "old");
 
-  const after2 = completeNextTask(after1, "p", 2000);
+  const after2 = completeNextTask(after1, "p", 2000, "new");
   assert.equal(nextTask(after2, "p"), null);
   assert.deepEqual(todoLine(after2, "p"), { id: "", text: "", done: 2, total: 2 });
 
-  const after3 = completeNextTask(after2, "p", 3000);
+  const after3 = completeNextTask(after2, "p", 3000, "new");
   assert.equal(after3, after2);
 });
 
@@ -154,9 +155,8 @@ test("a repeating to-do marked done stays as done and adds one open one with the
   assert.deepEqual(completeNextTask([task, other], "q", wed, "new"), after);
   // A snoozed one keeps its schedule.
   assert.deepEqual(complete([{ ...task, alertAt: wed + 600_000 }, other], "bins", wed, "new"), after);
-  // Without a repeat there is no new one, and each new one has an id of its own.
-  assert.equal(complete([other], "other", wed).length, 1);
-  assert.equal(new Set(complete([task], "bins", wed).map((t) => t.id)).size, 2);
+  // Without a repeat there is no new one.
+  assert.equal(complete([other], "other", wed, "new").length, 1);
 });
 
 test("a 31st stays a 31st from one to-do to the next", () => {
@@ -185,6 +185,35 @@ test("undoing a tick whose next to-do is already done or deleted leaves no secon
   const undone = reopen(complete(after, "new", nextMon, "third"), "bins", nextMon);
   assert.deepEqual(undone.map((t) => [t.id, t.done, !!t.repeat]), [["third", false, true], ["new", true, true], ["bins", false, false]]);
   assert.deepEqual(undone[2], first);
+});
+
+test("undoing a tick leaves a to-do alone that an invalid repeat or another project's link names", () => {
+  const projects = [{ id: "p", name: "A" }, { id: "q", name: "B" }];
+  const done = weekly({ done: true, doneAt: wed, alertAt: null, nextId: "plain" });
+  const undo = (first: object, plain: Task) => {
+    const { tasks } = migrate({ projects, active: "p", tasks: [first, plain] }, null, wed);
+    return reopen(tasks, "bins", wed);
+  };
+  const back = tk("bins", { due: mon });
+  const elsewhere = tk("plain", { projectId: "q" }), beside = tk("plain");
+  // A saved repeat that is not valid takes its link along, whichever project the other to-do is in.
+  for (const plain of [elsewhere, beside]) assert.deepEqual(undo({ ...done, repeat: { every: "year", start: mon } }, plain), [back, plain]);
+  // A valid repeat adds its next one to its own project only.
+  assert.deepEqual(undo(done, elsewhere), [back, elsewhere]);
+});
+
+test("deleting a repeating to-do leaves no next one and no reminder", () => {
+  const later = at(2027, 6, 1);
+  const quiet = (tasks: Task[]) => nextAlert(tasks, mon - 1) === null && dueReminders(tasks, later).length === 0;
+  const other = tk("other");
+  assert.ok(!quiet([weekly(), other])); // its reminder is pending before
+  const gone = removeTask([weekly(), other], "bins");
+  assert.deepEqual(gone, [other]);
+  assert.ok(quiet(gone));
+  // The one a tick added, deleted: only the done one stays.
+  const after = removeTask(complete([weekly()], "bins", wed, "new"), "new");
+  assert.deepEqual(after.map((t) => [t.id, t.done]), [["bins", true]]);
+  assert.ok(quiet(after));
 });
 
 test("undoing older ticks one after the other leaves the newest to-do as the only one that repeats", () => {
