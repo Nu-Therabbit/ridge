@@ -1,6 +1,7 @@
 import type { RestoreResult } from "../../../lib/backup";
 import { onActions, shareStores, type BridgeAction, type Shared } from "../../../lib/bridge";
 import { settingsClosedActions } from "../../../lib/bridgeRules";
+import { backupState, checkBackup } from "../../../lib/latestBackup";
 import { restoreResult } from "../../../lib/restorePending";
 import { createStore } from "../../../lib/store";
 import { tauriTransport } from "../../../lib/tauriTransport";
@@ -48,6 +49,7 @@ export const sharedStores: Record<string, Shared> = {
   monitor,
   monitors,
   restored,
+  backupState,
   sourceStatus,
   coexistencePaused,
 };
@@ -67,6 +69,8 @@ function run(action: BridgeAction) {
       return void installUpdate();
     case "restart":
       return void backupFiles.restart();
+    case "checkBackup":
+      return checkBackup();
     case "refresh":
       return void refreshers[action.what](action.force);
     case "awake":

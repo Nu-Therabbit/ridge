@@ -55,7 +55,9 @@ import { dragThreshold } from "../features/taskbar/panelModel";
 import { inBox, type Box } from "../features/taskbar/position";
 import { pressDragged, startPress } from "../features/taskbar/window/press";
 import { DropTrash, useTrashArmed } from "../features/taskbar/window/DropTrash";
+import { settingsDot } from "../lib/backupReminder";
 import { useUnseen } from "../lib/changelog";
+import { backupState } from "../lib/latestBackup";
 import { nav, navigate, openOn, takeOpenTarget } from "./nav";
 import { clickedPart, noticeAt, pointedOpen, type Pointed } from "./row/noticeOpen";
 import { navRoute } from "./navRoute";
@@ -939,9 +941,9 @@ function Dock({ tabs, activeId, liquid, fades, top, name }: { tabs: NotchTab[]; 
   const glassBar = liquid && fill;
   const inSettings = activeId === settingsTab.id;
   const updateReady = update.use().phase === "available";
-  // Dot on the gear = update ready or unseen changes → jump straight to that section.
+  // Dot on the gear = update ready, unseen changes or a backup due → jump straight to that section.
   const unseen = useUnseen().length > 0;
-  const badge = updateReady || unseen;
+  const dotSection = settingsDot(updateReady || unseen, backupState.use().due);
 
   // A strip of its own: buttons share its width up to 42 px each and never go below 24 px (WCAG target size), so a crowded dock
   // scrolls. The gear stays outside the scrolling part, always in reach, and a fade marks the side with more tools. The panel is as
@@ -1061,8 +1063,8 @@ function Dock({ tabs, activeId, liquid, fades, top, name }: { tabs: NotchTab[]; 
           lens={pointed === settingsTab.id ? mag : 1}
           grow={grow}
           named={toolNames}
-          badge={badge}
-          onClick={() => navigate(settingsTab.id, badge ? "updates" : null)}
+          badge={dotSection !== null}
+          onClick={() => navigate(settingsTab.id, dotSection)}
         />
       </div>
       <DockDrop root={root} tabs={tabs} top={top} />

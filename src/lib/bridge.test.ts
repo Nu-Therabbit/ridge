@@ -165,6 +165,15 @@ test("a notices status check reaches the notch", () => {
   assert.deepEqual(ran, [{ kind: "refresh", what: "notices" }]);
 });
 
+test("a look for the latest backup reaches the notch", () => {
+  // The settings window saves a backup itself; the notch holds the reminder and has to look again.
+  const bus = memoryBus();
+  const ran: unknown[] = [];
+  onActions(bus, (a) => ran.push(a));
+  bus.emit("bridge://action", { kind: "checkBackup", x: 1 });
+  assert.deepEqual(ran, [{ kind: "checkBackup" }]);
+});
+
 test("the bar's requests reach the notch field for field, and nothing in a wrong shape does", () => {
   // Rust passes on only these from the bar (src-tauri/src/taskbar/panel.rs); the notch checks them again.
   const bus = memoryBus();

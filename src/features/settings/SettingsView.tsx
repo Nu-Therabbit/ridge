@@ -168,6 +168,7 @@ const sectionPage: Record<string, PageId> = {
   general: "general",
   weather: "general",
   updates: "general",
+  backup: "general",
   display: "display",
   presentation: "display",
   window: "window",
