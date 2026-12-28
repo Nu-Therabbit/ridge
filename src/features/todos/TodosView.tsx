@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlarmIcon, Broom, Check, Clock, ClockClockwise, Plus, Star, X } from "../../ui/iconset";
+import { AlarmIcon, Broom, Check, Clock, ClockClockwise, Plus, Repeat, Star, X } from "../../ui/iconset";
 import { springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { Segmented } from "../../ui/controls";
 import { formatTime } from "../../lib/format";
 import { locale, t } from "../../i18n";
-import { DEFAULT_PROJECT, TASK_COLORS, nextTask, sortTasks, type Project, type Task, type TaskColor } from "./model";
-import { dayDiff, defaultDay, dueAt, parseTime } from "./schedule";
+import { DEFAULT_PROJECT, TASK_COLORS, canRepeat, nextTask, sortTasks, type Project, type Task, type TaskColor } from "./model";
+import { REPEATS, dayDiff, defaultDay, dueAt, parseTime, type Repeat as Every } from "./schedule";
 import { dueTasks, todoActions, todos } from "./store";
 import { colorVar } from "./colors";
 import { DateChip, useDraftDate } from "./DraftDate";
@@ -243,12 +243,13 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
   const [renaming, setRenaming] = useState(false);
   const color = colorVar(task.color);
   const overdue = !task.done && task.due !== null && task.due <= now;
+  const repeats = !task.done && task.repeat ? t("Repeat: {how}", { how: t(REPEAT_NAMES[task.repeat.every]) }) : null;
   return (
     <motion.div
       layout="position"
       transition={springs.snappy}
       initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: editing ? 66 : 32 }}
+      animate={{ opacity: 1, height: !editing ? 32 : repeatable(task) ? 94 : 66 }}
       exit={{ opacity: 0, height: 0, transition: { duration: 0.15 } }}
       className={`group overflow-hidden rounded-[10px] px-2 ${editing ? "bg-fill-1" : "hover:bg-fill-1"}`}
     >
@@ -291,6 +292,11 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
             {task.text}
           </span>
         )}
+        {repeats && (
+          <span role="img" aria-label={repeats} title={repeats} className="flex shrink-0 text-label-3">
+            <Repeat size={12} weight="bold" />
+          </span>
+        )}
         {ringing ? (
           <>
             <span className="flex shrink-0 items-center gap-1 text-caption font-medium text-orange">
@@ -327,9 +333,26 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
         </button>
       </div>
       {editing && <TaskDetails task={task} onClose={onEdit} />}
+      {editing && repeatable(task) && (
+        <div className="flex h-7 items-center gap-2 ps-7">
+          <Repeat size={13} weight="bold" className="shrink-0 text-label-3" />
+          <Segmented
+            id={`repeat-${task.id}`}
+            label={t("Repeat")}
+            size="sm"
+            value={task.repeat?.every ?? "off"}
+            onChange={(v) => todoActions.setRepeat(task.id, v === "off" ? null : v)}
+            options={[{ value: "off" as const, label: t("Off") }, ...REPEATS.map((r) => ({ value: r, label: t(REPEAT_NAMES[r]) }))]}
+          />
+        </div>
+      )}
     </motion.div>
   );
 }
+
+/** The editor offers a repeat only for an open to-do with a due time. */
+const repeatable = (task: Task) => !task.done && canRepeat(task.due);
+const REPEAT_NAMES: Record<Every, string> = { day: "Daily", weekday: "Weekdays", week: "Weekly", month: "Monthly" };
 
 /** "14:30" in every language and clock setting, so parseTime always reads it back. */
 const clock24 = (at: number) => `${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, "0")}`;
