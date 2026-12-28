@@ -155,7 +155,7 @@ const SETTINGS_ALLOWED: &[&str] = &[
     "system_accent", "launcher_apps", "launcher_icons", "taskbar_windows", "taskbar_icons", "taskbar_keys_status", "taskbar_hello",
     "taskbar_calendar", "taskbar_import_pins", "taskbar_front", "taskbar_slide_blocked", "taskbar_reserve_reachable", "map_tile", "calendar_fetch",
     "calendar_secret_save", "lyrics_fetch", "lyrics_romanize", "lyrics_dict_status", "lyrics_dict_download", "lyrics_dict_remove", "notices_status",
-    "notices_request_access", "notices_remove_windows", "notices_icon", "backup_save", "backup_open", "portable_info", "portable_check",
+    "notices_request_access", "notices_remove_windows", "notices_icon", "backup_save", "backup_open", "backup_latest", "portable_info", "portable_check",
     "portable_install", "glass_live_supported",
 ];
 
@@ -735,6 +735,7 @@ pub fn run() {
             notices::notices_copy_code,
             backup::backup_save,
             backup::backup_open,
+            backup::backup_latest,
             portable::portable_info,
             portable::portable_check,
             portable::portable_install,

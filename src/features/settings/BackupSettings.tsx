@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeCustomProviders } from "../usage/custom/model";
 import { collectBackup, readBackup, scheduleRestore, type Backup, type BackupError } from "../../lib/backup";
 import { restored as lastRestore } from "./window/shared";
 import { holdOpen } from "../../notch/useNotchState";
 import { isNative } from "../../platform/native";
-import { backupFiles, customUsage, revealFile, updater } from "../../platform/services";
+import { backupFiles, customUsage, revealFile, updater, type LatestBackup } from "../../platform/services";
 import { Button, Group, Row } from "../../ui/controls";
 import { locale, t } from "../../i18n";
 
@@ -44,6 +44,16 @@ export function BackupSettings() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState<Backup | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  // The newest backup in the folder, from before this start too; null without one, undefined while unknown or unreadable.
+  const [latest, setLatest] = useState<LatestBackup | null | undefined>(undefined);
+  const lookup = useRef(0);
+  const findLatest = useCallback(async () => {
+    const id = ++lookup.current;
+    const found = await backupFiles.latest().catch(() => undefined);
+    // A slow lookup from before a save must not bring the older backup back.
+    if (id === lookup.current) setLatest(found);
+  }, []);
+  useEffect(() => void findLatest(), [findLatest]);
   // Files and a restart: nothing the browser demo can do.
   if (!isNative) return null;
 
@@ -52,6 +62,7 @@ export function BackupSettings() {
     setSaveError(null);
     try {
       setSaved(await backupFiles.save(await currentData(), false));
+      void findLatest();
     } catch (e) {
       setSaved(null);
       setSaveError(fileError(e));
@@ -104,7 +115,17 @@ export function BackupSettings() {
     }
   };
 
+  // A file deleted or moved since: look again.
+  const reveal = (path: string) =>
+    void revealFile(path).catch(() => {
+      setSaved(null);
+      return findLatest();
+    });
+
   const savedHint = saved ? t("Gespeichert als {name}", { name: saved.split(/[\\/]/).pop() ?? saved }) : null;
+  const latestDate = latest && when(latest.made);
+  const latestHint = latestDate ? t("Latest backup: {date}", { date: latestDate }) : latest === null ? t("No backup yet") : null;
+  const toShow = saved ?? latest?.path;
   const restored = restoreResult && "restored" in restoreResult ? when(restoreResult.restored.created) : undefined;
   const restoredHint =
     restoreResult === null
@@ -124,12 +145,17 @@ export function BackupSettings() {
           saveError ? (
             <span className="text-orange">{saveError}</span>
           ) : (
-            (savedHint ?? t("Einstellungen, Notizen, To-dos und die Daten der Tools als Datei in Dokumente › Ridge › Backups. Schlüssel und Passwörter sind nicht dabei"))
+            (savedHint ?? (
+              <>
+                {t("Einstellungen, Notizen, To-dos und die Daten der Tools als Datei in Dokumente › Ridge › Backups. Schlüssel und Passwörter sind nicht dabei")}
+                {latestHint && <div>{latestHint}</div>}
+              </>
+            ))
           )
         }
       >
         <div className="flex shrink-0 items-center gap-1.5">
-          {saved && <Button onClick={() => void revealFile(saved).catch(() => {})}>{t("Im Ordner zeigen")}</Button>}
+          {toShow && <Button onClick={() => reveal(toShow)}>{t("Im Ordner zeigen")}</Button>}
           <Button disabled={busy} onClick={() => void save()}>
             {t("Erstellen")}
           </Button>
