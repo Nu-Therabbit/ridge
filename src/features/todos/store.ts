@@ -1,8 +1,8 @@
 import { createStore } from "../../lib/store";
 import { alarmRinging, playAlarm } from "../../lib/sound";
 import { settings } from "../../settings/store";
-import { DEFAULT_PROJECT, completeNextTask, migrate, type Task, type TodoState } from "./model";
-import { MAX_WAIT_MS, dueReminders, nextAlert, snoozeAt, wait } from "./schedule";
+import { DEFAULT_PROJECT, complete, completeNextTask, migrate, reopen, withDue, withRepeat, type Task, type TodoState } from "./model";
+import { MAX_WAIT_MS, dueReminders, nextAlert, snoozeAt, wait, type Repeat } from "./schedule";
 
 const KEY = "notch:todo-projects";
 /** The flat list of Ridge 0.2 and earlier. Read once to migrate, never written or deleted, so an older version still finds it. */
@@ -24,8 +24,13 @@ todos.set((s) => migrate(hadState ? s : null, hadState ? null : readRaw(LEGACY_K
 /** Tasks whose reminder rings now, oldest first. Set by the scheduler, empty while the To-do tool is off. */
 export const dueTasks = createStore<Task[]>([]);
 
-const patchTask = (id: string, p: Partial<Task> | ((t: Task) => Partial<Task>)) =>
-  todos.set((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...(typeof p === "function" ? p(t) : p) } : t)) }));
+const setTasks = (f: (tasks: Task[], s: TodoState) => Task[]) =>
+  todos.set((s) => {
+    const tasks = f(s.tasks, s);
+    return tasks === s.tasks ? s : { ...s, tasks };
+  });
+const changeTask = (id: string, f: (t: Task) => Task) => setTasks((tasks) => tasks.map((t) => (t.id === id ? f(t) : t)));
+const patchTask = (id: string, p: Partial<Task>) => changeTask(id, (t) => ({ ...t, ...p }));
 
 export const todoActions = {
   add(text: string, due: number | null = null) {
@@ -37,16 +42,13 @@ export const todoActions = {
   },
   patch: (id: string, p: Partial<Pick<Task, "text" | "starred" | "color">>) => patchTask(id, p),
   remove: (id: string) => todos.set((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) })),
-  /** A new due time also re-arms the reminder; null removes both. */
-  setDue: (id: string, due: number | null) => patchTask(id, { due, alertAt: due }),
-  toggleDone: (id: string) =>
-    patchTask(id, (t) => (t.done ? { done: false, doneAt: null, alertAt: t.due !== null && t.due > Date.now() ? t.due : null } : { done: true, doneAt: Date.now(), alertAt: null })),
-  done: (id: string) => patchTask(id, { done: true, doneAt: Date.now(), alertAt: null }),
-  doneNext: () =>
-    todos.set((s) => {
-      const tasks = completeNextTask(s.tasks, s.active, Date.now());
-      return tasks === s.tasks ? s : { ...s, tasks };
-    }),
+  /** A new due time also re-arms the reminder and restarts a repeat; null removes all three. */
+  setDue: (id: string, due: number | null) => changeTask(id, (t) => withDue(t, due)),
+  /** How often it comes back, null = once. The due time and the reminder stay. */
+  setRepeat: (id: string, every: Repeat | null) => changeTask(id, (t) => withRepeat(t, every)),
+  toggleDone: (id: string) => setTasks((tasks) => (tasks.find((t) => t.id === id)?.done ? reopen : complete)(tasks, id, Date.now())),
+  done: (id: string) => setTasks((tasks) => complete(tasks, id, Date.now())),
+  doneNext: () => setTasks((tasks, s) => completeNextTask(tasks, s.active, Date.now())),
   snooze: (id: string) => patchTask(id, { alertAt: snoozeAt(Date.now()) }),
   clearDone: (projectId: string) => todos.set((s) => ({ ...s, tasks: s.tasks.filter((t) => !(t.projectId === projectId && t.done)) })),
 
