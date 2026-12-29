@@ -30,11 +30,12 @@ export const breaksConfig = createStore<BreaksConfig>(BREAKS_DEFAULTS, { persist
 // A broken or foreign entry becomes the defaults rather than NaN intervals.
 breaksConfig.set((s) => normalizeBreaks(s));
 
+const PAUSE_KEY = "breaks-pause";
 /**
  * The pause of the reminders as it was saved, under a key of its own so the break settings keep their form. It may have ended or be
  * broken: activePause says whether it holds. Any window may set it; the notch's poll follows.
  */
-export const breaksPause = createStore<BreaksPause>(null, { persist: "breaks-pause" });
+export const breaksPause = createStore<BreaksPause>(null, { persist: PAUSE_KEY });
 
 /** The break on the closed notch now (NoticeLayer), null between breaks. */
 export const breakShown = createStore<ShownBreak | null>(null);
@@ -111,9 +112,21 @@ function step(idle: number | null, cfg: BreaksConfig) {
   dropPause(now);
 }
 
-/** Forgets a saved pause that no longer holds: one that ends too late to count today would hold again on a later day. */
+/**
+ * Forgets a saved pause that no longer holds: one that ends too late to count today would hold again on a later day. A new one that
+ * another window saved, whose storage event has yet to come, is taken over instead of being written over.
+ */
 function dropPause(now: number) {
-  if (breaksPause.get() !== null && !activePause(breaksPause.get(), now)) breaksPause.set(null);
+  if (breaksPause.get() !== null && !activePause(breaksPause.get(), now)) breaksPause.set(activePause(storedPause(), now));
+}
+
+/** The pause in the storage now, which can be newer than breaksPause; null when it cannot be read. */
+function storedPause(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(`notch:${PAUSE_KEY}`) ?? "null");
+  } catch {
+    return null;
+  }
 }
 
 /** One step: `ask` = read the idle time too (the poll); the timeout at the end of a break does not. */

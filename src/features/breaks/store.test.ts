@@ -60,6 +60,7 @@ async function open(at = START): Promise<Breaks> {
   mock.timers.reset();
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: at });
   Object.assign(globalThis, { window: globalThis });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => disk.get(k) ?? null } });
   page = new EventTarget();
   const app = (await import(`${STORE}?${loads++}`)) as Breaks;
   app.startBreaks();
@@ -83,8 +84,10 @@ async function pass(app: Breaks, ms: number): Promise<{ card: ShownBreak; at: nu
 /** Another window saves a pause (null ends it). */
 function otherWindow(pause: { until: number } | null) {
   disk.set(PAUSE, JSON.stringify(pause));
-  page.dispatchEvent(Object.assign(new Event("storage"), { key: PAUSE }));
+  hear();
 }
+/** The storage event of another window's write reaches this one. */
+const hear = () => page.dispatchEvent(Object.assign(new Event("storage"), { key: PAUSE }));
 
 const fresh = () => {
   disk = new Map([["notch:breaks", SAVED]]);
@@ -171,6 +174,23 @@ test("a saved pause that did not hold once does not come back when a later day's
     const at = (await pass(await open(later), 21 * MIN))?.at;
     assert.equal(at, later + 20 * MIN, `reminders ${on ? "on" : "off"} at first`);
   }
+});
+
+test("clearing a pause that ended keeps a new one another window saved, though its storage event comes late", async () => {
+  fresh();
+  const app = await open();
+  otherWindow({ until: START + 30 * MIN });
+  await pass(app, 30 * MIN - SEC);
+  // Saved just before the end; the poll at the end runs before the event arrives.
+  const until = START + 90 * MIN;
+  disk.set(PAUSE, JSON.stringify({ until }));
+  await pass(app, 25 * MIN);
+  assert.deepEqual(JSON.parse(disk.get(PAUSE)!), { until });
+  assert.deepEqual(app.breaksPause.get(), { until });
+  hear();
+  const next = await pass(app, 57 * MIN);
+  assert.ok(next && next.at >= until + 20 * MIN && next.at <= until + 20 * MIN + 15 * SEC);
+  assert.equal(JSON.parse(disk.get(PAUSE)!), null, "the new one is cleared at its own end");
 });
 
 test("a choice is saved under a key of its own, and ending it saves none; the saved break settings stay as they were", async () => {

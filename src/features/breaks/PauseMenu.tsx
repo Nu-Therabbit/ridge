@@ -9,8 +9,9 @@ import { breaksActions, breaksConfig, breaksPause } from "./store";
 /** The pause that holds now, null once it ends: while one holds the view looks again every second. */
 function usePause(): BreaksPause {
   const saved = breaksPause.use();
-  useSecondTick(activePause(saved, Date.now()) !== null);
-  return activePause(saved, Date.now());
+  const pause = activePause(saved, Date.now());
+  useSecondTick(pause !== null);
+  return pause;
 }
 
 const CHOICES: PauseChoice[] = [...PAUSE_MINUTES, "tomorrow"];
