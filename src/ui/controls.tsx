@@ -634,6 +634,8 @@ export function Select<T extends string>(props: {
     const maxY =
       Math.min(bounds?.bottom ?? window.innerHeight, window.innerHeight) -
       MENU_EDGE;
+    const minX = (bounds?.left ?? 0) + MENU_EDGE;
+    const maxX = Math.min(bounds?.right ?? window.innerWidth, window.innerWidth) - MENU_EDGE;
     const wanted = Math.min(props.menuMax ?? MENU_MAX, props.options.length * MENU_ROW + 8);
     const below = maxY - trigger.bottom - MENU_GAP;
     const above = trigger.top - minY - MENU_GAP;
@@ -644,7 +646,7 @@ export function Select<T extends string>(props: {
     const z = (ref.current as { currentCSSZoom?: number } | null)?.currentCSSZoom ?? 1;
     const width = props.trigger?.menuWidth ? props.trigger.menuWidth * z : trigger.width;
     setPos({
-      left: Math.max(MENU_EDGE, Math.min(trigger.left, window.innerWidth - MENU_EDGE - width)) / z,
+      left: Math.max(minX, Math.min(trigger.left, maxX - width)) / z,
       width: width / z,
       up,
       zoom: z,

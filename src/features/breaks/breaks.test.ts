@@ -6,6 +6,7 @@ import {
   MICRO_SEC,
   SLEEP_GAP_MS,
   SNOOZE_MIN,
+  activePause,
   advance,
   canStart,
   dueKind,
@@ -13,6 +14,7 @@ import {
   fresh,
   fullscreenHolds,
   normalizeBreaks,
+  pauseEnd,
   secondsLeft,
   skip,
   snooze,
@@ -295,6 +297,121 @@ test("a fullscreen app holds breaks back unless they may show over it; a window 
   // The line has no room for the card, and a rule that hides the notch over an app that is not fullscreen still holds.
   assert.equal(fullscreenHolds(true, true, "line"), true);
   assert.equal(fullscreenHolds(true, false, "hide"), true);
+});
+
+/** Runs `check` in a time zone, whatever the machine's own. */
+function inZone(zone: string, check: () => void) {
+  const own = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (own === undefined) delete process.env.TZ;
+    else process.env.TZ = own;
+  }
+}
+
+test("a timed pause ends exactly that long after it was chosen", () => {
+  const now = Date.UTC(2026, 11, 30, 12, 34, 56);
+  assert.equal(pauseEnd(30, now), now + 30 * MIN);
+  assert.equal(pauseEnd(60, now), now + 60 * MIN);
+  assert.equal(pauseEnd(120, now), now + 120 * MIN);
+});
+
+test("a pause until tomorrow ends at the next 06:00", () => {
+  const ends = (d: number, h: number, m: number) => {
+    const end = new Date(pauseEnd("tomorrow", new Date(2026, 11, d, h, m).getTime()));
+    return [end.getMonth(), end.getDate(), end.getHours(), end.getMinutes(), end.getSeconds()];
+  };
+  assert.deepEqual(ends(29, 14, 0), [11, 30, 6, 0, 0]);
+  assert.deepEqual(ends(29, 23, 50), [11, 30, 6, 0, 0]);
+  assert.deepEqual(ends(30, 1, 0), [11, 30, 6, 0, 0]); // past midnight: the coming morning, not the one after
+  assert.deepEqual(ends(30, 5, 59), [11, 30, 6, 0, 0]);
+  assert.deepEqual(ends(30, 6, 0), [11, 31, 6, 0, 0]);
+  assert.deepEqual(ends(31, 14, 0), [0, 1, 6, 0, 0]);
+});
+
+test("a pause until tomorrow ends at 06:00 on the clock when the clocks change that night", () => {
+  inZone("Europe/Berlin", () => {
+    // Forward on 28 March 2027 (the night is an hour shorter), back on 31 October 2027 (an hour longer).
+    assert.equal(pauseEnd("tomorrow", Date.UTC(2027, 2, 27, 22, 50)), Date.UTC(2027, 2, 28, 4, 0));
+    assert.equal(pauseEnd("tomorrow", Date.UTC(2027, 9, 30, 21, 50)), Date.UTC(2027, 9, 31, 5, 0));
+  });
+});
+
+test("a saved pause holds until its end time and not at it", () => {
+  const now = new Date(2026, 11, 30, 14, 0).getTime();
+  const until = now + 30 * MIN;
+  assert.deepEqual(activePause({ until }, now), { until });
+  assert.deepEqual(activePause({ until }, until - 1), { until });
+  assert.equal(activePause({ until }, until), null);
+  assert.equal(activePause({ until }, until + 60 * MIN), null); // it ended while Ridge was closed
+});
+
+test("a saved pause that is broken or ends later than any choice allows is no pause", () => {
+  const afternoon = new Date(2026, 11, 30, 14, 0).getTime();
+  for (const broken of [null, undefined, "x", 5, [], {}, { until: null }, { until: String(afternoon + MIN) }, { until: Number.NaN }, { until: Infinity }]) {
+    assert.equal(activePause(broken, afternoon), null);
+  }
+  // In the afternoon until tomorrow is the longest choice, at 05:00 two hours are.
+  const tomorrow = new Date(2026, 11, 31, 6, 0).getTime();
+  assert.deepEqual(activePause({ until: tomorrow }, afternoon), { until: tomorrow });
+  assert.equal(activePause({ until: tomorrow + 1 }, afternoon), null);
+  const early = new Date(2026, 11, 30, 5, 0).getTime();
+  assert.deepEqual(activePause({ until: early + 120 * MIN }, early), { until: early + 120 * MIN });
+  assert.equal(activePause({ until: early + 120 * MIN + 1 }, early), null);
+});
+
+/** The poll with a pause: `advance` is told of it while it holds, then a due break starts. */
+function runPaused(s: BreakState, from: number, to: number, until: number, step = 15 * SEC): BreakState {
+  for (let t = from; t <= to; t += step) s = start(advance(s, t, 0, on, t < until ? { until } : null), t, on, false);
+  return s;
+}
+
+test("no break starts during a pause, however much work adds up", () => {
+  const until = 10 * MIN + 120 * MIN;
+  let s = run(fresh(), 0, 10 * MIN);
+  for (let t = 10 * MIN; t < until; t += 15 * SEC) {
+    s = runPaused(s, t, t, until);
+    assert.equal(s.shown, null);
+    assert.equal(dueKind(s, on), null);
+  }
+});
+
+test("a pause takes the break on screen away, and a snoozed one with it", () => {
+  const shown = run(fresh(), 0, 20 * MIN);
+  assert.ok(shown.shown);
+  const now = 20 * MIN + 5 * SEC;
+  assert.equal(advance(shown, now, null, on, { until: now + 30 * MIN }).shown, null);
+  assert.equal(advance(snooze(shown, now), now, null, on, { until: now + 30 * MIN }).snoozed, null);
+});
+
+test("after a pause both counts start over: the first break comes a full interval after its end, not sooner", () => {
+  // It ends between two polls, five seconds after one.
+  const until = 85 * MIN + 5 * SEC;
+  let s = run(fresh(), 0, 55 * MIN, { blocked: true }); // an eye break is due, the long one nearly
+  s = runPaused(s, 55 * MIN + 15 * SEC, 105 * MIN, until);
+  assert.equal(s.shown, null);
+  s = runPaused(s, 105 * MIN + 15 * SEC, 105 * MIN + 15 * SEC, until);
+  assert.equal(s.shown?.kind, "micro"); // the long count began again too
+  assert.equal(s.shown?.startedAt, 105 * MIN + 15 * SEC); // the first poll past the 20 minutes
+  assert.equal(s.sinceLong, 20 * MIN + 10 * SEC);
+});
+
+test("a pause ended early starts the counts over from then", () => {
+  let s = run(fresh(), 0, 15 * MIN);
+  s = runPaused(s, 15 * MIN, 30 * MIN, 135 * MIN);
+  s = run(s, 30 * MIN + 15 * SEC, 50 * MIN);
+  assert.equal(s.shown, null);
+  s = run(s, 50 * MIN + 15 * SEC, 50 * MIN + 15 * SEC);
+  assert.equal(s.shown?.kind, "micro");
+});
+
+test("a pause keeps the turn of the long break's suggestion", () => {
+  const s = { ...fresh(3), sinceBreak: 5 * MIN };
+  const paused = advance(s, MIN, 0, on, { until: 31 * MIN });
+  assert.equal(paused.longs, 3);
+  assert.equal(paused.sinceBreak, 0);
 });
 
 test("the countdown rounds up and reads as minutes and seconds", () => {

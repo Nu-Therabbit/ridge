@@ -15,7 +15,10 @@ import { asks } from "../notices/store";
 import { calendarDue } from "../calendar/store";
 import { dueTasks } from "../todos/store";
 import { reveal } from "../../notch/revealer";
-import { BREAKS_DEFAULTS, advance, canStart, fresh, fullscreenHolds, normalizeBreaks, skip, snooze, start, suspend, type BreakState, type BreaksConfig, type ShownBreak } from "./breaks";
+import {
+  BREAKS_DEFAULTS, activePause, advance, canStart, fresh, fullscreenHolds, normalizeBreaks, pauseEnd, skip, snooze, start, suspend,
+  type BreakState, type BreaksConfig, type BreaksPause, type PauseChoice, type ShownBreak,
+} from "./breaks";
 import { idleSeconds } from "./idle";
 
 /*
@@ -26,6 +29,13 @@ import { idleSeconds } from "./idle";
 export const breaksConfig = createStore<BreaksConfig>(BREAKS_DEFAULTS, { persist: "breaks" });
 // A broken or foreign entry becomes the defaults rather than NaN intervals.
 breaksConfig.set((s) => normalizeBreaks(s));
+
+const PAUSE_KEY = "breaks-pause";
+/**
+ * The pause of the reminders as it was saved, under a key of its own so the break settings keep their form. It may have ended or be
+ * broken: activePause says whether it holds. Any window may set it; the notch's poll follows.
+ */
+export const breaksPause = createStore<BreaksPause>(null, { persist: PAUSE_KEY });
 
 /** The break on the closed notch now (NoticeLayer), null between breaks. */
 export const breakShown = createStore<ShownBreak | null>(null);
@@ -95,13 +105,37 @@ async function dnd(): Promise<boolean> {
   return on;
 }
 
+/** Moves the counts and the card to now, with the pause that holds now. */
+function step(idle: number | null, cfg: BreaksConfig) {
+  const now = Date.now();
+  apply(advance(state, now, idle, cfg, activePause(breaksPause.get(), now)));
+  dropPause(now);
+}
+
+/**
+ * Forgets a saved pause that no longer holds: one that ends too late to count today would hold again on a later day. A new one that
+ * another window saved, whose storage event has yet to come, is taken over instead of being written over.
+ */
+function dropPause(now: number) {
+  if (breaksPause.get() !== null && !activePause(breaksPause.get(), now)) breaksPause.set(activePause(storedPause(), now));
+}
+
+/** The pause in the storage now, which can be newer than breaksPause; null when it cannot be read. */
+function storedPause(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(`notch:${PAUSE_KEY}`) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
 /** One step: `ask` = read the idle time too (the poll); the timeout at the end of a break does not. */
 async function tick(ask: boolean) {
   if (!breaksConfig.get().on) return;
   const idle = ask ? await idleSeconds() : null;
   const cfg = breaksConfig.get();
   if (!cfg.on) return; // switched off while the idle time was being read
-  apply(advance(state, Date.now(), idle, cfg));
+  step(idle, cfg);
   if (held()) return apply(suspend(state));
   if (!canStart(state, Date.now(), cfg)) return;
   const away = await dnd();
@@ -126,17 +160,25 @@ export const breaksActions = {
   skip: () => apply(skip(state)),
   snooze: () => apply(snooze(state, Date.now())),
   setConfig: (patch: Partial<BreaksConfig>) => breaksConfig.set((cur) => normalizeBreaks({ ...cur, ...patch })),
+  pause: (choice: PauseChoice) => breaksPause.set({ until: pauseEnd(choice, Date.now()) }),
+  resume: () => breaksPause.set(null),
 };
 
 const cycleKey = (c: BreaksConfig) => `${c.on}|${c.microEveryMin}|${c.longEveryMin}|${c.longMin}`;
 
 export function startBreaks() {
+  dropPause(Date.now());
   let key = cycleKey(breaksConfig.get());
   breaksConfig.subscribe(() => {
     const next = cycleKey(breaksConfig.get());
     if (next === key) return;
     key = next;
     configure();
+  });
+  // At once, not at the next poll: a card on screen goes as a pause starts, and one ended early counts from that moment.
+  breaksPause.subscribe(() => {
+    const cfg = breaksConfig.get();
+    if (cfg.on) step(null, cfg);
   });
   // A presentation, a full-screen app or a notice that covers it starting while a break shows takes it off the screen at once; it
   // comes back (next poll) when that ends. Do Not Disturb is only read when a break is about to start, not watched.

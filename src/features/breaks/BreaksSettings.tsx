@@ -1,5 +1,6 @@
 import { Group, Row, Segmented, Switch } from "../../ui/controls";
 import { t } from "../../i18n";
+import { PauseSelect } from "./PauseMenu";
 import { breaksActions, breaksConfig } from "./store";
 
 const MICRO = [10, 15, 20, 30];
@@ -18,6 +19,9 @@ export function BreaksSettings() {
     <Group id="settings-breaks" title={t("Pausen")}>
       <Row icon="coffee" label={t("Pausen-Erinnerungen")} hint={t("Eine Karte in der geschlossenen Notch, still bei Präsentationen, Vollbild und Bitte nicht stören")}>
         <Switch label={t("Pausen-Erinnerungen")} checked={c.on} onChange={(on) => set({ on })} />
+      </Row>
+      <Row icon="notifications_off" label={t("Pause reminders")} hint={t("They come back by themselves, a full interval after the pause")}>
+        <PauseSelect />
       </Row>
       <Row icon="fullscreen" label={t("Auch im Vollbild")} hint={t("Die Notch erscheint für die Pause über Vollbild-Apps; Bitte nicht stören hält sie dort nicht zurück")}>
         <Switch label={t("Auch im Vollbild")} checked={c.fullscreen} onChange={(fullscreen) => set({ fullscreen })} />
