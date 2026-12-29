@@ -87,9 +87,13 @@ function done(s: BreakState): BreakState {
 /**
  * One tick: adds the time since the last one to the work counters, ends a break whose time is up, and starts over when the user
  * was away. `idleSec` is the time since the last input, null when it is unknown (a tick that did not ask). Starts no break: see `start`.
+ * While a pause holds (`pause`, from `activePause`) nothing shows and nothing adds up.
  */
-export function advance(s: BreakState, now: number, idleSec: number | null, cfg: BreaksConfig): BreakState {
+export function advance(s: BreakState, now: number, idleSec: number | null, cfg: BreaksConfig, pause: BreaksPause = null): BreakState {
   if (!cfg.on) return fresh(s.longs);
+  // The next tick counts from the pause's end, not from this one: the first break is a full interval after it. Ended early, that
+  // tick finds a negative gap, adds nothing and counts from itself.
+  if (pause) return { ...fresh(s.longs), last: pause.until };
   const gap = s.last === null ? 0 : now - s.last;
   // Slept or away: that was a break. Nothing is added, and the reminders that piled up do not all come at once.
   if (gap > SLEEP_GAP_MS || (idleSec !== null && idleSec >= IDLE_BREAK_SEC)) return { ...fresh(s.longs), last: now };
@@ -128,6 +132,36 @@ export const snooze = (s: BreakState, now: number): BreakState => (s.shown ? { .
 
 /** Something now holds the break back (a presentation began): it goes off the screen but stays due, and shows when that ends. */
 export const suspend = (s: BreakState): BreakState => (s.shown ? { ...s, shown: null } : s);
+
+/** The timed pauses in minutes; "tomorrow" lasts until PAUSE_ENDS_HOUR. */
+export const PAUSE_MINUTES = [30, 60, 120] as const;
+/** "Until tomorrow" ends at the next time the clock shows this hour, so work past midnight stays quiet. */
+export const PAUSE_ENDS_HOUR = 6;
+
+export type PauseChoice = (typeof PAUSE_MINUTES)[number] | "tomorrow";
+
+/** When a pause chosen at `now` ends (clock ms). */
+export function pauseEnd(choice: PauseChoice, now: number): number {
+  if (choice !== "tomorrow") return now + choice * 60_000;
+  const end = new Date(now);
+  end.setHours(PAUSE_ENDS_HOUR, 0, 0, 0);
+  if (end.getTime() <= now) end.setDate(end.getDate() + 1);
+  return end.getTime();
+}
+
+/** A pause of the reminders; null without one. */
+export type BreaksPause = { until: number } | null;
+
+/**
+ * A saved pause (or anything else) → the pause that holds at `now`. One that ends later than any choice made now could (a broken
+ * entry, a clock set back) counts as none, so the reminders never stay silent for good.
+ */
+export function activePause(saved: unknown, now: number): BreaksPause {
+  const until = typeof saved === "object" && saved !== null ? (saved as { until?: unknown }).until : null;
+  if (typeof until !== "number" || !(until > now)) return null;
+  const latest = Math.max(pauseEnd("tomorrow", now), ...PAUSE_MINUTES.map((m) => pauseEnd(m, now)));
+  return until <= latest ? { until } : null;
+}
 
 /** Whole seconds left, rounded up so the card never shows 0:00 while it still runs. */
 export const secondsLeft = (endsAt: number, now: number) => Math.max(0, Math.ceil((endsAt - now) / 1000));

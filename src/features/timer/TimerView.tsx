@@ -25,6 +25,8 @@ import { durationText, parseDuration, wheelStep } from "./duration";
 import { MAX_LAPS, elapsedOf, elapsedText, idle, lapText, splits, swPhase } from "./stopwatch";
 import { detached, toggleDetached } from "./detach";
 import { SET_SIZE, doneIn } from "./longBreak";
+import { PauseButton } from "../breaks/PauseMenu";
+import { breaksConfig } from "../breaks/store";
 import { settings } from "../../settings/store";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { isNative } from "../../platform/native";
@@ -79,14 +81,16 @@ function pickTab(m: TimerMode | "stopwatch") {
   if (m !== "stopwatch" && m !== s.mode) timerActions.select(m, remembered(s, m)[0] ?? presets[m][m === "focus" ? 1 : 0]);
 }
 
-/** Mutes the focus sound for now, and pops the timer into its own small always-on-top window, or takes it back. */
+/** Pauses the break reminders while they are on, mutes the focus sound for now, and pops the timer into its own small always-on-top window, or takes it back. */
 function TimerHeader() {
   const open = detached.use();
   const sound = settings.use().timer.focusSound;
   const muted = focusMuted.use();
-  if (!detachable && sound === "off") return null;
+  const breaks = breaksConfig.use().on;
+  if (!detachable && sound === "off" && !breaks) return null;
   return (
     <HeaderActions>
+      <PauseButton />
       {sound !== "off" && (
         <HeaderButton label={muted ? t("Fokus-Klang einschalten") : t("Fokus-Klang stummschalten")} onClick={() => setFocusMuted(!muted)}>
           {muted ? <SpeakerSimpleSlash size={14} weight="bold" /> : <SpeakerSimpleHigh size={14} weight="bold" />}
