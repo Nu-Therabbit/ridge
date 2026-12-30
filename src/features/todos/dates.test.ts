@@ -771,9 +771,67 @@ test("the time of a date with a month name that is not proposed is not taken for
   none(["party 14 feb 2025 at Marco's 20:00", "party 31 apr (20:00)", "party 28 oct with Marco 8pm"]);
 });
 
+test("more ways to write a date that is not read", () => {
+  none([
+    // "ore" in front of a number is a time, not an amount of hours.
+    "party 14/02 ore 20:00",
+    "festa 14.02.27 ore 20",
+    "festa il 14 ore 20",
+    "festa il 14, ore 20",
+    "festa l'8 ore 20",
+    "festa ven 14 ore 20:30",
+    "festa venerdì 14 ore 20",
+    "festa il 14 h 20:00",
+    // A word after the day.
+    "festa sabato 14 cena alle 20",
+    "festa sab 14 cena alle 20",
+    "party friday 14 dinner 8pm",
+    "festa venerdì 6 cena alle 20",
+    "party on the 14 dinner with Marco 8pm",
+    "il 14 mi vedo con Marco alle 20",
+    "il 14 l'aperitivo alle 20",
+    "on the 14th birthday party at 8pm",
+    "14/02 birthday party 8pm",
+    // Spaces and points.
+    "party 14 02 at 8pm",
+    "party 14 02 20:00",
+    "party 14 12 20:00",
+    "party 14 - 02 at 8pm",
+    "party 14 02 27 20:00",
+    "party 14. 2. 20:00",
+    "festa ven. 14 alle 20",
+    "party feb. 14 20:00",
+    // Other words for it.
+    "festa l'anno prossimo alle 20",
+    "festa il mese dopo alle 20",
+    "party the following week at 8pm",
+    "party on the first at 8pm",
+    "festa fine mese prossimo",
+    "festa alla fine del mese prossimo alle 20",
+  ]);
+});
+
+test("a weekday and a calendar date are one phrase with their time", () => {
+  const want = at(2026, 12, 4, 20);
+  for (const s of ["party friday at 8pm 4 dec", "party 8pm friday 4 dec", "party friday 4 dec 8pm", "party venerdì alle 20, 4 dicembre"]) {
+    const r = parseDate(s, NOW);
+    assert.equal(r?.due, want, `${s}: got ${fmt(r?.due)}`);
+    assert.equal(r?.title, "party", s);
+  }
+  // Two things to do: the first date counts.
+  assert.equal(due("call mum friday 5pm, 10 nov pay rent"), at(2026, 11, 6, 17));
+  none(["party friday 14 feb 2025 8pm"]);
+});
+
 test("numbers that are not dates leave the time alone", () => {
   const five = at(2026, 11, 4, 17);
   table([
+    ["version 2.1 at 5pm", five],
+    ["read pages 10-12 at 5pm", five],
+    ["sconto del 10 per cento alle 17", five],
+    ["1st draft at 5pm", five],
+    ["run 1/2 hour at 5pm", five],
+    ["friday 3 calls", at(2026, 11, 6, 9)],
     ["version 1.30 at 5pm", five],
     ["update 192.168.1.10 at 5pm", five],
     ["pay 12.50 at 5pm", five],
@@ -798,7 +856,7 @@ test("numbers that are not dates leave the time alone", () => {
 });
 
 test("long and odd input does not hang or throw", () => {
-  for (const s of ["1/", "14 ", "1 / ", "il ", "next "]) assert.doesNotThrow(() => parseDate(`${s.repeat(10_000)}friday 8pm`, NOW));
+  for (const s of ["1/", "14 ", "1 / ", "il ", "next ", "friday 14/02 8pm ", "next week friday 8pm "]) assert.doesNotThrow(() => parseDate(`${s.repeat(10_000)}friday 8pm`, NOW));
   const long = "word ".repeat(20_000);
   assert.equal(parseDate(long, NOW), null);
   assert.equal(parseDate(`${long}tomorrow`, NOW)?.due, at(2026, 11, 5, 9));
