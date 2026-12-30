@@ -887,6 +887,62 @@ test("a text with primo or first next to a month name has no due time", () => {
   ]);
 });
 
+test("a price or a version with a number like a year is not a date", () => {
+  const five = at(2026, 11, 4, 17);
+  table([
+    ["pay €2050.10 at 5pm", five],
+    ["pay $2026.12 5pm", five],
+    ["pay ฿ 2026.12 17:00", five],
+    ["pay 2050.10 euro at 5pm", five],
+    ["pay 2050.10€ 17:00", five],
+    ["pay EUR 2050.10 at 5pm", five],
+    ["pay $12.2026 at 5pm", five],
+    ["pay ¥20261230 at 5pm", five],
+    ["order 2026.5 kg at 5pm", five],
+    ["install version 2026.1 at 5pm", five],
+    ["install version 2026.1 5pm", five],
+    ["install version 2026.12.3 at 5pm", five],
+    ["install version 10.2.2026 at 5pm", five],
+    ["install version: 2026.1 at 5pm", five],
+    ["install v2026.1 at 5pm", five],
+    ["install ver. 2026.1 at 5pm", five],
+    ["installa versione 2026.1 alle 17", five],
+    ["use API version 2026-12-03 at 5pm", five],
+    ["test release 2026.2 at 5pm", five],
+    ["read pages 2010-12 at 5pm", five],
+    ["pay €2050.10 friday 5pm", at(2026, 11, 6, 17)],
+  ]);
+  // Still dates.
+  none([
+    "release 2027-02-14 8pm",
+    "release 14.02.2027 20:00",
+    "new version 14/02/2027 20:00",
+    "new version 14.02.2027 20:00",
+    "pay €2050.10 14/02/2027 20:00",
+    "pay 100€ 02.2027 20:00",
+    "dinner 02.2027 €50 20:00",
+    "pay €50 14.02.2027 20:00",
+    "party 14.02.2027 day trip 8am",
+    "party 2027.02 day trip 8am",
+    "party 02.2027 20:00",
+  ]);
+});
+
+test("a past date of another task after a comma leaves the first reminder alone", () => {
+  const fri = at(2026, 11, 6, 17);
+  table([
+    ["call mum friday 5pm, 28 oct report", fri],
+    ["call mum friday 5pm, 2 dec 2025 report", fri],
+    ["call mum 5pm friday, 28 oct report", fri],
+    ["call mum friday 5pm, 28 oct: report", fri],
+    ["call mum friday 5pm, 31 apr report", fri],
+    ["chiama venerdì alle 17, 28 ottobre fattura", fri],
+    ["call mum friday, 28 oct report", at(2026, 11, 6, 9)],
+  ]);
+  // One date, and it is past.
+  none(["party friday 28 oct 8pm", "party friday, 28 oct 8pm", "party friday 8pm, 28 oct", "notes friday, 30 oct meeting"]);
+});
+
 test("short Italian months in front of a word", () => {
   none(["14 ago cena alle 20", "14 set dentista alle 15", "dentista 14 set presso ASL alle 9", "14 sett alle 20", "14set alle 20", "14ago alle 20"]);
   table([

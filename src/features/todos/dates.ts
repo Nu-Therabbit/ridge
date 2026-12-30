@@ -292,9 +292,17 @@ function readTime(ts: Tok[], i: number, free: boolean): Hit<TimeSpec> | null {
 
 interface Phrase { date: DateSpec | null; time: TimeSpec | null; to: number }
 
+/** The weekday of a calendar date that is past, without a year the last time it came. Null when it does not exist. */
+function pastWeekday(c: { d: number; mo: number; y?: number }, now: number): number | null {
+  const y = new Date(now).getFullYear();
+  const t = c.y ? atDate(c.y, c.mo, c.d, 0, 0) : [y, y - 1].map((x) => atDate(x, c.mo, c.d, 0, 0)).find((x) => x !== null && x <= now);
+  return t == null ? null : new Date(t).getDay();
+}
+
 /**
  * "friday 4 dec", "friday at 8pm, 4 dec": the calendar date counts. After a comma it can be another task's date: when it is
- * not that weekday, or when the weekday has its time and more text follows ("friday 5pm, 4 dec dentist").
+ * not that weekday, or when the weekday has its time and more text follows ("friday 5pm, 4 dec dentist"). A past date is
+ * another task's only with more text after it, and without a time not when it was that weekday ("friday, 30 oct meeting").
  */
 function withCalendar(ts: Tok[], p: Phrase, now: number): Phrase {
   if (p.date?.k !== "wd") return p;
@@ -304,6 +312,7 @@ function withCalendar(ts: Tok[], p: Phrase, now: number): Phrase {
   const time = p.time ?? t?.v ?? null;
   const due = resolve(c.v, time, now);
   if (due !== null && ts[p.to].comma && (new Date(due).getDay() !== p.date.wd || (p.time && !clauseEnd(ts, c.to - 1)))) return p;
+  if (due === null && ts[p.to].comma && (t?.to ?? c.to) < ts.length && (p.time || pastWeekday(c.v, now) !== p.date.wd)) return p;
   return { date: c.v, time, to: t?.to ?? c.to };
 }
 
@@ -437,6 +446,29 @@ const NUM_SHORT = /(?<![\p{L}\d_/\\]|\d[.:]|[€$£]\s?)(\d{1,2})(\s?\/\s?|[-–
 /** The same with spaces: "14 02", "14 - 02", "14. 2.". */
 const NUM_SPACED = /(?<![\p{L}\d_/\\]|\d[.:,-]|[€$£]\s?)(?:(\d{1,2})\s(\d{1,2})|(\d{1,2})\s[-–]\s(0[1-9])|(\d{1,2})\.\s(\d{1,2})(?=\.))(?!\d|[.,:/-]\d|-?[\p{L}_]|\s?[%€$£])/gu;
 
+// Prices, amounts and versions with a number like a year: "€2050.10", "2026.5 kg", "version 2026.1". A date with a slash, or
+// "14.02.2027", stays one also after such a word.
+const YEAR_PRICE = /(?<=(?<![\p{L}\d]|\d\s)(?:\p{Sc}|(?:eur|euro|usd|gbp|chf)\s)\s?)(?:(?:19|20)\d\d\.\d{1,2}|\d{1,2}\.(?:19|20)\d\d|20\d{6})(?!\d|\.\d)/giu;
+const YEAR_AMOUNT = /(?<![\d_/\\-]|\d[.:])(?:(?:19|20)\d\d\.\d{1,2}|[1-9]\d?\.(?:19|20)\d\d|20\d{6})(?=\s?%|\s?\p{Sc}(?!\d)|\s?(\p{L}+)(?![\p{L}'’]))/gu;
+const YEAR_VERSION = /(?<=(?<![\p{L}\d])(?:v|ver|versions?|versione)\s?[.:]?\s?)(?!\d{1,2}\.0\d\.)(?=[\d.]*(?:19|20)\d\d)(?:\d{1,4}(?:\.\d{1,4})+|\d{4}-\d{1,2}(?:-\d{1,2})?|\d{8})(?!\d)/giu;
+const YEAR_RELEASE = /(?<=(?<![\p{L}\d])release\s)20\d\d\.[1-9]\d?(?!\d|\.\d)/giu;
+const YEAR_PAGES = /(?<=(?<![\p{L}\d])(?:pages?|pagina|pagine|chapter|capitolo)\s)(?:(?:19|20)\d\d[-–.]\d{1,2}|\d{1,2}[-–.](?:19|20)\d\d)(?!\d|[-–/.]\d)/giu;
+const MONEY = words("euro", "euros", "eur", "usd", "gbp", "chf", "dollar", "dollars", "pounds");
+
+/** The text with those numbers blanked out, in place, so that no pattern below takes them for a date. */
+function withoutYearNumbers(text: string): string {
+  const blank = (m: string) => "x".repeat(m.length);
+  return text
+    .replace(YEAR_PRICE, blank)
+    .replace(YEAR_AMOUNT, (m, unit?: string) => {
+      const w = norm(unit ?? "");
+      return !unit || MONEY.has(w) || (AMOUNTS.has(w) && !UNITS.has(w)) ? blank(m) : m; // "2027.10 day trip" is a date
+    })
+    .replace(YEAR_VERSION, blank)
+    .replace(YEAR_RELEASE, blank)
+    .replace(YEAR_PAGES, blank);
+}
+
 const isDay = (n: number) => n >= 1 && n <= 31;
 const isMonth = (n: number) => n >= 1 && n <= 12;
 
@@ -463,8 +495,9 @@ function findUnread(text: string, ts: Tok[], now: number): Unread[] {
   const out: Unread[] = [];
   const labelled = (at: number) => LABELS.has(norm(/(\p{L}+)\.?\s?$/u.exec(text.slice(Math.max(0, at - 12), at))?.[1] ?? ""));
 
-  for (const m of text.matchAll(NUM_YEAR)) out.push({ start: m.index, end: m.index + m[0].length });
-  for (const m of text.matchAll(NUM_SHORT)) {
+  const plain = withoutYearNumbers(text);
+  for (const m of plain.matchAll(NUM_YEAR)) out.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of plain.matchAll(NUM_SHORT)) {
     const a = Number(m[1]), b = Number(m[3]), c = Number(m[4] ?? 0);
     const pair = (x: number, y: number) => (isDay(x) && isMonth(y)) || (m[2] !== "." && isMonth(x) && isDay(y));
     if (!pair(a, b) && !pair(b, c)) continue;
@@ -472,7 +505,7 @@ function findUnread(text: string, ts: Tok[], now: number): Unread[] {
     const count = /^[1-9]\d?[-–][1-9]\d?$/.test(m[0]) && a < b;
     if (!isAmount(text, end, m[0]) && !labelled(m.index)) out.push({ start: m.index, end, count });
   }
-  for (const m of text.matchAll(NUM_SPACED)) {
+  for (const m of plain.matchAll(NUM_SPACED)) {
     const a = Number(m[1] ?? m[3] ?? m[5]), b = Number(m[2] ?? m[4] ?? m[6]), end = m.index + m[0].length;
     if (((isDay(a) && isMonth(b)) || (isMonth(a) && isDay(b))) && !isAmount(text, end, m[0]) && !labelled(m.index)) out.push({ start: m.index, end });
   }
