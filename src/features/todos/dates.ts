@@ -302,7 +302,8 @@ function pastWeekday(c: { d: number; mo: number; y?: number }, now: number): num
 /**
  * "friday 4 dec", "friday at 8pm, 4 dec": the calendar date counts. After a comma it can be another task's date: when it is
  * not that weekday, or when the weekday has its time and more text follows ("friday 5pm, 4 dec dentist"). A past date is
- * another task's only with more text after it, and without a time not when it was that weekday ("friday, 30 oct meeting").
+ * another task's only with more text after it. When it was that weekday, the first task also needs its own time and the text
+ * must name something: "friday 5pm, 30 oct report", not "friday, 30 oct meeting" or "friday 8pm, 30 oct at Marco's".
  */
 function withCalendar(ts: Tok[], p: Phrase, now: number): Phrase {
   if (p.date?.k !== "wd") return p;
@@ -312,7 +313,11 @@ function withCalendar(ts: Tok[], p: Phrase, now: number): Phrase {
   const time = p.time ?? t?.v ?? null;
   const due = resolve(c.v, time, now);
   if (due !== null && ts[p.to].comma && (new Date(due).getDay() !== p.date.wd || (p.time && !clauseEnd(ts, c.to - 1)))) return p;
-  if (due === null && ts[p.to].comma && (t?.to ?? c.to) < ts.length && (p.time || pastWeekday(c.v, now) !== p.date.wd)) return p;
+  const next = ts[t?.to ?? c.to];
+  if (due === null && ts[p.to].comma && next) {
+    const same = pastWeekday(c.v, now) === p.date.wd;
+    if (!same || (p.time && !next.num && !AFTER_DAY.has(next.w))) return p;
+  }
   return { date: c.v, time, to: t?.to ?? c.to };
 }
 
@@ -446,26 +451,41 @@ const NUM_SHORT = /(?<![\p{L}\d_/\\]|\d[.:]|[€$£]\s?)(\d{1,2})(\s?\/\s?|[-–
 /** The same with spaces: "14 02", "14 - 02", "14. 2.". */
 const NUM_SPACED = /(?<![\p{L}\d_/\\]|\d[.:,-]|[€$£]\s?)(?:(\d{1,2})\s(\d{1,2})|(\d{1,2})\s[-–]\s(0[1-9])|(\d{1,2})\.\s(\d{1,2})(?=\.))(?!\d|[.,:/-]\d|-?[\p{L}_]|\s?[%€$£])/gu;
 
-// Prices, amounts and versions with a number like a year: "€2050.10", "2026.5 kg", "version 2026.1". A date with a slash, or
-// "14.02.2027", stays one also after such a word.
-const YEAR_PRICE = /(?<=(?<![\p{L}\d]|\d\s)(?:\p{Sc}|(?:eur|euro|usd|gbp|chf)\s)\s?)(?:(?:19|20)\d\d\.\d{1,2}|\d{1,2}\.(?:19|20)\d\d|20\d{6})(?!\d|\.\d)/giu;
-const YEAR_AMOUNT = /(?<![\d_/\\-]|\d[.:])(?:(?:19|20)\d\d\.\d{1,2}|[1-9]\d?\.(?:19|20)\d\d|20\d{6})(?=\s?%|\s?\p{Sc}(?!\d)|\s?(\p{L}+)(?![\p{L}'’]))/gu;
-const YEAR_VERSION = /(?<=(?<![\p{L}\d])(?:v|ver|versions?|versione)\s?[.:]?\s?)(?!\d{1,2}\.0\d\.)(?=[\d.]*(?:19|20)\d\d)(?:\d{1,4}(?:\.\d{1,4})+|\d{4}-\d{1,2}(?:-\d{1,2})?|\d{8})(?!\d)/giu;
-const YEAR_RELEASE = /(?<=(?<![\p{L}\d])release\s)20\d\d\.[1-9]\d?(?!\d|\.\d)/giu;
-const YEAR_PAGES = /(?<=(?<![\p{L}\d])(?:pages?|pagina|pagine|chapter|capitolo)\s)(?:(?:19|20)\d\d[-–.]\d{1,2}|\d{1,2}[-–.](?:19|20)\d\d)(?!\d|[-–/.]\d)/giu;
-const MONEY = words("euro", "euros", "eur", "usd", "gbp", "chf", "dollar", "dollars", "pounds");
+// Prices, amounts and versions with a number like a year: "€2050.10", "2026.5 kg", "version 2026.1". A full date stays one
+// also beside such a word ("version 14.12.2027"), see isVersion.
+const YEAR_PRICE = /(?<=(?<![\p{L}\d]|\d\s)\p{L}{0,3}\p{Sc})(?:\d{1,2}\.(?:19|20)\d\d|20\d{6})(?!\d|\.\d)|(?<=(?<![\p{L}\d]|\d\s)(?:\p{L}{0,3}\p{Sc}|(?:eur|euro|usd|gbp|chf|thb|jpy)\s)\s?)(?:19|20)\d\d\.\d{1,2}(?!\d|\.\d)/giu;
+const YEAR_AMOUNT = /(?<![\d_/\\-]|\d[.:])(?:19|20)\d\d\.\d{1,2}(?=\s?(%|\p{Sc}(?!\d)|\p{L}+(?![\p{L}'’])))/gu;
+const YEAR_VERSION = /(?<=(?<![\p{L}\d])(?:(?:v|ver)\.?|versions?|versione|release)\s?:?\s?)\d{1,4}(?:\.\d{1,4}){1,3}(?!\d|\.\d)/giu;
+const YEAR_PAGES = /(?<=(?<![\p{L}\d])(?:pages?|pagina|pagine|chapter|capitolo)\s)(?:19|20)\d\d[-–.][1-9]\d?(?!\d|[-–/.]\d)/giu;
+const MONEY = words("euro", "euros", "eur", "usd", "gbp", "chf", "dollar", "dollars", "dollari", "pound", "pounds", "baht", "thb", "บาท", "yen", "jpy");
+/** Time units that make a number an amount; "2027.10 day trip" is a date. */
+const LOGGED = words("hours", "hrs", "hr", "h", "ore", "minutes", "mins", "min", "minuti");
+
+/** Is the dotted number after "version" one, and not a date? "2026.12", "2026.1.3" and "10.0.2026.1" are, "2027.2.14" and "14.12.2027" are not. */
+function isVersion(num: string): boolean {
+  const p = num.split("."), year = /^(?:19|20)\d\d$/;
+  if (!p.some((x) => year.test(x))) return false; // NUM_SHORT looks at those
+  if (p.length > 3) return true;
+  if (p.length === 2) return year.test(p[0]) && !p[1].startsWith("0");
+  const [a, b] = year.test(p[0]) ? [p[2], p[1]] : [p[0], p[1]]; // day and month, or the other way round
+  if (year.test(p[0]) && /^\d$/.test(a) && !b.startsWith("0")) return true;
+  return !((isDay(+a) && isMonth(+b)) || (isMonth(+a) && isDay(+b)));
+}
 
 /** The text with those numbers blanked out, in place, so that no pattern below takes them for a date. */
 function withoutYearNumbers(text: string): string {
   const blank = (m: string) => "x".repeat(m.length);
   return text
     .replace(YEAR_PRICE, blank)
-    .replace(YEAR_AMOUNT, (m, unit?: string) => {
-      const w = norm(unit ?? "");
-      return !unit || MONEY.has(w) || (AMOUNTS.has(w) && !UNITS.has(w)) ? blank(m) : m; // "2027.10 day trip" is a date
+    .replace(YEAR_AMOUNT, (m, unit: string, at: number) => {
+      const w = norm(unit), hours = LOGGED.has(w);
+      if (/\p{L}/u.test(w) && !MONEY.has(w) && !hours && (!AMOUNTS.has(w) || UNITS.has(w))) return m;
+      // A number after the unit belongs to it ("2027.02 € 950"), unless it is a time ("2050.10 euro 17:00"). After "ore" it is one of the day.
+      const rest = text.slice(at + m.length).trimStart().slice(unit.length, unit.length + 12);
+      const time = !HOURS.has(w) && /^\s?\d{1,2}(?::\d\d|\s?[ap]\.?m)/i.test(rest);
+      return /^[.:]?\s*\d/.test(rest) && !time ? m : blank(m);
     })
-    .replace(YEAR_VERSION, blank)
-    .replace(YEAR_RELEASE, blank)
+    .replace(YEAR_VERSION, (m) => (isVersion(m) ? blank(m) : m))
     .replace(YEAR_PAGES, blank);
 }
 
