@@ -811,6 +811,44 @@ test("more ways to write a date that is not read", () => {
   ]);
 });
 
+test("a weekday in a text with a date that is not read is not offered alone", () => {
+  none([
+    "friday dinner on the 14th at 8pm",
+    "friday party 2027-02-14 20:00",
+    "friday party 2027-02-14",
+    "friday 8pm party 14/02",
+    "14/02 dinner friday 8pm",
+    "venerdì cena il 14 alle 20",
+    "friday drinks next week 8pm",
+    "festa venerdì prossimo 14 alle 20",
+    "festa venerdì sera 14 alle 20",
+    "party friday evening 15",
+    "next month's review friday 5pm",
+    "a week from friday 8pm",
+  ]);
+  // Another task after a comma: the first date counts.
+  assert.equal(due("call mum friday 5pm, dentist 14/02", NOW), at(2026, 11, 6, 17));
+});
+
+test("possessives, the ordinal sign and short Italian months", () => {
+  none([
+    "next week's meeting 8pm",
+    "next month's rent 5pm",
+    "festa il 1º alle 20",
+    "festa 14 set 2027 20:00",
+    "14 ago 2027 20:00",
+    "festa 14 set alle 20",
+    "festa 14-ago 20:00",
+    "deadline:14/02/2027 20:00",
+    "party the week after at 8pm",
+    "festa il prossimo fine settimana alle 20",
+  ]);
+  table([
+    ["festa il 1º febbraio alle 20", at(2027, 2, 1, 20)],
+    ["order 3 set menus at 5pm", at(2026, 11, 4, 17)],
+  ]);
+});
+
 test("a weekday and a calendar date are one phrase with their time", () => {
   const want = at(2026, 12, 4, 20);
   for (const s of ["party friday at 8pm 4 dec", "party 8pm friday 4 dec", "party friday 4 dec 8pm", "party venerdì alle 20, 4 dicembre"]) {
@@ -832,6 +870,9 @@ test("numbers that are not dates leave the time alone", () => {
     ["1st draft at 5pm", five],
     ["run 1/2 hour at 5pm", five],
     ["friday 3 calls", at(2026, 11, 6, 9)],
+    // Counts do not hide a weekday that stands apart from them.
+    ["2nd interview friday 5pm", at(2026, 11, 6, 17)],
+    ["friday buy 2-3 apples", at(2026, 11, 6, 9)],
     ["version 1.30 at 5pm", five],
     ["update 192.168.1.10 at 5pm", five],
     ["pay 12.50 at 5pm", five],
