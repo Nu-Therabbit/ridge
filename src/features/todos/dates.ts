@@ -17,6 +17,7 @@
 //   ("the 14th", "il 14"), next week, month or year. With one of them in the text a time without a day is not
 //   proposed, it would be due today. Nor is a weekday that can belong to it ("friday 14/02", "friday dinner 14/02").
 // - A weekday in front of a calendar date gives way to it ("friday 4 dec").
+// - Nothing is proposed for a text with "primo" or "first" next to a month name ("il primo maggio", "first of may").
 // - Only the first phrase in the text counts.
 
 import { dayDiff, defaultDay, dueAt } from "./schedule.ts";
@@ -64,8 +65,6 @@ interface Tok {
   /** Only spaces, commas and the like between this token and the one before. */
   joined: boolean;
   comma: boolean;
-  /** Typed like a name: "Maggio", not "maggio" or "MAGGIO". */
-  capital: boolean;
 }
 interface Hit<T> {
   v: T;
@@ -108,13 +107,6 @@ const THIS = words("this", "questo", "questa");
 const TRAIL_NEXT = words("prossimo", "prossima"); // "lunedì prossimo"
 const OF = words("of", "di", "del");
 const ORDINAL = words("", "st", "nd", "rd", "th", "º"); // "º" is a letter, "°" is not
-const STREETS = words("via", "viale", "piazza", "piazzale", "corso", "largo", "ponte");
-/** More words in front of a place called "Primo Maggio"; the venues only with its capitals, "a scuola primo maggio" is the day. */
-const PLACES = words("pzza", "pza", "vicolo", "circolo", "istituto", "cooperativa", "polisportiva", "quartiere");
-const PLACE_ABBREVIATIONS = words("p.zza", "p.za", "p.le", "v.le", "c.so", "l.go");
-const VENUES = words("strada", "scuola", "asilo", "liceo", "centro", "parco", "giardino", "giardini", "stadio", "campo", "palestra", "piscina", "biblioteca", "ospedale", "teatro", "cinema", "hotel", "bar", "ristorante", "trattoria", "osteria", "pizzeria", "fermata", "stazione");
-/** Between the venue and its name: "scuola elementare Primo Maggio". */
-const VENUE_KINDS = words("elementare", "media", "primaria", "materna", "comprensivo", "sportivo", "sociale", "comunale");
 const DAY_AFTER = ["day", "after", "tomorrow"];
 const MONTH_END = [["end", "of", "the", "month"], ["end", "of", "month"], ["fine", "del", "mese"], ["fine", "mese"], ["alla", "fine", "del", "mese"], ["a", "fine", "mese"]];
 // In front of a date or a time, and part of the recognised phrase. The cues also allow a bare hour ("at 9").
@@ -149,7 +141,7 @@ function tokenize(text: string): Tok[] {
     const gap = text.slice(prev, m.index);
     const w = norm(m[0]);
     const n = /^(\d+(?:[:.]\d+)?)(\p{L}*)$/u.exec(w);
-    out.push({ w, start: m.index, end: m.index + m[0].length, num: n?.[1] ?? null, sfx: n?.[2] ?? "", joined: out.length > 0 && GAP.test(gap), comma: gap.includes(","), capital: /^\p{Lu}.*\p{Ll}/u.test(m[0]) });
+    out.push({ w, start: m.index, end: m.index + m[0].length, num: n?.[1] ?? null, sfx: n?.[2] ?? "", joined: out.length > 0 && GAP.test(gap), comma: gap.includes(",") });
     prev = m.index + m[0].length;
   }
   return out;
@@ -178,18 +170,6 @@ const dayNumber = (t?: Tok) => {
 };
 const yearAt = (t?: Tok) => (t?.joined && t.num && /^20\d\d$/.test(t.num) && !t.sfx ? Number(t.num) : undefined);
 
-/** Is the "primo" at `p` part of a place name: "via Primo Maggio", "p.zza Primo Maggio", "scuola Primo Maggio"? */
-function inPlaceName(ts: Tok[], p: number): boolean {
-  if (STREETS.has(ts[p - 1]?.w)) return true;
-  if (ts[p + 1]?.w !== "maggio") return false;
-  let q = p;
-  const back = () => (q > 0 && ts[q].joined && !ts[q].comma ? ts[--q].w : "");
-  let w = back();
-  if (w === "del" || VENUE_KINDS.has(w)) w = back();
-  if (STREETS.has(w) || PLACES.has(w) || (q > 0 && PLACE_ABBREVIATIONS.has(`${ts[q - 1].w}.${w}`))) return true;
-  return VENUES.has(w) && ts[p].capital && ts[p + 1].capital;
-}
-
 function readDate(ts: Tok[], i: number, free: boolean): Hit<DateSpec> | null {
   const L = readLeads(ts, i, free);
   const p = L.to;
@@ -217,10 +197,8 @@ function readDate(ts: Tok[], i: number, free: boolean): Hit<DateSpec> | null {
     }
   }
 
-  // "3 dec", "3rd of december", "il 3 dicembre 2027", "il primo febbraio", "the first of february". Not "via Primo Maggio",
-  // and "first" only with "of": "may first call" and "the first may call" are no dates.
-  const first = (k.w === "primo" && !inPlaceName(ts, p)) || (k.w === "first" && ts[p + 1]?.w === "of");
-  let d = first ? 1 : dayNumber(k), r = p + 1;
+  // "3 dec", "3rd of december", "il 3 dicembre 2027".
+  let d = dayNumber(k), r = p + 1;
   if (d && ts[r]?.joined && OF.has(ts[r].w)) r++;
   const mo = d && ts[r]?.joined ? MONTHS.get(ts[r].w) : undefined;
   if (d && mo) {
@@ -536,8 +514,6 @@ function findUnread(text: string, ts: Tok[], now: number): Unread[] {
     const day = dayNumber(k);
     if (!day && !first) continue;
     const month = n?.joined && (MONTHS.has(n.w) || (OF.has(n.w) && ts[i + 2]?.joined && MONTHS.has(ts[i + 2].w)));
-    // Only "the first february" is not read, and in "the first may call" it is no month.
-    if (first && k.w === "first" && n?.joined && MONTHS.has(n.w) && n.w !== "may" && n.w !== "march") add(i + 1);
     if (month || (n?.joined && MERIDIEM.has(n.w)) || (day && isAmount(text, k.end, k.num!))) continue;
     const before = i > 0 && k.joined ? ts[i - 1].w : "";
     // No plain word after it that it could count.
@@ -595,9 +571,30 @@ function cut(text: string, start: number, end: number, due: number): ParsedDate 
   return { title: title || text.trim(), due, phrase: text.slice(start, end), start, end };
 }
 
+/** What may stand between "first" and the month: "first of next may", and the other way round "february, on the first". */
+const FIRST_LINKS = words(...OF, ...THIS, ...NEXT);
+const MONTH_LINKS = words("the", "il", "on");
+
+/**
+ * Is there a "primo" or "first" next to a month name? It can be the day, a place ("via Primo Maggio") or a title, and no
+ * list of words tells them apart. A month that has its number in front is left out: "10 may first draft" is 10 May.
+ */
+function hasFirstOfMonth(ts: Tok[]): boolean {
+  return ts.some((t, i) => {
+    if (t.w !== "primo" && t.w !== "first") return false;
+    const month = (m?: Tok) => !!m && (MONTHS.has(m.w.replace(/'s$/, "")) || (t.w === "primo" && SKIPPED_MONTHS.has(m.w)));
+    let a = i + 1, b = i - 1;
+    while (a - i < 3 && FIRST_LINKS.has(ts[a]?.w)) a++;
+    if (month(ts[a])) return true;
+    while (i - b < 3 && MONTH_LINKS.has(ts[b]?.w)) b--;
+    return month(ts[b]) && !dayNumber(ts[OF.has(ts[b - 1]?.w) ? b - 2 : b - 1]);
+  });
+}
+
 /** The first date or time in `text` ("call Marco tomorrow 9am"), or null. `now` is a timestamp. */
 export function parseDate(text: string, now: number): ParsedDate | null {
   const ts = tokenize(text);
+  if (hasFirstOfMonth(ts)) return null;
   let unread: Unread[] | null = null;
   let passed = false; // a calendar date went by that is not proposed
   for (let i = 0; i < ts.length; ) {

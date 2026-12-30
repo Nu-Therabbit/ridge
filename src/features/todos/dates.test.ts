@@ -849,50 +849,42 @@ test("possessives, the ordinal sign and short Italian months", () => {
   ]);
 });
 
-test("the first of a month in words is a calendar date", () => {
-  table([
-    ["cena il primo febbraio alle 20", at(2027, 2, 1, 20)],
-    ["affitto entro il primo febbraio alle 9", at(2027, 2, 1, 9)],
-    ["lunedì primo febbraio alle 20", at(2027, 2, 1, 20)],
-    ["alle 20:00 il primo di febbraio", at(2027, 2, 1, 20)],
-    ["party on the first of february at 8pm", at(2027, 2, 1, 20)],
-    ["chiama alle 17:00, affitto il primo dicembre", at(2026, 11, 4, 17)],
-    // A street, and words that are not months here.
-    ["ritiro in via Primo Maggio alle 17", at(2026, 11, 4, 17)],
-    ["the first may call at 5pm", at(2026, 11, 4, 17)],
-    ["I may first call Marco at 5pm", at(2026, 11, 4, 17)],
+test("a text with primo or first next to a month name has no due time", () => {
+  none([
+    // The day.
+    "cena il primo febbraio alle 20",
+    "affitto entro il primo febbraio",
+    "lunedì primo febbraio alle 20",
+    "venerdì alle 20 primo gennaio",
+    "alle 20:00 il primo di febbraio",
+    "per il ponte del primo maggio alle 17",
+    "party on the first of february at 8pm",
+    "party the first february at 8pm",
+    "party february first at 8pm",
+    "party february the first at 8pm",
+    "8pm dinner on the first of february",
+    "party on the first of next february 8pm",
+    "cena il primo ago alle 20",
+    "cena il primo set alle 9",
+    // A place, a title, or neither.
+    "ritiro in p.zza Primo Maggio alle 17",
+    "ritiro in via Primo Maggio 12 alle 17",
+    "circolo Primo Maggio venerdì alle 18",
+    "RIUNIONE SCUOLA PRIMO MAGGIO DOMANI ALLE 17",
+    "watch First of May at 9pm",
+    "the first may call at 5pm",
+    "I may first call Marco at 5pm",
   ]);
-  assert.equal(title("cena il primo febbraio alle 20"), "cena");
-  none(["party the first february at 8pm"]);
-});
-
-test("a place called Primo Maggio is not the first of May", () => {
-  const five = at(2026, 11, 4, 17), may = at(2027, 5, 1, 17);
+  // With a digit, and without a month name, as before.
   table([
-    ["ritiro in p.zza Primo Maggio alle 17", five],
-    ["ritiro in p.zza primo maggio alle 17", five],
-    ["ritiro in P.za Primo Maggio alle 17", five],
-    ["ritiro in v.le Primo Maggio alle 17", five],
-    ["ritiro in via del Primo Maggio alle 17", five],
-    ["ritiro in vicolo Primo Maggio alle 17", five],
-    ["ritiro in strada Primo Maggio alle 17", five],
-    ["riunione scuola Primo Maggio alle 17", five],
-    ["riunione scuola elementare Primo Maggio alle 17", five],
-    ["corsa al parco Primo Maggio alle 17", five],
-    ["partita stadio Primo Maggio alle 17", five],
-    ["palestra Primo Maggio alle 17", five],
-    ["circolo Primo Maggio venerdì alle 18", at(2026, 11, 6, 18)],
-    ["circolo primo maggio venerdì alle 18", at(2026, 11, 6, 18)],
-    // Still the day.
-    ["pranzo Primo Maggio alle 17", may],
-    ["festa primo maggio alle 17", may],
-    ["festa a scuola primo maggio alle 17", may],
-    ["festa a scuola il Primo Maggio alle 17", may],
-    ["scuola chiusa, Primo Maggio alle 17 gita", may],
-    ["concerto del Primo Maggio alle 17", may],
-    ["riunione scuola primo febbraio alle 17", at(2027, 2, 1, 17)],
+    ["party 1 february 8pm", at(2027, 2, 1, 20)],
+    ["cena il 5 gennaio alle 20", at(2027, 1, 5, 20)],
+    ["10 may first draft", at(2027, 5, 10, 9)],
+    ["10th of may first draft", at(2027, 5, 10, 9)],
+    ["first call at 5pm", at(2026, 11, 4, 17)],
+    ["primo appuntamento alle 17", at(2026, 11, 4, 17)],
+    ["first set of tennis at 5pm", at(2026, 11, 4, 17)],
   ]);
-  assert.equal(title("ritiro in p.zza Primo Maggio alle 17"), "ritiro in p.zza Primo Maggio");
 });
 
 test("short Italian months in front of a word", () => {
