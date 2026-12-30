@@ -64,6 +64,8 @@ interface Tok {
   /** Only spaces, commas and the like between this token and the one before. */
   joined: boolean;
   comma: boolean;
+  /** Typed like a name: "Maggio", not "maggio" or "MAGGIO". */
+  capital: boolean;
 }
 interface Hit<T> {
   v: T;
@@ -107,6 +109,12 @@ const TRAIL_NEXT = words("prossimo", "prossima"); // "lunedì prossimo"
 const OF = words("of", "di", "del");
 const ORDINAL = words("", "st", "nd", "rd", "th", "º"); // "º" is a letter, "°" is not
 const STREETS = words("via", "viale", "piazza", "piazzale", "corso", "largo", "ponte");
+/** More words in front of a place called "Primo Maggio"; the venues only with its capitals, "a scuola primo maggio" is the day. */
+const PLACES = words("pzza", "pza", "vicolo", "circolo", "istituto", "cooperativa", "polisportiva", "quartiere");
+const PLACE_ABBREVIATIONS = words("p.zza", "p.za", "p.le", "v.le", "c.so", "l.go");
+const VENUES = words("strada", "scuola", "asilo", "liceo", "centro", "parco", "giardino", "giardini", "stadio", "campo", "palestra", "piscina", "biblioteca", "ospedale", "teatro", "cinema", "hotel", "bar", "ristorante", "trattoria", "osteria", "pizzeria", "fermata", "stazione");
+/** Between the venue and its name: "scuola elementare Primo Maggio". */
+const VENUE_KINDS = words("elementare", "media", "primaria", "materna", "comprensivo", "sportivo", "sociale", "comunale");
 const DAY_AFTER = ["day", "after", "tomorrow"];
 const MONTH_END = [["end", "of", "the", "month"], ["end", "of", "month"], ["fine", "del", "mese"], ["fine", "mese"], ["alla", "fine", "del", "mese"], ["a", "fine", "mese"]];
 // In front of a date or a time, and part of the recognised phrase. The cues also allow a bare hour ("at 9").
@@ -141,7 +149,7 @@ function tokenize(text: string): Tok[] {
     const gap = text.slice(prev, m.index);
     const w = norm(m[0]);
     const n = /^(\d+(?:[:.]\d+)?)(\p{L}*)$/u.exec(w);
-    out.push({ w, start: m.index, end: m.index + m[0].length, num: n?.[1] ?? null, sfx: n?.[2] ?? "", joined: out.length > 0 && GAP.test(gap), comma: gap.includes(",") });
+    out.push({ w, start: m.index, end: m.index + m[0].length, num: n?.[1] ?? null, sfx: n?.[2] ?? "", joined: out.length > 0 && GAP.test(gap), comma: gap.includes(","), capital: /^\p{Lu}.*\p{Ll}/u.test(m[0]) });
     prev = m.index + m[0].length;
   }
   return out;
@@ -169,6 +177,18 @@ const dayNumber = (t?: Tok) => {
   return n >= 1 && n <= 31 ? n : 0;
 };
 const yearAt = (t?: Tok) => (t?.joined && t.num && /^20\d\d$/.test(t.num) && !t.sfx ? Number(t.num) : undefined);
+
+/** Is the "primo" at `p` part of a place name: "via Primo Maggio", "p.zza Primo Maggio", "scuola Primo Maggio"? */
+function inPlaceName(ts: Tok[], p: number): boolean {
+  if (STREETS.has(ts[p - 1]?.w)) return true;
+  if (ts[p + 1]?.w !== "maggio") return false;
+  let q = p;
+  const back = () => (q > 0 && ts[q].joined && !ts[q].comma ? ts[--q].w : "");
+  let w = back();
+  if (w === "del" || VENUE_KINDS.has(w)) w = back();
+  if (STREETS.has(w) || PLACES.has(w) || (q > 0 && PLACE_ABBREVIATIONS.has(`${ts[q - 1].w}.${w}`))) return true;
+  return VENUES.has(w) && ts[p].capital && ts[p + 1].capital;
+}
 
 function readDate(ts: Tok[], i: number, free: boolean): Hit<DateSpec> | null {
   const L = readLeads(ts, i, free);
@@ -199,7 +219,7 @@ function readDate(ts: Tok[], i: number, free: boolean): Hit<DateSpec> | null {
 
   // "3 dec", "3rd of december", "il 3 dicembre 2027", "il primo febbraio", "the first of february". Not "via Primo Maggio",
   // and "first" only with "of": "may first call" and "the first may call" are no dates.
-  const first = (k.w === "primo" && !STREETS.has(ts[p - 1]?.w)) || (k.w === "first" && ts[p + 1]?.w === "of");
+  const first = (k.w === "primo" && !inPlaceName(ts, p)) || (k.w === "first" && ts[p + 1]?.w === "of");
   let d = first ? 1 : dayNumber(k), r = p + 1;
   if (d && ts[r]?.joined && OF.has(ts[r].w)) r++;
   const mo = d && ts[r]?.joined ? MONTHS.get(ts[r].w) : undefined;

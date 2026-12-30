@@ -866,6 +866,35 @@ test("the first of a month in words is a calendar date", () => {
   none(["party the first february at 8pm"]);
 });
 
+test("a place called Primo Maggio is not the first of May", () => {
+  const five = at(2026, 11, 4, 17), may = at(2027, 5, 1, 17);
+  table([
+    ["ritiro in p.zza Primo Maggio alle 17", five],
+    ["ritiro in p.zza primo maggio alle 17", five],
+    ["ritiro in P.za Primo Maggio alle 17", five],
+    ["ritiro in v.le Primo Maggio alle 17", five],
+    ["ritiro in via del Primo Maggio alle 17", five],
+    ["ritiro in vicolo Primo Maggio alle 17", five],
+    ["ritiro in strada Primo Maggio alle 17", five],
+    ["riunione scuola Primo Maggio alle 17", five],
+    ["riunione scuola elementare Primo Maggio alle 17", five],
+    ["corsa al parco Primo Maggio alle 17", five],
+    ["partita stadio Primo Maggio alle 17", five],
+    ["palestra Primo Maggio alle 17", five],
+    ["circolo Primo Maggio venerdì alle 18", at(2026, 11, 6, 18)],
+    ["circolo primo maggio venerdì alle 18", at(2026, 11, 6, 18)],
+    // Still the day.
+    ["pranzo Primo Maggio alle 17", may],
+    ["festa primo maggio alle 17", may],
+    ["festa a scuola primo maggio alle 17", may],
+    ["festa a scuola il Primo Maggio alle 17", may],
+    ["scuola chiusa, Primo Maggio alle 17 gita", may],
+    ["concerto del Primo Maggio alle 17", may],
+    ["riunione scuola primo febbraio alle 17", at(2027, 2, 1, 17)],
+  ]);
+  assert.equal(title("ritiro in p.zza Primo Maggio alle 17"), "ritiro in p.zza Primo Maggio");
+});
+
 test("short Italian months in front of a word", () => {
   none(["14 ago cena alle 20", "14 set dentista alle 15", "dentista 14 set presso ASL alle 9", "14 sett alle 20", "14set alle 20", "14ago alle 20"]);
   table([
