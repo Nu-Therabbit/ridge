@@ -13,6 +13,10 @@
 // - Not proposed: today with its time already gone, a date with a year that is past, a date that does not exist
 //   ("31 apr"). A date without a year that went by more than a week ago means next year; one from the last
 //   week is more likely a past event than next year's, so it is left alone.
+// - Not read: a date in numbers ("2027-02-14", "14/02", and "3/4" is two dates anyway), a day of the month alone
+//   ("the 14th", "il 14"), next week, month or year. With one of them in the text a time without a day is not
+//   proposed, it would be due today. Nor is a weekday that belongs to it ("friday 14/02").
+// - A weekday in front of a calendar date gives way to it ("friday 4 dec").
 // - Only the first phrase in the text counts.
 
 import { dayDiff, defaultDay, dueAt } from "./schedule.ts";
@@ -366,6 +370,92 @@ function glued(text: string, start: number, end: number): boolean {
   return after !== undefined && (word.test(after) || (after === "." && word.test(text[end + 1] ?? "")));
 }
 
+/** A date in the text that is not read, see the rules at the top. */
+interface Unread {
+  start: number;
+  end: number;
+  /** "next week", "next month": it moves every weekday after it. */
+  period?: boolean;
+}
+
+const PERIODS = words("week", "weekend", "month", "year", "settimana", "mese", "anno");
+const LONG_UNITS = words("month", "months", "year", "years", "mese", "mesi", "anno", "anni");
+const PERIOD_PHRASES = [["week", "after", "next"], ["month", "after", "next"], ["settimana", "che", "viene"], ["mese", "che", "viene"]];
+/** Short weekday names that are only looked at in front of a day of the month ("sab 14"). */
+const DAY_NAMES = words(...WEEKDAYS.keys(), ...SHORT_WEEKDAYS.keys(), "lun", "mar", "mer", "gio", "ven", "sab", "dom");
+/** Italian articles, and the words that name a day: the number after them is a day of the month ("il 14", "l'8"). */
+const DAY_LEADS = words("il", "dal", "al", "del", "giorno", "day");
+const ELIDED = words("l", "dell", "dall", "all");
+/** What can follow a day of the month when the number is not a count ("on the 14 at 8pm", not "the 5 candidates"). */
+const AFTER_DAY = words(...LEADS, ...DURATION_LEADS, ...PARTS.keys(), ...WORD_TIMES.keys(), "from", "with", "da", "dalle", "con", "a");
+/** After a number, these make it a quantity or a place: "1.5 l", "1/2 hour", "12.10 euro", "2nd floor". */
+const NOT_A_DAY = words(...UNITS.keys(), "l", "ml", "cl", "g", "kg", "mg", "lb", "oz", "m", "cm", "mm", "km", "mi", "gb", "mb", "tb", "euro", "eur", "usd", "dollars", "percent", "percento", "cup", "cups", "floor", "avenue", "street", "piano", "grade", "place", "birthday", "anniversary");
+/** May stand between a weekday and the date it belongs to: "friday the 14th", "venerdì della prossima settimana". */
+const LINKS = words("of", "on", "the", "at", "di", "del", "della", "il", "la", "le", "al");
+
+/** With a four-digit year, in any order: "2027-02-14", "14/02/2027", "14 02 2027", "20270214", "02/2027", "2027-02". */
+const NUM_YEAR = /(?<![\d_/\\:]|\d\.)(?:(?:19|20)\d\d(?:\s?[-–/.]\s?|\s)\d{1,2}(?:\s?[-–/.]\s?|\s)\d{1,2}|\d{1,2}(?:\s?[-–/.]\s?|\s)\d{1,2}(?:\s?[-–/.]\s?|\s)(?:19|20)\d\d|20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|\d{1,2}[-/.]20\d\d|20\d\d[-/.]\d{1,2})(?!\d)/g;
+/** Without one: "14/02", "2/14", "14.2.", "14-02-27". Not part of a longer number, a time, a path or an amount. */
+const NUM_SHORT = /(?<![\p{L}\d_/\\:]|\d\.|[€$£]\s?)(\d{1,2})(\s?\/\s?|[-–.])(\d{1,2})(?:\2['’]?(\d\d))?(?!\2?\d|[/.:]\d|[\p{L}_]|\s?[%€$£])/gu;
+
+const isDay = (n: number) => n >= 1 && n <= 31;
+const isMonth = (n: number) => n >= 1 && n <= 12;
+
+/** Every date in the text that is not read. Its time or its weekday must not be proposed as if it stood alone. */
+function findUnread(text: string, ts: Tok[]): Unread[] {
+  const out: Unread[] = [];
+  const quantity = (t?: Tok) => !!t?.joined && NOT_A_DAY.has(t.w);
+
+  for (const m of text.matchAll(NUM_YEAR)) out.push({ start: m.index, end: m.index + m[0].length });
+  for (const m of text.matchAll(NUM_SHORT)) {
+    const a = Number(m[1]), b = Number(m[3]), c = Number(m[4] ?? 0);
+    const pair = (x: number, y: number) => (isDay(x) && isMonth(y)) || (m[2] !== "." && isMonth(x) && isDay(y));
+    if (!pair(a, b) && !pair(b, c)) continue;
+    const end = m.index + m[0].length;
+    const unit = /^\s?(\p{L}+)/u.exec(text.slice(end, end + 12));
+    if (!unit || !NOT_A_DAY.has(norm(unit[1]))) out.push({ start: m.index, end });
+  }
+
+  for (let i = 0; i < ts.length; i++) {
+    const k = ts[i], n = ts[i + 1];
+    const add = (to: number, period = false) => out.push({ start: k.start, end: ts[to].end, period });
+
+    // "next week", "settimana prossima", "the week after next", "in 2 months".
+    if (n?.joined && ((NEXT.has(k.w) && PERIODS.has(n.w)) || (PERIODS.has(k.w) && TRAIL_NEXT.has(n.w)))) add(i + 1, true);
+    for (const seq of PERIOD_PHRASES) if (spells(ts, i, seq)) add(i + seq.length - 1, true);
+    if (DURATION_LEADS.has(k.w) && n?.joined && (n.num || NUMBER_WORDS.has(n.w)) && ts[i + 2]?.joined && LONG_UNITS.has(ts[i + 2].w)) add(i + 2, true);
+
+    // "14-feb-2027", "14feb", "feb-14", "feb 2027".
+    if (k.num && isDay(Number(k.num)) && MONTHS.has(k.sfx)) add(i);
+    if (n) {
+      const gap = text.slice(k.end, n.start);
+      if (dayNumber(k) && MONTHS.has(n.w) && /^[-–/.]\s?$/.test(gap)) add(i + 1);
+      if (MONTHS.has(k.w) && dayNumber(n) && /^[-–/.]?$/.test(gap)) add(i + 1);
+      if (MONTHS.has(k.w) && yearAt(n) && !dayNumber(ts[i - 1]) && !OF.has(ts[i - 1]?.w)) add(i + 1);
+    }
+
+    // A day of the month. With a month name after it the readers above know it.
+    const primo = k.w === "primo" && ts[i - 1]?.w === "il";
+    if (!dayNumber(k) && !primo) continue;
+    const month = n?.joined && (MONTHS.has(n.w) || (OF.has(n.w) && ts[i + 2]?.joined && MONTHS.has(ts[i + 2].w)));
+    if (month || quantity(n) || (n?.joined && MERIDIEM.has(n.w)) || /^\s?[%€$£]/.test(text.slice(k.end, k.end + 2))) continue;
+    const before = i > 0 && k.joined ? ts[i - 1].w : "";
+    const alone = !n?.joined || n.comma || !!n.num || AFTER_DAY.has(n.w);
+    if (primo ? alone || OF.has(n!.w) : k.sfx || /^[°º]/.test(text.slice(k.end)) || DAY_LEADS.has(before) || (ELIDED.has(before) && /['’]/.test(text[k.start - 1]))) add(i);
+    else if (alone && (before === "on" || before === "the")) add(i);
+    else if (alone && DAY_NAMES.has(before)) out.push({ start: ts[i - 1].start, end: k.end });
+  }
+  return out;
+}
+
+/** Does the weekday at [start, end) belong to the date `u`: "friday 14/02", "next week on friday"? */
+function belongs(text: string, start: number, end: number, u: Unread): boolean {
+  if (u.period && u.end <= start) return true;
+  const [from, to] = u.end <= start ? [u.end, start] : [end, u.start];
+  if (to - from > 20) return false;
+  return norm(text.slice(from, Math.max(from, to))).split(/[\s,()'-]+/).every((w) => !w || LINKS.has(w));
+}
+
 /** The text with [start, end) cut out and the seams tidied. */
 function cut(text: string, start: number, end: number, due: number): ParsedDate {
   const title = `${text.slice(0, start)} ${text.slice(end)}`
@@ -379,6 +469,8 @@ function cut(text: string, start: number, end: number, due: number): ParsedDate 
 /** The first date or time in `text` ("call Marco tomorrow 9am"), or null. `now` is a timestamp. */
 export function parseDate(text: string, now: number): ParsedDate | null {
   const ts = tokenize(text);
+  let unread: Unread[] | null = null;
+  let passed = false; // a calendar date went by that is not proposed
   for (let i = 0; i < ts.length; ) {
     const hit = phraseAt(ts, i);
     if (!hit) {
@@ -387,7 +479,17 @@ export function parseDate(text: string, now: number): ParsedDate | null {
     }
     const start = ts[i].start, end = ts[hit.to - 1].end;
     const due = glued(text, start, end) ? null : resolve(hit.date, hit.time, now);
-    if (due !== null) return cut(text, start, end, due);
+    if (due !== null) {
+      // A time or a weekday can be a piece of a date that is not read, or of the calendar date right after it.
+      let piece = false;
+      if (!hit.date || hit.date.k === "wd") {
+        unread ??= findUnread(text, ts);
+        const others = unread.filter((u) => u.start < start || u.end > end);
+        piece = hit.date ? readDate(ts, hit.to, false)?.v.k === "cal" || others.some((u) => belongs(text, start, end, u)) : passed || others.length > 0;
+      }
+      if (!piece) return cut(text, start, end, due);
+    }
+    passed ||= hit.date?.k === "cal";
     // Understood but not one to propose ("today 9am" at 3 pm): skip it whole, so its time is not read on its own.
     i = hit.to;
   }

@@ -658,7 +658,147 @@ test("a date written two ways at once", () => {
   assert.equal(due("mar 5", NOW), at(2027, 3, 5, 9));
 });
 
+test("a date in numbers is not read, and its time is not taken for today", () => {
+  none([
+    "party 2027-02-14 20:00",
+    "party 20:00 2027-02-14",
+    "20:00 party with Marco (2027-02-14)",
+    "party 2027-02-14, 20:00",
+    "party 2027-02-14 at Marco's, 8pm",
+    "party 2027/02/14 20:00",
+    "party 2027.02.14 20:00",
+    "party 2027-2-14 20:00",
+    "party 2027 02 14 20:00",
+    "party 20270214 20:00",
+    "party 2027-02-14T20:00",
+    "party 14/02/2027 20:00",
+    "party 14.02.2027 20:00",
+    "party 14-02-2027 at 8pm",
+    "party 14 02 2027 20:00",
+    "party 14 / 02 / 2027 20:00",
+    "party 02/14/2027 8pm",
+    "party 14/02/27 alle 20",
+    "party 14.02.27 20:00",
+    "party 14/2 20:00",
+    "party 14.2. 20:00",
+    "party 14.02 20:00",
+    "party 14-02 20:00",
+    "party 2/14 8pm",
+    "party on 14/02 at 8pm",
+    "party 8pm 14/02",
+    "party 14-16/02 20:00",
+    "party 14/02-16/02 20:00",
+    "party 02/2027 20:00",
+    "party 14-feb-2027 20:00",
+    "party 14/feb 20:00",
+    "party 14feb 20:00",
+    "party feb 2027 20:00",
+    // Two ways to read it.
+    "party 3/4 20:00",
+    "party 03/04/2027 20:00",
+    // Past, or no such day.
+    "party 2025-02-14 20:00",
+    "party 2027-02-30 20:00",
+  ]);
+});
+
+test("a day of the month is not read, and its time is not taken for today", () => {
+  none([
+    "party on the 14th at 8pm",
+    "party the 14th 20:00",
+    "party 14th 8pm",
+    "party 8pm on the 14th",
+    "party on the 14th with Marco at 8pm",
+    "party on the 14 at 8pm",
+    "party 14th of next month 8pm",
+    "festa il 14 alle 20",
+    "festa il 14, alle 20",
+    "festa il 14 cena da Anna alle 20",
+    "festa il giorno 14 alle 20",
+    "festa entro il 14 alle 20",
+    "festa del 14 alle 20",
+    "festa l'8 alle 20",
+    "festa dell’11 alle 20",
+    "festa il 1° alle 20",
+    "festa il primo alle 20",
+    "festa sab 14 alle 20",
+    "party fri 14 8pm",
+  ]);
+});
+
+test("next week or month is not read, and its time is not taken for today", () => {
+  none([
+    "party next week 20:00",
+    "party next week at 8pm",
+    "party 8pm next week",
+    "party next month 8pm",
+    "party next year 8pm",
+    "party the week after next 8pm",
+    "party in 2 months at 8pm",
+    "festa la prossima settimana alle 20",
+    "festa settimana prossima alle 20",
+    "festa alle 20:00 la settimana prossima",
+    "festa il mese prossimo alle 20",
+    "festa il prossimo mese alle 20",
+    "festa la settimana che viene alle 20",
+    "festa tra due mesi alle 20",
+  ]);
+});
+
+test("a weekday beside a date that is not read is not another day", () => {
+  none([
+    "party friday 14/02 8pm",
+    "party friday, 2027-02-14 20:00",
+    "party 14/02 (friday) 8pm",
+    "party friday 8pm 14/02",
+    "party friday the 14th at 8pm",
+    "festa venerdì 14 alle 20",
+    "party friday next week 8pm",
+    "party next week friday 8pm",
+    "party next week on friday 8pm",
+    "party next week with Marco friday 8pm",
+    "festa venerdì della prossima settimana alle 20",
+  ]);
+  // Beside a date that is read, the date counts.
+  table([
+    ["party friday 4 dec 8pm", at(2026, 12, 4, 20)],
+    ["party friday, dec 4 2026 at 8pm", at(2026, 12, 4, 20)],
+    ["festa venerdì 4 dicembre alle 20", at(2026, 12, 4, 20)],
+  ]);
+});
+
+test("the time of a date with a month name that is not proposed is not taken for today", () => {
+  none(["party 14 feb 2025 at Marco's 20:00", "party 31 apr (20:00)", "party 28 oct with Marco 8pm"]);
+});
+
+test("numbers that are not dates leave the time alone", () => {
+  const five = at(2026, 11, 4, 17);
+  table([
+    ["version 1.30 at 5pm", five],
+    ["update 192.168.1.10 at 5pm", five],
+    ["pay 12.50 at 5pm", five],
+    ["pay €12.10 at 5pm", five],
+    ["pay 12.10 euro at 5pm", five],
+    ["buy 1.5 l milk at 5pm", five],
+    ["buy 1/2 kg bread at 5pm", five],
+    ["sconto del 20% alle 17", five],
+    ["call the 5 candidates at 5pm", five],
+    ["table for 4 at 5pm", five],
+    ["clean the 2nd floor at 5pm", five],
+    ["call 555-1234 at 5pm", five],
+    ["see x.com/2026/12/03 at 5pm", five],
+    ["she sat 5 minutes at 5pm", five],
+    ["chiama alle 17.10", at(2026, 11, 4, 17, 10)],
+    // An explicit day of its own still counts.
+    ["send the 14/02 invoice tomorrow 9am", at(2026, 11, 5, 9)],
+    ["prepare friday 5pm the slides for next week", at(2026, 11, 6, 17)],
+    ["call Marco at 5pm, pay rent on the 2nd of december", five],
+    ["chiama alle 17:00, affitto il 3 dicembre", five],
+  ]);
+});
+
 test("long and odd input does not hang or throw", () => {
+  for (const s of ["1/", "14 ", "1 / ", "il ", "next "]) assert.doesNotThrow(() => parseDate(`${s.repeat(10_000)}friday 8pm`, NOW));
   const long = "word ".repeat(20_000);
   assert.equal(parseDate(long, NOW), null);
   assert.equal(parseDate(`${long}tomorrow`, NOW)?.due, at(2026, 11, 5, 9));
