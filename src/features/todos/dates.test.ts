@@ -849,6 +849,78 @@ test("possessives, the ordinal sign and short Italian months", () => {
   ]);
 });
 
+test("the first of a month in words is a calendar date", () => {
+  table([
+    ["cena il primo febbraio alle 20", at(2027, 2, 1, 20)],
+    ["affitto entro il primo febbraio alle 9", at(2027, 2, 1, 9)],
+    ["lunedì primo febbraio alle 20", at(2027, 2, 1, 20)],
+    ["alle 20:00 il primo di febbraio", at(2027, 2, 1, 20)],
+    ["party on the first of february at 8pm", at(2027, 2, 1, 20)],
+    ["chiama alle 17:00, affitto il primo dicembre", at(2026, 11, 4, 17)],
+    // A street, and words that are not months here.
+    ["ritiro in via Primo Maggio alle 17", at(2026, 11, 4, 17)],
+    ["the first may call at 5pm", at(2026, 11, 4, 17)],
+    ["I may first call Marco at 5pm", at(2026, 11, 4, 17)],
+  ]);
+  assert.equal(title("cena il primo febbraio alle 20"), "cena");
+  none(["party the first february at 8pm"]);
+});
+
+test("short Italian months in front of a word", () => {
+  none(["14 ago cena alle 20", "14 set dentista alle 15", "dentista 14 set presso ASL alle 9", "14 sett alle 20", "14set alle 20", "14ago alle 20"]);
+  table([
+    ["order 3 set menus at 5pm", at(2026, 11, 4, 17)],
+    ["compra 2 set di lenzuola alle 17", at(2026, 11, 4, 17)],
+  ]);
+});
+
+test("a weekday with a time and next week: its week, or only the topic", () => {
+  none([
+    "friday 5pm call next week",
+    "friday 5pm call next week with Marco",
+    "venerdì alle 17 riunione la prossima settimana",
+    "friday 5pm dentist next month",
+    "friday evening dinner next week",
+  ]);
+  const fri = at(2026, 11, 6, 17);
+  table([
+    ["friday 5pm slides for next week", fri],
+    ["friday 5pm prepare next week's slides", fri],
+    ["friday 5pm prepare next week menu", fri],
+    ["friday 5pm plan next week", fri],
+    ["friday 5pm finish before next week", fri],
+    ["friday 5pm gym, call Marco next week", fri],
+    ["friday 5pm gym and call Marco next week", fri],
+    ["friday 5pm gym. Call Marco next week", fri],
+    ["venerdì alle 17 riunione per la prossima settimana", fri],
+    ["venerdì alle 17 menu della prossima settimana", fri],
+    ["friday 5pm book the trip in 2 months", fri],
+  ]);
+});
+
+test("texts without a date of their own still get their time", () => {
+  const five = at(2026, 11, 4, 17), fri = at(2026, 11, 6, 17);
+  table([
+    ["plan next week by friday 5pm", fri],
+    ["prepare next week's slides friday 5pm", fri],
+    ["slides for next week by friday 5pm", fri],
+    ["call Marco at 5pm about next week", five],
+    ["finish the first of the reports at 5pm", five],
+    ["be the first in line at 5pm", five],
+    ["call mum friday 5pm, 4 dec dentist", fri],
+  ]);
+  none(["on the first of the month at 8pm", "festa il primo del mese alle 20"]);
+});
+
+test("an hour word with a point, and a unit after a date", () => {
+  none(["festa 14/02 h. 20:30", "festa il 14 h. 20:30", "festa 14/02 ore: 20:30", "festa il 14 ore: 20:30", "party 14/02 day trip 8am", "party 14.02 day trip 8am"]);
+  table([
+    ["1/2 day off at 5pm", at(2026, 11, 4, 17)],
+    ["pay 12.05 euro at 5pm", at(2026, 11, 4, 17)],
+    ["run 1.5 hours at 5pm", at(2026, 11, 4, 17)],
+  ]);
+});
+
 test("a weekday and a calendar date are one phrase with their time", () => {
   const want = at(2026, 12, 4, 20);
   for (const s of ["party friday at 8pm 4 dec", "party 8pm friday 4 dec", "party friday 4 dec 8pm", "party venerdì alle 20, 4 dicembre"]) {
